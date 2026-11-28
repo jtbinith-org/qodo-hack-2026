@@ -48,7 +48,7 @@ test('7: the Picked panel lets go of its old thumbnails each time it redraws', (
 test('round 2: a vouch comes over the encrypted link from a member, not as a room broadcast anyone could write', () => {
   assert.doesNotMatch(net, /event: 'vouch'/);
   assert.match(html, /peers\.send\(net\.leader, \{ t: 'vouch', who: d\.from \}\)/);
-  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && typeof m\.who === 'string' && net\.peers\[m\.who\]\) admitDevice\(m\.who\); return; \}/);
+  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && isDevId\(m\.who\)\) vouched\(m\.who\); return; \}/);   // checked, and waits (round 4)
 });
 
 test('round 2: Undo after a move restores both screens’ joins, and only if nothing has moved since', () => {

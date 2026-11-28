@@ -248,3 +248,7 @@ export const refused = (name, type) => RUNS.test(String(name || '')) || RUN_TYPE
 export const cleanText = (v) => [...String(v ?? '').replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' ? c : ''))
   .replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim()].slice(0, 500).join('');
 export const isWebLink = (v) => { try { const u = new URL(String(v)); return (u.protocol === 'https:' || u.protocol === 'http:') && !!u.hostname; } catch { return false; } };
+
+// a member vouching for their own other device (4.9): a device id that is really in the room, not a name an object
+// already has (constructor, __proto__)
+export const validVouch = (m, peers) => !!m && isDevId(m.who) && m.who.length > 0 && Object.hasOwn(peers || {}, m.who);

@@ -771,7 +771,7 @@ import { createPeers, SendTimeout } from './peers.js';
 import { prepareFile } from './strip.js';
 import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall.js';
 import { pickRoom, inviteLink, cleanUrl, watchJoin, ROOM_KEY } from './invite.js';
-import { LIMITS, BIG_FILE, refused, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
+import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -1433,7 +1433,7 @@ function start(room, again = false) {
       if (from !== id && !inHeap(from)) return;   // not let in yet: nothing it sends is taken (Qodo on #162)
       if (blocked.has(from)) return;   // blocked: nothing from them counts (5.6)
       if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
-      if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && typeof m.who === 'string' && net.peers[m.who]) admitDevice(m.who); return; }   // a member vouches for their own other device (4.9)
+      if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who); return; }   // a member vouches for their own other device (4.9)
       if (m.t === 'unshare') {   // the owner took it off the table: it goes from here too
         const p = validPidMsg(m) && prints.get(m.pid);
         if (p && p.owner === from) {
@@ -1473,6 +1473,10 @@ function start(room, again = false) {
     showWho(); showHeader();
     roomChanged();
   });
+  // a vouch can come before this device has seen the one it names: it waits up to a minute for it (Qodo on #164)
+  const vouches = new Map();   // device id -> when it was vouched for
+  const vouched = (k) => { if (validVouch({ t: 'vouch', who: k }, net.peers)) admitDevice(k); else if (vouches.size < 50) vouches.set(k, performance.now()); };
+  net.on((ev) => { if (ev !== 'peers') return; for (const [k, t] of vouches) { if (performance.now() - t > 60000) vouches.delete(k); else if (validVouch({ t: 'vouch', who: k }, net.peers)) { vouches.delete(k); admitDevice(k); } } });
   const admitDevice = (k) => { const a = net.admits, p = net.peers[k]; if (p) admit({ ...a, ids: [...a.ids, k], names: [...a.names, nameKey(p.name)] }); };
   net.on((ev, d) => {
     if (ev === 'admits' || ev === 'leader') roomChanged();
