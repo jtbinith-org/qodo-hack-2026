@@ -1433,7 +1433,7 @@ function start(room, again = false) {
       if (from !== id && !inHeap(from)) return;   // not let in yet: nothing it sends is taken (Qodo on #162)
       if (blocked.has(from)) return;   // blocked: nothing from them counts (5.6)
       if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
-      if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who); return; }   // a member vouches for their own other device (4.9)
+      if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who, from); return; }   // a member vouches for their own other device (4.9)
       if (m.t === 'unshare') {   // the owner took it off the table: it goes from here too
         const p = validPidMsg(m) && prints.get(m.pid);
         if (p && p.owner === from) {
@@ -1473,10 +1473,19 @@ function start(room, again = false) {
     showWho(); showHeader();
     roomChanged();
   });
-  // a vouch can come before this device has seen the one it names: it waits up to a minute for it (Qodo on #164)
-  const vouches = new Map();   // device id -> when it was vouched for
-  const vouched = (k) => { if (validVouch({ t: 'vouch', who: k }, net.peers)) admitDevice(k); else if (vouches.size < 50) vouches.set(k, performance.now()); };
-  net.on((ev) => { if (ev !== 'peers') return; for (const [k, t] of vouches) { if (performance.now() - t > 60000) vouches.delete(k); else if (validVouch({ t: 'vouch', who: k }, net.peers)) { vouches.delete(k); admitDevice(k); } } });
+  // a vouch can come before this device has seen the one it names: it waits up to a minute for it (Qodo on #164).
+  // It counts only while the heap is open and the member who vouched is still in it
+  const VOUCH_WAIT = 60000, VOUCH_MAX = 50;
+  const vouches = new Map();   // device id -> { by: who vouched, t: when }
+  const vouchOk = (k, by) => !net.admits.ended && inHeap(by) && validVouch({ t: 'vouch', who: k }, net.peers);
+  const vouched = (k, by) => { if (vouchOk(k, by)) admitDevice(k); else if (!net.admits.ended && vouches.size < VOUCH_MAX) vouches.set(k, { by, t: performance.now() }); };
+  net.on((ev) => {
+    if (ev !== 'peers' && ev !== 'admits') return;
+    for (const [k, v] of vouches) {
+      if (performance.now() - v.t > VOUCH_WAIT || net.admits.ended || !inHeap(v.by)) vouches.delete(k);
+      else if (vouchOk(k, v.by)) { vouches.delete(k); admitDevice(k); }
+    }
+  });
   const admitDevice = (k) => { const a = net.admits, p = net.peers[k]; if (p) admit({ ...a, ids: [...a.ids, k], names: [...a.names, nameKey(p.name)] }); };
   net.on((ev, d) => {
     if (ev === 'admits' || ev === 'leader') roomChanged();

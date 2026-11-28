@@ -48,7 +48,7 @@ test('7: the Picked panel lets go of its old thumbnails each time it redraws', (
 test('round 2: a vouch comes over the encrypted link from a member, not as a room broadcast anyone could write', () => {
   assert.doesNotMatch(net, /event: 'vouch'/);
   assert.match(html, /peers\.send\(net\.leader, \{ t: 'vouch', who: d\.from \}\)/);
-  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && isDevId\(m\.who\)\) vouched\(m\.who\); return; \}/);   // checked, and waits (round 4)
+  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && isDevId\(m\.who\)\) vouched\(m\.who, from\); return; \}/);   // checked, and waits (round 4), on whose word (round 5)
 });
 
 test('round 2: Undo after a move restores both screens’ joins, and only if nothing has moved since', () => {
@@ -71,9 +71,9 @@ test('round 4: a vouch is checked like every other message, and waits a minute f
   const peers = { a: {}, b: {} };
   assert.equal(validVouch({ t: 'vouch', who: 'b' }, peers), true);
   for (const who of ['constructor', '__proto__', 'toString', 'nobody', 5, '', 'x'.repeat(41)]) assert.equal(validVouch({ t: 'vouch', who }, peers), false, String(who));
-  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && isDevId\(m\.who\)\) vouched\(m\.who\); return; \}/);
+  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && isDevId\(m\.who\)\) vouched\(m\.who(, from)?\); return; \}/);
   assert.match(html, /const vouches = new Map\(\);/);
-  assert.match(html, /for \(const \[k, t\] of vouches\) \{ if \(performance\.now\(\) - t > 60000\) vouches\.delete\(k\); else if \(validVouch\(\{ t: 'vouch', who: k \}, net\.peers\)\) \{ vouches\.delete\(k\); admitDevice\(k\); \} \}/);
+  assert.match(html, /else if \(vouchOk\(k, v\.by\)\) \{ vouches\.delete\(k\); admitDevice\(k\); \}/);   // the wait (round 4), its rules since round 5
 });
 
 // the fifth look at #164
