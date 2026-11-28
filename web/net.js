@@ -29,9 +29,11 @@ const wall = () => performance.timeOrigin + performance.now();
 // Its relay frames are then passed on as onSignal(from, data, true): "away", not to be used
 // yet. Only peers.js can tell a real frame from a forged one, so it opens each, holds the real
 // ones and uses none until `onReturn(from)` says presence lists that device again.
+// the room's channel: heap:<code>. Its own name, so it never meets the universal sharing app at the root (stitch:)
+export const channelName = (room) => 'heap:' + String(room).replace(/^photo-/, '');
 export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, linked = () => false }) {
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const ch = client.channel('stitch:' + room, { config: { broadcast: { self: false }, presence: { key: id } } });
+  const ch = client.channel(channelName(room), { config: { broadcast: { self: false }, presence: { key: id } } });
   const joinedAt = wall();
   const s = {
     id, name, room, status: 'connecting',
