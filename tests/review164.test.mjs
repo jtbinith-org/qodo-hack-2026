@@ -64,3 +64,14 @@ test('round 3: Undo says Moved back only once the time keeper has done it', () =
   assert.match(html, /if \(ev === 'unmoved' && d\.a === id\) toast\(d\.ok \? 'Moved back' : 'Couldn’t move back: the screens changed since'\);/);
   assert.doesNotMatch(html, /net\.unmove\(\); toast\('Moved back'\)/);
 });
+
+// the fourth look at #164
+import { validVouch } from '../web/check.js';
+test('round 4: a vouch is checked like every other message, and waits a minute for the device it names', () => {
+  const peers = { a: {}, b: {} };
+  assert.equal(validVouch({ t: 'vouch', who: 'b' }, peers), true);
+  for (const who of ['constructor', '__proto__', 'toString', 'nobody', 5, '', 'x'.repeat(41)]) assert.equal(validVouch({ t: 'vouch', who }, peers), false, String(who));
+  assert.match(html, /if \(m\.t === 'vouch'\) \{ if \(net\.leader === id && inHeap\(from\) && isDevId\(m\.who\)\) vouched\(m\.who\); return; \}/);
+  assert.match(html, /const vouches = new Map\(\);/);
+  assert.match(html, /for \(const \[k, t\] of vouches\) \{ if \(performance\.now\(\) - t > 60000\) vouches\.delete\(k\); else if \(validVouch\(\{ t: 'vouch', who: k \}, net\.peers\)\) \{ vouches\.delete\(k\); admitDevice\(k\); \} \}/);
+});
