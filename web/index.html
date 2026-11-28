@@ -811,9 +811,9 @@ import { kindOf as itemKind, moments, momentLabel, kindCounts, KINDS } from './m
 import { solveLayout, addJoins } from './layout.js';
 import { createPeers, SendTimeout } from './peers.js';
 import { prepareFile } from './strip.js';
-import { saveBatch, createSaveAll, REVOKE_AFTER } from './saveall.js';
+import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall.js';
 import { pickRoom, inviteLink, cleanUrl, watchJoin, ROOM_KEY } from './invite.js';
-import { LIMITS, BIG_FILE, refused, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
+import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -924,8 +924,9 @@ function ending() {   // the host ended it: a countdown, nothing new added, a nu
     $('unsavedtitle').textContent = `${unsaved.length} photo${unsaved.length === 1 ? '' : 's'} not saved yet`;
     $('unsavedsave').textContent = `Save ${unsaved.length} photo${unsaved.length === 1 ? '' : 's'}`; $('unsavedbox').hidden = false;
   }
-  if (left <= 0) endNow();
+  if (left <= 0) { if ((pickSave.saving() || sharingOne.size) && left > -END_WAIT) return; endNow(); }   // a save still going gets up to 30 s more
 }
+const END_WAIT = 30000;
 function endNow() {
   clearInterval(endTick);
   try { sessionStorage.removeItem(ROOM_KEY); sessionStorage.setItem(BOUNCE_KEY, JSON.stringify({ k: 'ended', heap: $('heapname').textContent || 'this heap' })); } catch {}
@@ -1094,6 +1095,7 @@ async function addFiles(list, keep, text = null) {
   const spot = deckSpot(prints, id, { w: W, h: H });   // what I share goes on my deck (2A.1)
   const kept = [];   // files sent with their details still in them
   for (const one of list) {
+    if (net?.admits?.ended) { toast('This heap has ended. Nothing new can be added'); break; }   // ended while these were chosen or being prepared
     if (refused(one.name, one.type)) { toast(`${one.name} was refused. Programs and scripts can’t be shared here`); continue; }
     if (one.size > LIMITS.fileBytes) { toast(`${one.name} is too big`); continue; }
     // location and camera details come out of JPEGs before the fingerprint is taken (S6)
@@ -1148,7 +1150,8 @@ function addText(kind, text) {
 // who is in the heap (1.6, 1.7): the host, and whoever the host let in. Nobody else is sent anything or answered
 const gateOf = () => ({ leader: net.leader, admits: net.admits, peers: net.peers });
 const blocked = new Set(), hiddenOwners = new Set(), checked = new Set();   // this heap only (5.2–5.6)
-const inHeap = (k) => !net || (!blocked.has(k) && isIn(k, gateOf()));
+// me, when the time keeper is my own tab before a reload (it lingers in the room a moment): I'm not waiting for myself
+const inHeap = (k) => !net || (k === id && before.includes(net.leader)) || (!blocked.has(k) && isIn(k, gateOf()));
 const others = () => (inHeap(id) ? Object.keys(net?.peers || {}).filter((k) => k !== id && inHeap(k)) : []);   // waiting to be let in: nobody yet
 const broadcast = (f) => others().forEach(f);
 const announced = new Map(); // pid -> devices we've announced it to
@@ -1412,6 +1415,7 @@ function glide() {
 }
 // Saving must happen inside the tap, with the file already in hand (iOS rule).
 const sharingOne = new Set();   // photos whose own share sheet is open
+const stuckShare = new Set();   // photos whose share sheet never settled: the browser won't open another, so they download
 function save(p) {
   const file = files.get(p.pid);
   if (!file) {
@@ -1422,11 +1426,13 @@ function save(p) {
   }
   if (p.owner === id) return toast('Already yours');
   // handed over once it was shared or its download started, so Save all doesn't save it again (F13)
+  if (stuckShare.delete(p.pid)) { downloadFile(file); pickSave.handed.add(p.pid); return; }
   if (pickSave.holds(p.pid) || sharingOne.has(p.pid)) return toast('Still saving this one. If the share sheet is stuck, tap Get again');
   if (navigator.canShare?.({ files: [file] })) {
     sharingOne.add(p.pid);   // one share sheet for this photo at a time (Qodo on #163)
     navigator.share({ files: [file] }).then(() => pickSave.handed.add(p.pid), (e) => { if (e?.name !== 'AbortError') toast('Couldn’t open the share sheet. Tap it again'); })
       .finally(() => sharingOne.delete(p.pid));
+    setTimeout(() => { if (sharingOne.delete(p.pid)) stuckShare.add(p.pid); }, SHARE_TIMEOUT);   // a sheet that never settles (WebKit): the next tap downloads
   }
   else { downloadFile(file); pickSave.handed.add(p.pid); }
 }
@@ -1459,29 +1465,34 @@ function getPicked(only = null) {
 }
 
 // ---------- start ----------
-function start(room) {
+// again: Try again after a lost connection. The same keys and links stay, because the others keep the key
+// they already have for this device and would ignore a new one (Qodo re-review of #163)
+function start(room, again = false) {
   $('lobby').hidden = true;
-  const attempt = net = joinRoom({ room: 'photo-' + room, id, name, size: { w: W, h: H }, onSignal: (from, d, away) => peers.onSignal(from, d, away), onReturn: (from) => peers.returned(from), linked: (from) => peers.linked(from) });
-  peers = createPeers({ myId: id, table: room, signal: (to, d) => net.signal(to, d), forceRelay: params.has('relay'), present: (p) => inRoom(net.peers, p) && inHeap(p) });
-  peers.on((from, m, bytes) => {
-    if (from !== id && !inHeap(from)) return;   // not let in yet: nothing it sends is taken (Qodo on #162)
-    if (blocked.has(from)) return;   // blocked: nothing from them counts (5.6)
-    if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
-    if (m.t === 'unshare') {   // the owner took it off the table: it goes from here too
-      const p = validPidMsg(m) && prints.get(m.pid);
-      if (p && p.owner === from) {
-        if ((incoming.has(p.pid) || files.has(p.pid)) && cutShort.size < 500) cutShort.add(p.pid);   // if Undo brings it back, ask for it again
-        prints.delete(p.pid); files.delete(p.pid); incoming.delete(p.pid); picked.delete(p.pid); moving.delete(p.pid); showPicks();
+  const attempt = net = joinRoom({ since: again ? net?.joinedAt : null, admitted: again ? net?.admits : null, room: 'photo-' + room, id, name, size: { w: W, h: H }, onSignal: (from, d, away) => peers.onSignal(from, d, away), onReturn: (from) => peers.returned(from), linked: (from) => peers.linked(from) });
+  if (!again) {
+    peers = createPeers({ myId: id, table: room, signal: (to, d) => net.signal(to, d), forceRelay: params.has('relay'), present: (p) => inRoom(net.peers, p) && inHeap(p) });
+    peers.on((from, m, bytes) => {
+      if (from !== id && !inHeap(from)) return;   // not let in yet: nothing it sends is taken (Qodo on #162)
+      if (blocked.has(from)) return;   // blocked: nothing from them counts (5.6)
+      if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
+      if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who, from); return; }   // a member vouches for their own other device (4.9)
+      if (m.t === 'unshare') {   // the owner took it off the table: it goes from here too
+        const p = validPidMsg(m) && prints.get(m.pid);
+        if (p && p.owner === from) {
+          if ((incoming.has(p.pid) || files.has(p.pid)) && cutShort.size < 500) cutShort.add(p.pid);   // if Undo brings it back, ask for it again
+          prints.delete(p.pid); files.delete(p.pid); incoming.delete(p.pid); picked.delete(p.pid); moving.delete(p.pid); showPicks();
+        }
+        return;
       }
-      return;
-    }
-    if (m.t === 'give') {   // sent to me with Send to…: only from someone who has it
-      const p = validPidMsg(m) && prints.get(m.pid);
-      if (p && (p.owner === from || (p.holders || []).includes(from))) given(from, p, m.drop);   // already here: it still lands on my screen
-      return;
-    }
-    onMessage(from, m, bytes);
-  });
+      if (m.t === 'give') {   // sent to me with Send to…: only from someone who has it
+        const p = validPidMsg(m) && prints.get(m.pid);
+        if (p && (p.owner === from || (p.holders || []).includes(from))) given(from, p, m.drop);   // already here: it still lands on my screen
+        return;
+      }
+      onMessage(from, m, bytes);
+    });
+  }
   const known = new Set(), seen = {}, LEFT_AFTER = 5000;   // seen: who was here, by device name, to say who left
   // Catch everyone up. The owner announces its prints; once the owner has left, anyone
   // still holding a print announces it. Re-checked on every change in who's here, because
@@ -1494,7 +1505,7 @@ function start(room) {
       for (const k of others()) if (!sentTo(p.pid).has(k)) announce(k, p);
     }
   };
-  peers.onReady(catchUp);
+  if (!again) peers.onReady(catchUp);
   const roomChanged = () => {
     showWho(); showHeader(); gate(); hostChanged();
     for (const k of Object.keys(seen)) if (!net.peers[k]) { const was = seen[k]; delete seen[k]; setTimeout(() => { if (!net.peers[k]) speak(say.left(was)); }, LEFT_AFTER); }   // spoken (6.4), unless it was only a blip
@@ -1507,12 +1518,26 @@ function start(room) {
     showWho(); showHeader();
     roomChanged();
   });
+  // a vouch can come before this device has seen the one it names: it waits up to a minute for it (Qodo on #164).
+  // It counts only while the heap is open and the member who vouched is still in it
+  const VOUCH_WAIT = 60000, VOUCH_MAX = 50;
+  const vouches = new Map();   // device id -> { by: who vouched, t: when }
+  const vouchOk = (k, by) => !net.admits.ended && inHeap(by) && validVouch({ t: 'vouch', who: k }, net.peers);
+  const vouched = (k, by) => { if (vouchOk(k, by)) admitDevice(k); else if (!net.admits.ended && vouches.size < VOUCH_MAX) vouches.set(k, { by, t: performance.now() }); };
+  net.on((ev) => {
+    if (ev !== 'peers' && ev !== 'admits') return;
+    for (const [k, v] of vouches) {
+      if (performance.now() - v.t > VOUCH_WAIT || net.admits.ended || !inHeap(v.by)) vouches.delete(k);
+      else if (vouchOk(k, v.by)) { vouches.delete(k); admitDevice(k); }
+    }
+  });
+  const admitDevice = (k) => { const a = net.admits, p = net.peers[k]; if (p) admit({ ...a, ids: [...a.ids, k], names: [...a.names, nameKey(p.name)] }); };
   net.on((ev, d) => {
     if (ev === 'admits' || ev === 'leader') roomChanged();
     if (ev === 'status') netState();
     if (ev === 'pair' && pairToken && d.token === pairToken) {   // my other device: let it in and line it up on my right
       pairToken = null; const p = net.peers[d.from];
-      if (net.leader === id && p) { const a = net.admits; admit({ ...a, ids: [...a.ids, d.from], names: [...a.names, nameKey(p.name)] }); }
+      if (p) { if (net.leader === id) admitDevice(d.from); else peers.send(net.leader, { t: 'vouch', who: d.from }); }   // not the host: ask the host, over our encrypted link, so it knows who's asking
       const all = Object.fromEntries([id, d.from].map((x) => [x, sizeOf(x) || { w: p?.w || 390, h: p?.h || 844 }]));
       net.askMove(proposeJoin(d.from, id, 'right', all), d.from);
     }
@@ -1520,6 +1545,7 @@ function start(room) {
     if (ev === 'moveask') moveAsked(d);
     if (ev === 'moveno') toast(`${nameOf(d.from)} kept their screen where it is`);
     if (ev === 'moved') movedNote(d);
+    if (ev === 'unmoved' && d.a === id) toast(d.ok ? 'Moved back' : 'Couldn’t move back: the screens changed since');
   });
   // Join results go to the whole room: each one is shown only on the devices it names.
   // For results that answer this device's latest push (d.latest), until it pushes again,
@@ -1554,7 +1580,7 @@ function start(room) {
       invite.room = room; $('top').hidden = false; showHeader();
       if (pending.fresh) { pending.fresh = false; $('invite').click(); }
       joinedAt = performance.now(); gate(); netState();
-      if (pairing) { let n = 0; const hi = setInterval(() => { if (++n > 15 || (inHeap(id) && net.joins.length)) return clearInterval(hi); net.pairHello(pairing.token, pairing.by); }, 1000); }
+      if (pairing) { let n = 0; const hi = setInterval(() => { if (++n > 15 || (inHeap(id) && net.joins.some((j) => (j.a === id && j.b === pairing.by) || (j.b === id && j.a === pairing.by)))) return clearInterval(hi); net.pairHello(pairing.token, pairing.by); }, 1000); }
       if (pending.mustExist) {   // heaps exist only while someone is in them: alone after a moment means no such heap
         pending.mustExist = false;
         let tries = 0;
@@ -1761,6 +1787,7 @@ function tileOf(p, onTap) {
   b.onclick = onTap;
   return b;
 }
+const ppUrls = [];   // the Picked panel's thumbnails, let go on each redraw
 function showPicks() {
   for (const k of [...picked]) if (!prints.has(k)) picked.delete(k);
   const s = pickSummary(prints, picked, (o) => net?.peers[o]?.name, id);
@@ -1778,9 +1805,10 @@ function showPicks() {
   // the Picked panel beside an open deck on wide screens (L2)
   $('pptitle').textContent = `Picked · ${s.n}`;
   $('ppline').textContent = s.n ? pickLine(s) : 'Tap photos to pick them, then get them all at once.';
+  for (const u of ppUrls.splice(0)) URL.revokeObjectURL(u);   // the panel's last thumbnails go before new ones are made
   $('pptiles').replaceChildren(...[...picked].slice(0, 12).map((k) => prints.get(k)).filter(Boolean).map((p) => {
     if (!p.thumb) return Object.assign(document.createElement('span'), { textContent: p.text ? p.text.slice(0, 30) : p.name });
-    const u = URL.createObjectURL(new Blob([p.thumb], { type: 'image/jpeg' })); deckUrls.push(u); return Object.assign(document.createElement('img'), { src: u, alt: p.name });
+    const u = URL.createObjectURL(new Blob([p.thumb], { type: 'image/jpeg' })); ppUrls.push(u); return Object.assign(document.createElement('img'), { src: u, alt: p.name });
   }));
   $('reviewline').textContent = s.n ? pickLine(s) : 'Nothing picked yet. Open a deck and tap photos to pick them.';
   $('getall').textContent = `Get all ${s.n} · ${mb(s.bytes)}`; $('getall').disabled = !s.n;
@@ -2022,7 +2050,7 @@ $('moveno').onclick = () => { const a = moveAsk; moveAsk = null; clearTimeout(mo
 // moved (4.12): the screen that moved can undo it straight after
 function movedNote(d) {
   const j = d.j; if (j.a !== id && j.b !== id) return;
-  if (j.a === id) snackSay(`Moved ${sideWords(sideOf(j))} ${deviceName(j.b)}`, () => { net.unjoin(j.b); toast('Moved back'); }, 10000);
+  if (j.a === id) snackSay(`Moved ${sideWords(sideOf(j))} ${deviceName(j.b)}`, () => { net.unmove(); toast('Moving back…'); }, 10000);   // said once the time keeper has done it   // back to the joins it had
   else toast(`${deviceName(j.a)} joined ${sideWords(sideOf(j))} you`);
 }
 $('mapjoin').onclick = () => closeSheet('mapbox', openJoin);
@@ -2052,10 +2080,11 @@ const joinCard = (title, sub, { count = false, retry = false } = {}) => {
 };
 function openJoin() {
   clearInterval(joinTick);
-  const sides = Object.fromEntries(edgeLabels(Object.keys(sizes), layout, sizes, id).map((l) => [l.side, l.id]));
+  const sides = {};   // edge -> every screen joined along it
+  for (const l of edgeLabels(Object.keys(sizes), layout, sizes, id)) sides[l.side] = [...(sides[l.side] || []), l.id];
   for (const strip of document.querySelectorAll('#joinmode .strip')) {   // a side that's joined says who it's joined to
-    const k = sides[strip.dataset.edge];
-    strip.classList.remove('on'); strip.classList.toggle('joined', !!k); strip.dataset.who = k || '';
+    const ks = sides[strip.dataset.edge] || [], k = ks[0];
+    strip.classList.remove('on'); strip.classList.toggle('joined', !!k); strip.dataset.who = k || ''; strip.dataset.all = ks.join(',');
     strip.textContent = k ? `Joined · ${nameOf(k)}` : strip.dataset.edge === 'T' || strip.dataset.edge === 'B' ? 'Tap here' : 'Tap';
   }
   joinCard('Which side is the other screen?', 'Put the screens side by side. Each person taps the edge that faces the other one.');
@@ -2066,16 +2095,16 @@ let rejoin = null;
 for (const st of document.querySelectorAll('#joinmode .strip')) st.onclick = (e) => {
   const along = st.dataset.edge === 'L' || st.dataset.edge === 'R' ? e.clientY : e.clientX;
   if (st.dataset.who) {   // already joined on this side: say what joining someone else here would end
-    rejoin = { st, along, k: st.dataset.who };
+    rejoin = { st, along, k: st.dataset.who, ks: (st.dataset.all || st.dataset.who).split(',').filter(Boolean) };
     $('rejointitle').textContent = `${deviceName(rejoin.k)} is joined on this side`;
-    $('rejoinsub').textContent = `Join another screen here? You’ll lose the join with ${nameOf(rejoin.k)}.`;
+    $('rejoinsub').textContent = rejoin.ks.length > 1 ? `Join another screen here? You’ll lose the joins with ${rejoin.ks.map((k) => nameOf(k)).join(' and ')}.` : `Join another screen here? You’ll lose the join with ${nameOf(rejoin.k)}.`;
     $('rejoinkeep').textContent = `Keep ${nameOf(rejoin.k).split(/\s+/)[0]}`; $('rejoinbox').hidden = false;
     return;
   }
   pushEdge(st, along);
 };
 $('rejoinkeep').onclick = () => { rejoin = null; $('rejoinbox').hidden = true; };
-$('rejoinnew').onclick = () => { const r = rejoin; rejoin = null; $('rejoinbox').hidden = true; if (!r) return; net.unjoin(r.k); r.st.classList.remove('joined'); r.st.dataset.who = ''; pushEdge(r.st, r.along); };
+$('rejoinnew').onclick = () => { const r = rejoin; rejoin = null; $('rejoinbox').hidden = true; if (!r) return; for (const k of r.ks) net.unjoin(k); r.st.classList.remove('joined'); r.st.dataset.who = ''; r.st.dataset.all = ''; pushEdge(r.st, r.along); };
 function pushEdge(st, along) {
   const edge = st.dataset.edge;
   for (const o of document.querySelectorAll('#joinmode .strip')) o.classList.toggle('on', o === st);
@@ -2350,7 +2379,7 @@ function netState() {
 $('losttry').onclick = () => {
   $('lostbox').hidden = true; wasLive = false; clearTimeout(lostTimer); lostTimer = 0;
   const room = net.room.replace(/^photo-/, ''); net.leave(); announced.clear();
-  start(room);
+  start(room, true);
 };
 $('lostleave').onclick = () => { try { sessionStorage.removeItem(ROOM_KEY); } catch {} location.replace(location.pathname); };
 // Send to… (2A.8): let go where no screen is joined: choose who gets it instead

@@ -29,17 +29,22 @@ const wall = () => performance.timeOrigin + performance.now();
 // Its relay frames are then passed on as onSignal(from, data, true): "away", not to be used
 // yet. Only peers.js can tell a real frame from a forged one, so it opens each, holds the real
 // ones and uses none until `onReturn(from)` says presence lists that device again.
-export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, linked = () => false }) {
+// the room's channel: heap:<code>. Its own name, so it never meets the universal sharing app at the root (stitch:)
+export const channelName = (room) => 'heap:' + String(room).replace(/^photo-/, '');
+// since: when this device first joined (Try again after a lost connection), so it keeps its place: the time
+// keeper and host are whoever has been here longest, and a rejoin isn't newer than someone who came later
+export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, linked = () => false, since = null, admitted = null }) {
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const ch = client.channel('stitch:' + room, { config: { broadcast: { self: false }, presence: { key: id } } });
-  const joinedAt = wall();
+  const ch = client.channel(channelName(room), { config: { broadcast: { self: false }, presence: { key: id } } });
+  const joinedAt = since ?? wall();
   const s = {
     id, name, room, status: 'connecting',
+    joinedAt,   // when this device joined
     peers: {},            // id -> { name, w, h, joinedAt }
     leader: null,
     offset: 0, rtt: null, samples: [],
     joins: [],
-    admits: { open: false, ids: [], names: [], no: [] },   // who the host has let in (1.6, 1.7); shared by the time keeper
+    admits: admitted || { open: false, ids: [], names: [], no: [] },   // who the host has let in (1.6, 1.7); shared by the time keeper. Kept over a Try again
     listeners: new Set(),
     now: () => wall() + s.offset,   // shared clock (ms)
   };
@@ -272,12 +277,16 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   const okSides = (j) => isValidJoins([j], [...Object.keys(s.peers), id]);
   const sizesNow = () => Object.fromEntries(Object.entries(s.peers).map(([k, p]) => [k, { w: p.w, h: p.h }]));
   ch.on('broadcast', { event: 'joinok' }, ({ payload }) => { if (Object.hasOwn(s.peers, payload?.from)) applyMove(payload); });
+  // the joins a move replaced, by the screen that moved, so its Undo can put them back (Qodo on #164)
+  const lastMoves = new Map();
   function applyMove(payload) {
     const j = payload?.j;
     if (s.leader !== id || !j || !okSides(j)) return;
     if (payload.from !== j.a && payload.from !== j.b) return;
     if (payload.by !== s.leader && payload.by !== j.a && payload.by !== j.b) return;
+    const before = s.joins.filter((x) => [x.a, x.b].some((k) => k === j.a || k === j.b));   // both screens' joins: either can lose one
     s.joins = addJoins(s.joins, [j], sizesNow()); sendLayout();
+    lastMoves.set(j.a, { j, before, after: JSON.stringify(s.joins) });
     announce('moved', { j, by: payload.by, from: id });
   }
   ch.on('broadcast', { event: 'moveask' }, ({ payload }) => { if (payload?.to === id && Object.hasOwn(s.peers, payload.by) && payload.j && okSides(payload.j)) emit('moveask', payload); });
@@ -286,6 +295,21 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   // your own other device (4.9): it says hello with the token from the screen that showed the QR
   ch.on('broadcast', { event: 'pair' }, ({ payload }) => { if (payload?.to === id && Object.hasOwn(s.peers, payload.from) && typeof payload.token === 'string' && payload.token.length <= 64) emit('pair', payload); });
   s.pairHello = (token, to) => send('pair', { from: id, token, to });
+  // Undo after a move (4.12): the moved screen goes back to the joins it had before
+  function undoMove(a) {
+    if (s.leader !== id) return;
+    const m = lastMoves.get(a); lastMoves.delete(a);
+    // something moved since: Undo would undo that too, so it does nothing. Either way the screen is told (Qodo on #164)
+    const ok = !!m && JSON.stringify(s.joins) === m.after;
+    if (ok) {
+      const here = [...Object.keys(s.peers), id], back = m.before.filter((x) => isValidJoins([x], here));
+      s.joins = addJoins(removeJoin(s.joins, m.j.a, m.j.b), back, sizesNow()); sendLayout();
+    }
+    announce('unmoved', { a, ok, from: id });
+  }
+  ch.on('broadcast', { event: 'unmoved' }, ({ payload }) => { if (payload?.from === s.leader && typeof payload.a === 'string' && typeof payload.ok === 'boolean') emit('unmoved', payload); });
+  ch.on('broadcast', { event: 'unmove' }, ({ payload }) => { if (Object.hasOwn(s.peers, payload?.from)) undoMove(payload.from); });
+  s.unmove = () => { if (s.leader === id) undoMove(id); else send('unmove', { from: id }); };
   s.askMove = (j, to) => send('moveask', { by: id, to, j });
   s.answerMove = (ask, yes) => {
     if (!yes) return send('moveno', { from: id, to: ask.by, j: ask.j });
