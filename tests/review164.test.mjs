@@ -75,3 +75,11 @@ test('round 4: a vouch is checked like every other message, and waits a minute f
   assert.match(html, /const vouches = new Map\(\);/);
   assert.match(html, /for \(const \[k, t\] of vouches\) \{ if \(performance\.now\(\) - t > 60000\) vouches\.delete\(k\); else if \(validVouch\(\{ t: 'vouch', who: k \}, net\.peers\)\) \{ vouches\.delete\(k\); admitDevice\(k\); \} \}/);
 });
+
+// the fifth look at #164
+test('round 5: waiting vouches have named limits, and never let anyone into an ended heap or on a removed member’s word', () => {
+  assert.match(html, /const VOUCH_WAIT = 60000, VOUCH_MAX = 50;/);
+  assert.match(html, /const vouchOk = \(k, by\) => !net\.admits\.ended && inHeap\(by\) && validVouch\(\{ t: 'vouch', who: k \}, net\.peers\);/);
+  assert.match(html, /vouches\.set\(k, \{ by, t: performance\.now\(\) \}\)/);
+  assert.match(html, /if \(performance\.now\(\) - v\.t > VOUCH_WAIT \|\| net\.admits\.ended \|\| !inHeap\(v\.by\)\) vouches\.delete\(k\);/);
+});
