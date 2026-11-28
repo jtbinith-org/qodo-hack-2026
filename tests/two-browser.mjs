@@ -96,7 +96,7 @@ try {
   await B.evaluate(() => { const t = window.__t; t.heard = []; t.net.on((ev) => { if (['joined', 'retry', 'nomatch'].includes(ev)) t.heard.push(ev); }); });
   const [, url, key] = readFileSync(new URL('../web/net.js', import.meta.url), 'utf8').match(/SUPABASE_URL = '([^']+)';\s*const SUPABASE_KEY = '([^']+)'/);
   const stranger = async (from) => B.evaluate(async ([url, key, room, a, b, from]) => {
-    const client = window.supabase.createClient(url, key), ch = client.channel('stitch:photo-' + room, { config: { broadcast: { self: false } } });
+    const client = window.supabase.createClient(url, key), ch = client.channel('heap:' + room, { config: { broadcast: { self: false } } });
     await new Promise((ok) => ch.subscribe((st) => st === 'SUBSCRIBED' && ok()));
     await ch.send({ type: 'broadcast', event: 'joined', payload: { a, edgeA: 'R', alongA: 300, tA: 1, b, edgeB: 'L', alongB: 350, tB: 2, from } });
     await ch.send({ type: 'broadcast', event: 'retry', payload: { devs: [b], pushes: [{ dev: b, t: 2 }], from } });
@@ -111,7 +111,7 @@ try {
   check(strangerHeard === 0 && forgedHeard, `results from a device that isn't the time keeper are ignored (heard ${strangerHeard}; with a forged time keeper id: ${forgedHeard})`);
   // connection setup from a device that isn't in the room opens no connection (S1.6)
   await B.evaluate(async ([url, key, room, b]) => {
-    const client = window.supabase.createClient(url, key), ch = client.channel('stitch:photo-' + room, { config: { broadcast: { self: false } } });
+    const client = window.supabase.createClient(url, key), ch = client.channel('heap:' + room, { config: { broadcast: { self: false } } });
     await new Promise((ok) => ch.subscribe((st) => st === 'SUBSCRIBED' && ok()));
     const from = 'zzzzsetupstranger';
     await ch.send({ type: 'broadcast', event: 'sig', payload: { from, to: b, data: { pub: btoa('x'.repeat(65)) } } });

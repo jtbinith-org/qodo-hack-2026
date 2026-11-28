@@ -36,7 +36,7 @@ test('3: Save before leaving opens the share sheet inside the tap', () => {
 
 test('4: Try again reconnects without reloading, so photos already here stay', () => {
   assert.doesNotMatch(html, /\$\('losttry'\)\.onclick = \(\) => location\.reload\(\)/);
-  assert.match(html, /\$\('losttry'\)\.onclick = \(\) => \{[\s\S]{0,300}start\(room\)/);
+  assert.match(html, /\$\('losttry'\)\.onclick = \(\) => \{[\s\S]{0,300}start\(room(, true)?\)/);
 });
 
 test('5: All photos counts what this screen shows, and hides when nothing shows', () => {
@@ -127,8 +127,8 @@ function pair(tamper = (from, d) => d) {
 test('17: both devices show the same four words once each has seen the other’s commitment', async () => {
   const dev = pair();
   dev.a.connect('b');
-  await settle();
-  const wa = await dev.a.words('b'), wb = await dev.b.words('a');
+  let wa = null, wb = null;   // real crypto can take a moment on a busy machine: wait for both, up to 5 s
+  for (const t0 = Date.now(); (!wa || !wb) && Date.now() - t0 < 5000;) { await settle(20); wa = await dev.a.words('b'); wb = await dev.b.words('a'); }
   assert.ok(wa && wa.length === 4, 'four words');
   assert.deepEqual(wa, wb);
 });
@@ -161,4 +161,44 @@ test('17: the words depend on both secrets, and the signals are checked', async 
   assert.ok(validSignal(env({ reveal: 'A'.repeat(24), again: true })));
   assert.ok(!validSignal(env({ reveal: 'A'.repeat(400) })), 'a secret is small');
   assert.ok(!validSignal(env({ pub: 'AAAA', commit: 'A'.repeat(400) })));
+});
+
+// the re-review of #163
+test('re-review: Try again rejoins with the same keys, so the other devices still understand it', () => {
+  assert.match(html, /function start\(room, again = false\)/);
+  assert.match(html, /if \(!again\) \{\s*peers = createPeers\(/, 'the same keys and links: the others keep the key they have for this device');
+  assert.match(html, /if \(!again\) peers\.onReady\(catchUp\);/);
+  assert.match(html, /\$\('losttry'\)\.onclick = \(\) => \{[\s\S]{0,300}start\(room, true\)/);
+});
+
+test('re-review: a share sheet that never settles frees that photo after SHARE_TIMEOUT', () => {
+  assert.match(html, /setTimeout\(\(\) => \{ if \(sharingOne\.delete\(p\.pid\)\) stuckShare\.add\(p\.pid\); \}, SHARE_TIMEOUT\)/);   // and the next tap downloads (round 3)
+  assert.match(html, /import \{[^}]*SHARE_TIMEOUT[^}]*\} from '\.\/saveall\.js';/);
+});
+
+// the third look at #163
+const netSrc = readFileSync(new URL('../web/net.js', import.meta.url), 'utf8');
+test('round 3: Try again keeps this device’s place in the queue, so nobody who came later becomes the host', () => {
+  assert.match(netSrc, /export function joinRoom\(\{ room, id, name, size, onSignal, onReturn = \(\) => \{\}, linked = \(\) => false, since = null(, admitted = null)? \}\)/);
+  assert.match(netSrc, /const joinedAt = since \?\? wall\(\);/);
+  assert.match(netSrc, /joinedAt,\s*\/\/ when this device joined/);
+  assert.match(html, /since: again \? net\?\.joinedAt : null/);
+});
+
+test('round 3: after a share sheet that never settled, the next tap downloads instead', () => {
+  assert.match(html, /const stuckShare = new Set\(\);/);
+  assert.match(html, /setTimeout\(\(\) => \{ if \(sharingOne\.delete\(p\.pid\)\) stuckShare\.add\(p\.pid\); \}, SHARE_TIMEOUT\)/);
+  assert.match(html, /if \(stuckShare\.delete\(p\.pid\)\) \{ downloadFile\(file\); pickSave\.handed\.add\(p\.pid\); return; \}/);
+});
+
+// the fourth look at #163
+test('round 4: Try again keeps who was let in, so guests aren’t sent back to waiting', () => {
+  assert.match(netSrc, /linked = \(\) => false, since = null, admitted = null \}\)/);
+  assert.match(netSrc, /admits: admitted \|\| \{ open: false, ids: \[\], names: \[\], no: \[\] \},/);
+  assert.match(html, /admitted: again \? net\?\.admits : null/);
+});
+
+// CI, again: after a reload the old copy of this tab can still be the time keeper for a moment
+test('reload: a tab whose own old copy still keeps time doesn’t wait to be let in by it', () => {
+  assert.match(html, /const inHeap = \(k\) => !net \|\| \(k === id && before\.includes\(net\.leader\)\) \|\| \(!blocked\.has\(k\) && isIn\(k, gateOf\(\)\)\);/);
 });
