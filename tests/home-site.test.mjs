@@ -46,3 +46,9 @@ test('the app calls the shared space a heap, never a table', () => {
   const shown = app.replace(/\/\/[^\n]*/g, '');   // comments may still say table: only what people see counts
   assert.doesNotMatch(shown, /The table is empty|Add to the table|table closes|‹ Table|on the table/);
 });
+
+test('what the page says about where photos go is true even when two screens can only reach each other through the room server', () => {
+  assert.doesNotMatch(page, /go straight from one screen/);
+  assert.match(page, /<strong>Device to device<\/strong><span>Photos go from screen to screen\. Nothing is stored on a server\.<\/span>/);
+  assert.match(page, /<details><summary>Can anyone else see my photos\?<\/summary><p>No\. If two screens can’t reach each other directly, the photos pass through our room server encrypted, so it can’t see them\.<\/p><\/details>/);
+});
