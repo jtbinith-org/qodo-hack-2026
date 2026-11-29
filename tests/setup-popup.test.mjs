@@ -28,7 +28,7 @@ test('the website stays behind the popup; Start a heap has only the Name tab', (
 test('a finished tab takes you back to it; the ones ahead wait their turn', () => {
   assert.match(html, /function showTabs\(k\) \{/);
   assert.match(html, /b\.setAttribute\('aria-selected', String\(s === k\)\);/);
-  assert.match(html, /b\.disabled = !\(done && s !== 'wait'\) && s !== k;/);
+  assert.match(html, /b\.disabled = s !== k && \(!done \|\| k === 'wait'\);   \/\/ while joining, the earlier tabs wait: Cancel goes back/);
   assert.match(html, /\$\('setuptabs'\)\.onclick = \(e\) => \{ const s = e\.target\.closest\('\[data-step\]'\)\?\.dataset\.step; if \(s && !e\.target\.closest\('button'\)\.disabled\) screen\(s\); \};/);
   assert.match(html, /\$\('setupclose'\)\.onclick = \(\) => \(\$\('s-wait'\)\.hidden \? screen\('home'\) : \$\('waitcancel'\)\.click\(\)\);/);
 });
@@ -36,12 +36,12 @@ test('a finished tab takes you back to it; the ones ahead wait their turn', () =
 test('the Join tab says how it went: waiting, or not let in this time with Try again and Home', () => {
   assert.match(html, /<div class="step" id="s-wait" hidden>[\s\S]*<button type="button" id="waitagain" class="big" hidden>Try again<\/button>[\s\S]*<button type="button" id="waithome" hidden>Home<\/button>/);
   assert.match(html, /bounce\(\{ k: 'no', host, code: room \}\)/);
-  assert.match(html, /else if \(why\?\.k === 'no'\) refused\(why\);/);
-  assert.match(html, /function refused\(why\) \{[\s\S]*?\$\('waittitle'\)\.textContent = `\$\{why\.host\} didn’t let you in this time`;[\s\S]*?screen\('wait'\);/);
+  assert.match(html, /else if \(why\?\.k === 'no'\) notLetIn\(why\);/);
+  assert.match(html, /function notLetIn\(why\) \{[\s\S]*?\$\('waittitle'\)\.textContent = `\$\{why\.host\} didn’t let you in this time`;[\s\S]*?screen\('wait'\);/);
 });
 
 test('centred on a laptop, a sheet from the bottom on a phone, in the website’s look', () => {
-  assert.match(css, /#setup \{[^}]*position: fixed; inset: 0;[^}]*background: var\(--scrim\)/);
+  assert.match(css, /#setup \{[^}]*position: fixed; inset: 0; z-index: 20;[^}]*background: var\(--scrim\)/, 'above the website’s sticky nav');
   assert.match(css, /#setup \.panel \{[^}]*border: 2px solid var\(--ink\);[^}]*border-radius: 22px 22px 0 0/);
   assert.match(css, /@media \(min-width: 700px\) \{ #setup \{ align-items: center; \} #setup \.panel \{[^}]*border-radius: 22px;/);
   assert.match(css, /#setuptabs button\[aria-selected="true"\] \{[^}]*background: var\(--paper\)/);
