@@ -116,7 +116,7 @@ test('a JPEG that can\'t be read is sent with the same warning', async () => {
   assert.equal(file, f); assert.equal(warn, 'details not removed');
 });
 
-test('videos, PNGs and other files are sent unchanged with the same warning', async () => {
+test('videos, WebPs and PNGs that can’t be read are sent unchanged with the same warning', async () => {
   const enc = (t) => new TextEncoder().encode(t);
   const files = [
     new File([concat(Uint8Array.of(0, 0, 0, 20), enc('ftypqt  '), new Uint8Array(1000))], 'IMG_0005.MOV', { type: 'video/quicktime' }),
@@ -128,4 +128,44 @@ test('videos, PNGs and other files are sent unchanged with the same warning', as
     const { file, warn } = await prepareFile(f, false);
     assert.equal(file, f); assert.equal(warn, 'details not removed', f.name);
   }
+});
+
+// Only files that can carry where or how a photo was taken get the warning (owner, 29 Nov: a screenshot PNG
+// said "Details not removed", which worried more than it told)
+const pngOf = (...chunks) => {
+  const enc = (t) => new TextEncoder().encode(t);
+  const chunk = (type, data = new Uint8Array(0)) => { const n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, data.length); return concat(n, enc(type), data, new Uint8Array(4)); };
+  return concat(Uint8Array.of(0x89), enc('PNG\r\n\x1a\n'), chunk('IHDR', new Uint8Array(13)), ...chunks.map(([t, d]) => chunk(t, d)), chunk('IDAT', new Uint8Array(20)), chunk('IEND'));
+};
+test('a PNG with no text or EXIF in it is sent without a warning: there is nothing to remove', async () => {
+  const f = new File([pngOf()], 'screenshot.png', { type: 'image/png' });
+  const { file, warn } = await prepareFile(f, false);
+  assert.equal(file, f); assert.equal(warn, undefined);
+});
+test('a PNG carrying EXIF or text still gets the warning', async () => {
+  for (const t of ['eXIf', 'tEXt', 'iTXt', 'zTXt']) {
+    const f = new File([pngOf([t, new Uint8Array(10)])], 'shot.png', { type: 'image/png' });
+    assert.equal((await prepareFile(f, false)).warn, 'details not removed', t);
+  }
+});
+test('a plain-text file (a shared link) is sent without a warning; a PDF can carry details, so it keeps it', async () => {
+  const link = new File(['https://example.com'], 'link.txt', { type: 'text/plain' });
+  assert.equal((await prepareFile(link, false)).warn, undefined);
+  for (const f of [new File(['%PDF-1.7'], 'notes.pdf', { type: 'application/pdf' }), new File([new Uint8Array(50)], 'clip.webm', { type: '' })])
+    assert.equal((await prepareFile(f, false)).warn, 'details not removed', f.name);
+});
+test('a PNG with a chunk we don’t know, or bytes after its end, keeps the warning (Qodo on #183)', async () => {
+  const tail = concat(pngOf(), Uint8Array.of(1, 2, 3, 4));
+  for (const [name, b] of [['private chunk', pngOf(['prVt', new Uint8Array(8)])], ['after IEND', tail]])
+    assert.equal((await prepareFile(new File([b], 'x.png', { type: 'image/png' }), false)).warn, 'details not removed', name);
+  assert.equal((await prepareFile(new File([pngOf(['pHYs', new Uint8Array(9)], ['sRGB', new Uint8Array(1)])], 'ok.png', { type: 'image/png' }), false)).warn, undefined, 'the usual colour and size chunks are fine');
+});
+test('a PNG is checked a chunk header at a time, not read into memory whole (Qodo on #183)', async () => {
+  const b = pngOf(), f = new File([b], 'big.png', { type: 'image/png' });
+  const spy = { name: f.name, type: f.type, size: f.size, slice: (...a) => f.slice(...a), arrayBuffer: () => { throw new Error('read whole'); } };
+  assert.equal((await prepareFile(spy, false)).warn, undefined);
+});
+test('a file that can’t be read is sent with the warning rather than stopping the others', async () => {
+  const bad = { name: 'x.png', type: 'image/png', size: 100, slice: () => ({ arrayBuffer: () => Promise.reject(new Error('gone')) }), arrayBuffer: () => Promise.reject(new Error('gone')) };
+  assert.equal((await prepareFile(bad, false)).warn, 'details not removed');
 });
