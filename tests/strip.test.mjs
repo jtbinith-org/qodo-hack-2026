@@ -148,9 +148,24 @@ test('a PNG carrying EXIF or text still gets the warning', async () => {
     assert.equal((await prepareFile(f, false)).warn, 'details not removed', t);
   }
 });
-test('a file that is not a photo or video (a link, a PDF) is sent without a warning', async () => {
-  for (const f of [new File(['https://example.com'], 'link.txt', { type: 'text/plain' }), new File(['%PDF-1.7'], 'notes.pdf', { type: 'application/pdf' })]) {
-    const { file, warn } = await prepareFile(f, false);
-    assert.equal(file, f); assert.equal(warn, undefined, f.name);
-  }
+test('a plain-text file (a shared link) is sent without a warning; a PDF can carry details, so it keeps it', async () => {
+  const link = new File(['https://example.com'], 'link.txt', { type: 'text/plain' });
+  assert.equal((await prepareFile(link, false)).warn, undefined);
+  for (const f of [new File(['%PDF-1.7'], 'notes.pdf', { type: 'application/pdf' }), new File([new Uint8Array(50)], 'clip.webm', { type: '' })])
+    assert.equal((await prepareFile(f, false)).warn, 'details not removed', f.name);
+});
+test('a PNG with a chunk we don’t know, or bytes after its end, keeps the warning (Qodo on #183)', async () => {
+  const tail = concat(pngOf(), Uint8Array.of(1, 2, 3, 4));
+  for (const [name, b] of [['private chunk', pngOf(['prVt', new Uint8Array(8)])], ['after IEND', tail]])
+    assert.equal((await prepareFile(new File([b], 'x.png', { type: 'image/png' }), false)).warn, 'details not removed', name);
+  assert.equal((await prepareFile(new File([pngOf(['pHYs', new Uint8Array(9)], ['sRGB', new Uint8Array(1)])], 'ok.png', { type: 'image/png' }), false)).warn, undefined, 'the usual colour and size chunks are fine');
+});
+test('a PNG is checked a chunk header at a time, not read into memory whole (Qodo on #183)', async () => {
+  const b = pngOf(), f = new File([b], 'big.png', { type: 'image/png' });
+  const spy = { name: f.name, type: f.type, size: f.size, slice: (...a) => f.slice(...a), arrayBuffer: () => { throw new Error('read whole'); } };
+  assert.equal((await prepareFile(spy, false)).warn, undefined);
+});
+test('a file that can’t be read is sent with the warning rather than stopping the others', async () => {
+  const bad = { name: 'x.png', type: 'image/png', size: 100, slice: () => ({ arrayBuffer: () => Promise.reject(new Error('gone')) }), arrayBuffer: () => Promise.reject(new Error('gone')) };
+  assert.equal((await prepareFile(bad, false)).warn, 'details not removed');
 });
