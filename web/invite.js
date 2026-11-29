@@ -9,11 +9,13 @@ export const JOIN_TIMEOUT = 30000;
 // Which room to show in the lobby (`fill`) and which to join straight away (`join`, or null).
 // A ?room=CODE&auto link is the newest choice, so it wins over the room stored for this tab, even
 // when it isn't a valid code (the join's own check then says so). A ?room=CODE link without &auto
-// only fills the lobby. With no link, a valid stored code goes straight back into its room.
-export function pickRoom(search, stored) {
+// only fills the lobby. The home page's Join with a code (#join) comes next: the code screen, even for a tab
+// that was in a heap before (Qodo on #181). Otherwise a valid stored code goes straight back into its room.
+export function pickRoom(search, stored, hash = '') {
   const params = new URLSearchParams(search);
   const link = (params.get('room') || '').trim().toUpperCase();
   if (link) return { fill: link, join: params.has('auto') ? link : null, from: 'link' };   // from: a link asks for the name first
+  if (hash === '#join') return { fill: '', join: null, from: 'join' };
   if (isRoomCode(stored)) return { fill: stored, join: stored, from: 'stored' };           // this tab's heap: back in at once
   return { fill: '', join: null };
 }

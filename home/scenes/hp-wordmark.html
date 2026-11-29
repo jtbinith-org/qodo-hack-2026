@@ -1,0 +1,105 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>heap · wordmark build loop</title>
+<style>@font-face { font-family: 'Anton'; src: url(fonts/anton-latin-400-normal.woff2); } @font-face { font-family: 'Schibsted Grotesk'; font-weight: 700; src: url(fonts/schibsted-grotesk-latin-700-normal.woff2); } html,body{margin:0;background:#F6F3F2}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+</head><body>
+<script type="module">
+// Wordmark loop: four devices drop onto the table apart, slide together into a row (camera eases
+// from isometric to front), seams light, then each screen gets one letter: h e [a] p — the a is the
+// heap glyph. The pointer taps the a, it boings. Letters go, devices lift away. Seamless loop.
+import * as THREE from 'three';
+import { INK, PAPER, SCREEN_OFF, tickOutlines, slab, clamp01, ease, easeOutBack, spring, rand, lerp } from './hp-look.js';
+
+const params = new URLSearchParams(location.search);
+const AR = params.get('ar') || '916';
+const [W, H] = { 916: [720, 1280], 169: [1280, 720], 11: [960, 960] }[AR];
+const LOOP = 8.5;
+await document.fonts.load('400 100px "Anton"'); await document.fonts.load('700 100px "Schibsted Grotesk"');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(PAPER);
+// CLEAR_MODE (?clear): transparent background and a canvas that fills its frame, for embedding on the home page
+if (params.has('clear')) { scene.background = null; renderer.setClearColor(0x000000, 0); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setSize(W, H, false);
+  Object.assign(renderer.domElement.style, { width: '100%', height: '100%' }); document.documentElement.style.background = document.body.style.background = 'transparent'; document.body.style.overflow = 'hidden'; }
+const aspect = W / H;
+const camera = new THREE.PerspectiveCamera(12, aspect, 0.1, 400);
+const ISO = { dir: new THREE.Vector3(10, 8.6, 10).normalize(), tgt: new THREE.Vector3(0, 0.1, 0.4), fov: 11, half: { 916: 5.4, 169: 3.6, 11: 4.8 }[AR] };
+const FRONT = { dir: new THREE.Vector3(0, 1.6, 1).normalize(), tgt: new THREE.Vector3(0, 0.1, 0.55), fov: 30, half: { 916: 4.4, 169: 2.2, 11: 3.0 }[AR] };
+const CAM_IN = [1.3, 2.6], CAM_OUT = [6.6, 7.5];
+function placeCamera(t) {
+  const p = ease((t - CAM_IN[0]) / (CAM_IN[1] - CAM_IN[0])) * (1 - ease((t - CAM_OUT[0]) / (CAM_OUT[1] - CAM_OUT[0])));
+  const fov = lerp(ISO.fov, FRONT.fov, p), half = lerp(ISO.half, FRONT.half, p), dir = ISO.dir.clone().lerp(FRONT.dir, p).normalize(), tgt = ISO.tgt.clone().lerp(FRONT.tgt, p);
+  camera.fov = fov; camera.updateProjectionMatrix(); camera.position.copy(tgt).addScaledVector(dir, half / Math.tan(THREE.MathUtils.degToRad(fov / 2))); camera.lookAt(tgt);
+}
+scene.add(new THREE.HemisphereLight('#ffffff', '#b3a6a7', 1.5));
+const key = new THREE.DirectionalLight('#ffffff', 2.0); key.position.set(-3, 9, 4); key.castShadow = true;
+Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7 }); key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0015; scene.add(key);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ color: INK, opacity: 0.16 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// ---- four devices, one per letter ----
+const DEV = [['h', slab('phone')], ['e', slab('phone')], ['a', slab('tablet')], ['p', slab('phone')]].map(([ch, d]) => ({ ch, d }));
+DEV.forEach((o) => scene.add(o.d.group));
+const ROWZ = 0.6, GAP = 0.02, SLIDE0 = 1.5, SLIDE1 = 2.45, OUT0 = 6.9;
+{ const total = DEV.reduce((s, o) => s + o.d.size[0], 0) + GAP * (DEV.length - 1); let x = -total / 2; const r = rand(8);
+  DEV.forEach((o, i) => { o.x = x + o.d.size[0] / 2; x += o.d.size[0] + GAP; o.apart = [o.x * 1.7 + (r() - 0.5) * 0.4, ROWZ + (r() - 0.5) * 1.4, (r() - 0.5) * 0.9]; o.t = 0.15 + i * 0.16; }); }
+const SEAMS = DEV.slice(0, -1).map((o, i) => (o.x + o.d.size[0] / 2 + DEV[i + 1].x - DEV[i + 1].d.size[0] / 2) / 2);
+
+// ---- the heap a glyph (164 box; bowl spans y 48..136) ----
+const aPath = await (async () => { const txt = await (await fetch('icons/a.svg')).text(); return new Path2D([...txt.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); })();
+const A_TOP = 48, A_BASE = 136;
+
+// letters: one shared baseline in world z, one font size in world units
+const FONT_U = 1.4, BASE_Z = ROWZ + 0.42;
+const LET_T = (i) => SLIDE1 + 0.35 + i * 0.14;     // letter pop times
+const TAP = 4.6;                                    // pointer taps the a
+const tmp = new THREE.Vector3(), inv = new THREE.Matrix4();
+function drawDev(o, i, t) {
+  const d = o.d, { c, g, t: tex } = d.S, w = c.width, h = c.height, [sw, sh] = d.ssize, ppu = w / sw;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = SCREEN_OFF; g.fillRect(0, 0, w, h);
+  d.group.updateMatrixWorld(true); inv.copy(d.screen.matrixWorld).invert(); const sy = d.screen.getWorldPosition(new THREE.Vector3()).y;
+  const toPx = (x, z) => { tmp.set(x, sy, z).applyMatrix4(inv); return [(tmp.x + sw / 2) * ppu, (sh / 2 - tmp.y) * ppu]; };
+  // seams light when the row closes
+  const age = t - SLIDE1; if (age > 0 && age < 0.6) { g.strokeStyle = PAPER; g.globalAlpha = 1 - age / 0.6; g.lineWidth = 6;
+    for (const sx of SEAMS) { const [x0, y0] = toPx(sx, ROWZ - 1.2), [x1, y1] = toPx(sx, ROWZ + 1.2); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); } g.globalAlpha = 1; }
+  // letter: pops in on its own beat, leaves (shrinks) before lift-off
+  const k = easeOutBack((t - LET_T(i)) / 0.3) * (1 - ease((t - (OUT0 - 0.45 + i * 0.05)) / 0.25));
+  if (k > 0.001) {
+    const F = FONT_U * ppu; const [bx, by] = toPx(o.x, BASE_Z);
+    g.save(); g.translate(bx, by); g.scale(k, k); g.fillStyle = PAPER;
+    if (o.ch === 'a') { g.font = `700 ${F}px "Schibsted Grotesk"`; const xh = g.measureText('x').actualBoundingBoxAscent;
+      const boing = spring(t - TAP, 20, 6) * 0.22, s = 1.22 * xh / (A_BASE - A_TOP); g.scale(1 + boing, 1 - boing); g.scale(s, s); g.translate(-82 - 4, -A_BASE); g.fill(aPath, 'evenodd'); }
+    else { g.font = `700 ${F}px "Schibsted Grotesk"`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(o.ch, 0, 0); }
+    g.restore(); }
+  tex.needsUpdate = true;
+}
+
+// ---- pointer (pixel hand), taps the a ----
+const HAND = ['    ##           ', '   #..#          ', '   #..#          ', '   #..#          ', '   #..#          ', '   #..###        ', '   #..#..##      ', '   #..#..#.##    ', '   #..#..#.#.#   ', '## #.........#   ', '#..#.........#   ', '#..#.........#   ', ' #...........#   ', '  #..........#   ', '  #..........#   ', '   #........#    ', '   #........#    ', '    #......#     ', '    #......#     ', '    ########     '];
+const PX = 16, HC = HAND[0].length, HR = HAND.length;
+const handTex = (() => { const c = document.createElement('canvas'); c.width = HC * PX; c.height = HR * PX; const g = c.getContext('2d');
+  HAND.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === ' ') return; g.fillStyle = ch === '#' ? INK : '#FFFFFF'; g.fillRect(x * PX, y * PX, PX, PX); }));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; })();
+const hand = new THREE.Sprite(new THREE.SpriteMaterial({ map: handTex, depthTest: false, transparent: true })); hand.center.set(5.5 / HC, 1); hand.renderOrder = 10; scene.add(hand);
+const HSZ = 0.55;
+
+function renderAt(t) {
+  t = ((t % LOOP) + LOOP) % LOOP; tickOutlines(t); placeCamera(t);
+  const out = (delay) => ease((t - OUT0 - delay) / 0.7);
+  DEV.forEach((o, i) => { const d = o.d, k = clamp01((t - o.t) / 0.38), fall = 1 - k * k, sq = spring(t - o.t - 0.38, 20, 8) * 0.2, lift = out(i * 0.09);
+    const sk = ease((t - SLIDE0) / (SLIDE1 - SLIDE0)), bump = spring(t - SLIDE1, 30, 10) * 0.04 * Math.sign(o.apart[0] - o.x);
+    d.group.position.set(lerp(o.apart[0], o.x, sk) + bump, d.size[2] / 2 + fall * 7 + lift * lift * 10, lerp(o.apart[1], ROWZ, sk)); d.group.visible = t >= o.t;
+    d.group.rotation.set(-Math.PI / 2, 0, lerp(o.apart[2], 0, sk) + lift * 0.8); d.group.scale.set(1 + sq * 0.4, 1 + sq * 0.4, 1 - sq);
+    drawDev(o, i, t); });
+  // pointer: comes in from the front right, taps the a, leaves
+  const s = t - TAP; hand.visible = s > -0.55 && s < 0.6;
+  if (hand.visible) { const a = DEV[2], tip = new THREE.Vector3(a.x + 0.05, a.d.size[2] + 0.04, BASE_Z - 0.35);
+    const e = s < 0 ? 1 - ease((s + 0.55) / 0.5) : ease((s - 0.15) / 0.45); tip.x += e * 1.6; tip.z += e * 1.8;
+    hand.position.copy(tip); const ps = s > -0.05 && s < 0.12 ? 0.9 : 1; hand.scale.set(HSZ * ps, HSZ * ps * HR / HC, 1); }
+  renderer.render(scene, camera);
+}
+window.renderAt = renderAt; window.LOOP = LOOP; window.ready = true;
+if (!params.has('still')) { const start = performance.now(); (function loop() { renderAt((performance.now() - start) / 1000); requestAnimationFrame(loop); })(); }
+else renderAt(Number(params.get('t') || 5));
+</script></body></html>

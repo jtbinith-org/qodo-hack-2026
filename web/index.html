@@ -495,7 +495,7 @@
 </header>
 <div id="bar"><button type="button" id="share">+ Add photos &amp; files</button><button id="pickedbtn" type="button">Picked · 0</button></div>
 <button type="button" id="allphotos" hidden></button>
-<div id="empty" aria-hidden="true" hidden><i></i><b>The table is empty</b><span>Tap + Add photos &amp; files to put yours down. Others take only what they want.</span><small id="emptytip"></small></div>
+<div id="empty" aria-hidden="true" hidden><i></i><b>The heap is empty</b><span>Tap + Add photos &amp; files to put yours down. Others take only what they want.</span><small id="emptytip"></small></div>
 <div id="joinmode" hidden>
   <button type="button" class="strip" data-edge="T" aria-label="Tap here: the other screen is above">Tap here</button>
   <button type="button" class="strip" data-edge="B" aria-label="Tap here: the other screen is below">Tap here</button>
@@ -604,7 +604,7 @@
 <input id="pickfile" type="file" multiple hidden>
 <div id="sharebox" hidden><div class="sheet" role="dialog" aria-labelledby="sharetitle">
   <span class="handle" aria-hidden="true"></span>
-  <h2 id="sharetitle">Add to the table</h2>
+  <h2 id="sharetitle">Add to the heap</h2>
   <label class="item" for="pick"><span><b>Photos and videos</b><small>From your camera roll</small></span></label>
   <label class="item" for="pickfile"><span><b>Files</b><small>Any file up to 200 MB. Programs and scripts can’t be shared</small></span></label>
   <button type="button" class="item" id="sharelink"><span><b>Paste a link</b><small>Shown as plain text</small></span></button>
@@ -670,7 +670,7 @@
 <div id="endbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="endtitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="endtitle"></h2>
-  <p>Everyone’s table closes. People get 5 minutes to save photos they haven’t saved yet. Nothing is kept anywhere after that.</p>
+  <p>The heap closes for everyone. People get 5 minutes to save photos they haven’t saved yet. Nothing is kept anywhere after that.</p>
   <button type="button" class="pri" id="endyes">End heap</button>
   <button type="button" id="endno">Keep it open</button>
 </div></div><!-- /endbox -->
@@ -690,10 +690,10 @@
 </div></div><!-- /sendbox -->
 <div id="deckbox" hidden><div class="sheet" role="dialog" aria-labelledby="decktitle">
   <span class="handle" aria-hidden="true"></span>
-  <div class="deckhead"><button type="button" id="deckback">‹ Table</button>
+  <div class="deckhead"><button type="button" id="deckback">‹ Heap</button>
   <h2 id="decktitle"></h2>
   <button type="button" id="pickall">Pick all</button></div>
-  <p class="deckhint">Tap photos to pick them. Hold one to look closer. Drag one out to put it on the table or send it.</p>
+  <p class="deckhint">Tap photos to pick them. Hold one to look closer. Drag one out to put it on the heap or send it.</p>
   <div id="kindrow" hidden><button type="button" id="kindbtn"></button><span id="kindnote"></span><button type="button" id="kindall">Show all</button></div>
   <div id="deckproblems" role="status"></div>
   <div id="decktiles" role="list"></div>
@@ -838,7 +838,8 @@ const params = new URLSearchParams(location.search);
 // sessionStorage can throw (storage turned off): the tab then just doesn't remember the room
 const stored = { get: () => { try { return sessionStorage.getItem(ROOM_KEY); } catch { return null; } },
   set: (code) => { try { sessionStorage.setItem(ROOM_KEY, code); } catch {} } };
-const opening = pickRoom(location.search, stored.get());
+const opening = pickRoom(location.search, stored.get(), location.hash);
+if (location.hash === '#join') history.replaceState(null, '', location.pathname + location.search);   // used once: a reload doesn't reopen it
 $('code').value = opening.fill;
 
 // A room code people can't guess: 10 characters from a 32-letter alphabet (50 bits).
@@ -1115,7 +1116,7 @@ async function addFiles(list, keep, text = null) {
     prints.set(pid, p); files.set(pid, file); added++;
     broadcast((peer) => announce(peer, p));
   }
-  if (added) toast(`${added} on the table` + (kept.length ? `. Details not removed from ${kept.join(', ')}` : ''));
+  if (added) toast(`${added} on the heap` + (kept.length ? `. Details not removed from ${kept.join(', ')}` : ''));
 }
 $('pick').onchange = async (e) => {
   const list = [...e.target.files]; e.target.value = '';
@@ -2306,12 +2307,12 @@ function showDeckList() {
     b.onclick = () => { const el = b.parentElement; openDeck(el._pids); focusDeck(); };
     item.append(b);
     return item;
-  }) : [Object.assign(document.createElement('p'), { className: 'deckhint', textContent: 'Nothing on the table yet.' })]));
+  }) : [Object.assign(document.createElement('p'), { className: 'deckhint', textContent: 'Nothing on the heap yet.' })]));
 }
 function listView(on) {
   $('decklist').hidden = !on; listSig = '';
   if (on) showDeckList();
-  $('listview').querySelector('b').textContent = on ? 'Decks on the table' : 'Decks as a list';
+  $('listview').querySelector('b').textContent = on ? 'Decks on the heap' : 'Decks as a list';
   try { localStorage.setItem(LIST_KEY, on ? '1' : ''); } catch {}
 }
 $('listview').onclick = () => { const on = $('decklist').hidden; closeMenu(() => listView(on)); };
@@ -2608,6 +2609,7 @@ function openLink(code) {
   askName('join', code);
 }
 if (opening.join) opening.from === 'link' ? openLink(opening.join) : tryStart(opening.join);
+else if (opening.from === 'join') $('joinwith').click();   // the home page's Join with a code (/heap/app/#join)
 
 // ---------- drawing ----------
 // the table's colours are heap's tokens, read once from the page (rebrand, issue 158)

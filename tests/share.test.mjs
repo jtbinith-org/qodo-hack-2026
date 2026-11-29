@@ -53,5 +53,5 @@ test('preview (3.10): hold a photo to look closer, with Get, Pick and Send to', 
   assert.match(b, /id="previewback">‹ Back<\/button>[\s\S]*<img id="previewimg" alt="">[\s\S]*<p id="previewinfo"><\/p>[\s\S]*id="previewget"[\s\S]*id="previewpick"[\s\S]*id="previewsend"/);
   assert.match(b, /id="previewprev"[\s\S]*id="previewnext"/);
   assert.match(html, /function openPreview\(/);
-  assert.match(html, /Tap photos to pick them\. Hold one to look closer\. Drag one out to put it on the table or send it\./);
+  assert.match(html, /Tap photos to pick them\. Hold one to look closer\. Drag one out to put it on the heap or send it\./);
 });

@@ -173,7 +173,7 @@ try {
   ];
   const kept = { name: 'IMG_0003.JPG', mimeType: 'image/jpeg', buffer: Buffer.from(iphoneJpeg()) };   // sent with "Keep details"
   await A.setInputFiles('#pick', files);
-  await until(A, () => document.getElementById('toast').textContent.includes('on the table'));
+  await until(A, () => document.getElementById('toast').textContent.includes('on the heap'));
   const said = await A.evaluate(() => document.getElementById('toast').textContent);
   check(/Details not removed from .*clip\.mp4/.test(said) && said.includes('IMG_0002.HEIC') && !said.includes('IMG_0001'), `video and HEIC warned: "${said}"`);
   await setKeep(A, true);
