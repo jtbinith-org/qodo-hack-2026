@@ -2,23 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>// an invite link or QR code from before the app moved to /heap/app/ (29 Nov) still opens it
-if (new URLSearchParams(location.search).has('room')) location.replace('app/' + location.search + location.hash);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>heap · share side by side</title>
 <meta name="description" content="Put phones, tablets and laptops next to each other. Drag a photo across, it lands on theirs.">
 <style>
-  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 400; font-display: swap; src: url(fonts/schibsted-grotesk-latin-400-normal.woff2) format('woff2'); }
-  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 500; font-display: swap; src: url(fonts/schibsted-grotesk-latin-500-normal.woff2) format('woff2'); }
-  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 700; font-display: swap; src: url(fonts/schibsted-grotesk-latin-700-normal.woff2) format('woff2'); }
-  @font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url(fonts/anton-latin-400-normal.woff2) format('woff2'); }
-  :root { --ink: #382A2B; --paper: #F6F3F2; --text-mid: #6E5E5F; --line: #E4DEDC; --band: #EDE6E3;
+  /* this page is the app's home screen, in its own shadow root (one site, 29 Nov): the root of its styles is the host */
+  :host { display: block; --ink: #382A2B; --paper: #F6F3F2; --text-mid: #6E5E5F; --line: #E4DEDC; --band: #EDE6E3;
     --ui: 'Schibsted Grotesk', system-ui, sans-serif; --display: 'Anton', 'Schibsted Grotesk', sans-serif;
     --wrap: min(1180px, calc(100vw - 48px)); --nav-h: 72px; --r: 16px; }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: var(--nav-h); }
+  section { scroll-margin-top: var(--nav-h); }   /* the sticky nav doesn't cover a section it scrolls to */
   /* soft white with a quiet dot grid (from the app's home) */
-  body { margin: 0; background: var(--paper) radial-gradient(var(--line) 1.3px, transparent 1.4px) 0 0 / 24px 24px; color: var(--ink); font: 400 17px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
+  :host { margin: 0; background: var(--paper) radial-gradient(var(--line) 1.3px, transparent 1.4px) 0 0 / 24px 24px; color: var(--ink); font: 400 17px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
   a { color: inherit; }
   img { display: block; max-width: 100%; }
   .wrap { width: var(--wrap); margin: 0 auto; }
@@ -75,7 +70,7 @@ if (new URLSearchParams(location.search).has('room')) location.replace('app/' + 
   .hero .small { margin: 18px 0 0; font-size: 14px; color: var(--text-mid); }
   .scene { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; background: transparent; pointer-events: none; }
   .hero .scene { margin: 0 -16vw 0 -6vw; width: calc(100% + 22vw); max-width: none; }
-  body { overflow-x: clip; }
+  :host { overflow-x: clip; }
   @media (max-width: 880px) { .hero .wrap { grid-template-columns: 1fr; min-height: 0; padding-top: 12px; } .hero .scene { order: -1; margin: 0; width: 100%; } }
 
   section { padding: 96px 0; }
@@ -156,7 +151,6 @@ if (new URLSearchParams(location.search).has('room')) location.replace('app/' + 
   footer a { text-decoration: none; } footer a:hover { text-decoration: underline; }
 
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
     .how-track, .end-track { height: auto; } .how-stage, .end-stage { position: static; height: auto; padding: 96px 0; }
     .steps li { color: var(--ink); } .steps li span { max-height: none; opacity: 1; margin-top: 4px; } .progress { display: none; }
     .btn { transition: none; } .btn:active { transform: none; }
@@ -176,8 +170,8 @@ if (new URLSearchParams(location.search).has('room')) location.replace('app/' + 
       <li><a href="#faq">FAQ</a></li>
     </ul>
     <div class="ctas">
-      <a class="btn sm" href="APP_URL#join"><b>Join with a code</b></a>
-      <a class="btn sm solid" href="APP_URL"><b>Start a heap</b></a>
+      <a class="btn sm" href="#join" data-act="join"><b>Join with a code</b></a>
+      <a class="btn sm solid" href="#start" data-act="start"><b>Start a heap</b></a>
     </div>
     <button class="menu" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="navlinks"><span></span><span></span><span></span></button>
   </div>
@@ -191,8 +185,8 @@ if (new URLSearchParams(location.search).has('room')) location.replace('app/' + 
         <h1>Put your screens together.</h1>
         <p class="lede">Drag a photo off your screen and it lands on theirs. No group chat, no cable, no app to install.</p>
         <div class="row">
-          <a class="btn solid" href="APP_URL"><b>Start a heap</b><small>You get a code to share</small></a>
-          <a class="btn" href="APP_URL#join"><b>Join with a code</b><small>Someone nearby has one</small></a>
+          <a class="btn solid" id="herostart" href="#start" data-act="start"><b>Start a heap</b><small>You get a code to share</small></a>
+          <a class="btn" id="herojoin" href="#join" data-act="join"><b>Join with a code</b><small>Someone nearby has one</small></a>
         </div>
         <p class="small">Phones, tablets and laptops. Any mix.</p>
       </div>
@@ -290,7 +284,7 @@ if (new URLSearchParams(location.search).has('room')) location.replace('app/' + 
       <div class="end-stage">
         <iframe class="scene" id="endscene" title="Four screens spell he, a, p" tabindex="-1" aria-hidden="true" src="scenes/hp-wordmark.html?ar=169&still&clear&t=0"></iframe>
         <h2 id="end-h">Make the memories.<br>Share them right here.</h2>
-        <a class="btn solid" href="APP_URL"><b>Start a heap</b><small>You get a code to share</small></a>
+        <a class="btn solid" href="#start" data-act="start"><b>Start a heap</b><small>You get a code to share</small></a>
       </div>
     </div>
   </section>
@@ -311,46 +305,6 @@ if (new URLSearchParams(location.search).has('room')) location.replace('app/' + 
   <div class="wrap fsmall"><span>© 2026 heap</span><span>No accounts. No photos kept after a heap ends.</span></div>
 </footer>
 
-<script>
-// app link: one place to change it
-const APP_URL = new URL('app/', location.href).href;   // the app sits next to this page (/heap/app/)
-document.querySelectorAll('a[href^="APP_URL"]').forEach((a) => { a.href = a.getAttribute('href').replace('APP_URL', APP_URL); });
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const clamp01 = (x) => Math.min(1, Math.max(0, x));
-
-// nav: line under it once scrolled; phone menu; highlight the section on screen
-const nav = document.getElementById('nav'), menu = document.getElementById('menu');
-const onScrollNav = () => nav.classList.toggle('scrolled', scrollY > 4); addEventListener('scroll', onScrollNav, { passive: true }); onScrollNav();
-menu.addEventListener('click', () => { const open = nav.classList.toggle('open'); menu.setAttribute('aria-expanded', open); });
-nav.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => { nav.classList.remove('open'); menu.setAttribute('aria-expanded', false); }));
-const links = [...nav.querySelectorAll('ul a')], secs = links.map((a) => document.querySelector(a.getAttribute('href')));
-const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) links.forEach((a, i) => a.setAttribute('aria-current', secs[i] === e.target)); }), { rootMargin: '-45% 0px -50% 0px' });
-secs.forEach((s) => io.observe(s));
-
-// the 3D scenes live in frames; each exposes renderAt(t) once ready
-function scene(id) { const f = document.getElementById(id); return new Promise((res) => { const check = () => { const w = f.contentWindow; if (w && w.ready && w.renderAt) res(w); else setTimeout(check, 50); }; f.addEventListener('load', check); check(); }); }
-// how far through a tall track the page has scrolled (0..1)
-function progress(track) { const r = track.getBoundingClientRect(), span = r.height - innerHeight; return span > 0 ? clamp01(-r.top / span) : 0; }
-
-// hero: the stack spreads into a joined heap once, then photos keep moving between the screens (paused while off screen)
-const HERO_REST = 8.0, heroEl = document.getElementById('hero'); let heroOn = true;
-new IntersectionObserver(([e]) => { heroOn = e.isIntersecting; }).observe(heroEl);
-scene('hero').then((w) => { if (reduce) return w.renderAt(HERO_REST); let t = 0, last = performance.now() + 250;
-  (function tick(now) { const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = Math.max(last, now); if (heroOn) { t += dt; w.renderAt(t); } requestAnimationFrame(tick); })(last); });
-
-// how it works: scroll plays the story, gently smoothed; the matching step lights up
-const howTrack = document.getElementById('howtrack'), steps = [...document.querySelectorAll('#steps li')], prog = document.getElementById('prog');
-// sign-off: scroll spells the word (drop in, join, letters, the a gets a tap), stopping before it takes itself apart
-const endTrack = document.getElementById('endtrack'), END_T = 5.3;
-Promise.all([scene('howscene'), scene('endscene')]).then(([how, end]) => {
-  if (reduce) { how.renderAt(5); end.renderAt(END_T); steps.forEach((li) => li.classList.add('on')); return; }
-  let ch = 0, ce = 0, last = performance.now(), lh = -1, le = -1;
-  (function tick(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; const k = 1 - Math.exp(-dt * 5);
-    ch += (progress(howTrack) - ch) * k; ce += (progress(endTrack) - ce) * k;
-    if (Math.abs(ch - lh) > 1e-4) { lh = ch; how.renderAt(ch * (how.LOOP - 0.05)); let on = 0; steps.forEach((li, i) => { if (ch >= +li.dataset.at) on = i; }); steps.forEach((li, i) => li.classList.toggle('on', i === on)); prog.style.width = (ch * 100).toFixed(1) + '%'; }
-    if (Math.abs(ce - le) > 1e-4) { le = ce; end.renderAt(ce * END_T); }
-    requestAnimationFrame(tick); })(last);
-});
-</script>
+<!-- its script is web/site.js -->
 </body>
 </html>

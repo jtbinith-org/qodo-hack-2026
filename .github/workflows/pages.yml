@@ -1,7 +1,6 @@
 # Publishes two apps to GitHub Pages whenever main changes (#157):
 # - the root is universal sharing, frozen at the universal-sharing-final tag, so old posts' links keep working;
-# - /heap/ is heap's home page (home/), a website that explains it;
-# - /heap/app/ is main's web/, the heap app itself (29 Nov: it moved here when the home page got /heap/).
+# - /heap/ is main's web/: heap's website and the app together (one site, 29 Nov).
 # Public on purpose: a static site. Photos never go to this site or any server in readable form:
 # they travel device to device, or through the room relay end-to-end encrypted.
 name: Deploy to GitHub Pages
@@ -35,10 +34,9 @@ jobs:
           sed -i "s|SUPABASE_URL = '[^']*'|$url|; s|SUPABASE_KEY = '[^']*'|$key|" frozen/web/net.js
           grep -q "$url" frozen/web/net.js && grep -q "$key" frozen/web/net.js
       - run: |
-          mkdir -p _site/heap/app
+          mkdir -p _site/heap
           cp -R frozen/web/. _site/
-          cp -R home/. _site/heap/
-          cp -R web/. _site/heap/app/
+          cp -R web/. _site/heap/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

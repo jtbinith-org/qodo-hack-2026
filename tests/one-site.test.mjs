@@ -36,7 +36,7 @@ test('it is the app’s home screen, in a shadow root that the page scrolls', ()
   assert.match(js, /await \(await fetch\('site\.html'\)\)\.text\(\)/);
   assert.match(js, /scroller\.addEventListener\('scroll'/);
   assert.doesNotMatch(site, /:root \{|^\s*html \{|^\s*body \{/m, 'its styles are for its own root');
-  assert.match(site, /:host \{ --ink: #382A2B;/);
+  assert.match(site, /:host \{ display: block; --ink: #382A2B;/);
 });
 
 test('one address: Pages publishes the whole thing at /heap/, and /heap/app/ links from before still work', () => {
