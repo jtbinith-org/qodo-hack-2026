@@ -20,8 +20,9 @@ test('one popup holds the code, the name and the join, in that order, with tabs 
 
 test('the website stays behind the popup; Start a heap has only the Name tab', () => {
   assert.match(html, /const SETUP = \['code', 'name', 'wait'\];/);
-  assert.match(html, /\$\('setup'\)\.hidden = !SETUP\.includes\(k\);/);
-  assert.match(html, /\$\('s-home'\)\.hidden = k !== 'home' && !SETUP\.includes\(k\); \$\('s-home'\)\.inert = SETUP\.includes\(k\);/);
+  assert.match(html, /const open = SETUP\.includes\(k\)/);
+  assert.match(html, /\$\('setup'\)\.hidden = !open;/);
+  assert.match(html, /\$\('s-home'\)\.hidden = k !== 'home' && !open; \$\('s-home'\)\.inert = open;/);
   assert.match(html, /const tabsFor = \(\) => \(pending\.mode === 'start' \? \['name'\] : \['code', 'name', 'wait'\]\);/);
 });
 

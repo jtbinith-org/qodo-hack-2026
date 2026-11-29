@@ -72,11 +72,12 @@
   #setup .tabbar { display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 0 12px; position: sticky; top: 0; background: var(--line); z-index: 1; }
   #setuptabs { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; flex: 1; min-width: 0; }
   #setuptabs li[hidden] { display: none; }
-  #setuptabs button { display: flex; align-items: center; gap: 8px; padding: 10px 16px 11px; border: 2px solid transparent; border-bottom: 0; border-radius: 14px 14px 0 0; background: none; color: var(--text-mid); font: 700 15px var(--ui); white-space: nowrap; }
+  #setuptabs button { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px 11px; border: 2px solid transparent; border-bottom: 0; border-radius: 14px 14px 0 0; background: none; color: var(--text-mid); font: 700 15px var(--ui); white-space: nowrap; }
   #setuptabs button b { font: 400 13px/22px var(--display); width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid currentColor; text-align: center; }
   #setuptabs button.done { color: var(--ink); cursor: pointer; } #setuptabs button.done b { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   #setuptabs button[aria-selected="true"] { background: var(--paper); color: var(--ink); border-color: var(--ink); margin-bottom: -2px; padding-bottom: 13px; }
   #setuptabs button:disabled:not([aria-selected="true"]) { opacity: .55; cursor: default; }
+  @media (max-width: 400px) { #setuptabs button { padding: 10px 10px 11px; gap: 6px; } #setuptabs button b { display: none; } }
   #setupclose { margin: 0 0 6px auto; width: 40px; height: 40px; border-radius: 12px; border: 0; background: none; color: var(--ink); font: 400 30px/1 var(--ui); }
   #setup .step { min-height: 0; max-width: none; border-top: 2px solid var(--ink); padding: 18px 24px calc(24px + env(safe-area-inset-bottom)); }
   #setup .step h2 { margin-top: 4px; }
@@ -913,11 +914,19 @@ function showTabs(k) {
   }
   $('setuptabs').setAttribute('aria-label', pending.mode === 'start' ? 'Starting a heap' : 'Joining a heap');
 }
+// the popup is modal: what's behind it can't be reached, and focus goes back where it was when it closes (Qodo on #184)
+const deepActive = () => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; };
+let setupFrom = null;
 function screen(k) {
+  if (k === 'code') pending.mode = 'join';   // a code is always for joining
+  const open = SETUP.includes(k), wasOpen = !$('setup').hidden;
+  if (open && !wasOpen) setupFrom = deepActive();
   for (const n of ['home', 'code', 'name', 'wait', 'cleared', 'ended']) $('s-' + n).hidden = n !== k;
-  $('s-home').hidden = k !== 'home' && !SETUP.includes(k); $('s-home').inert = SETUP.includes(k);
-  $('setup').hidden = !SETUP.includes(k);
-  if (SETUP.includes(k)) showTabs(k);
+  $('s-home').hidden = k !== 'home' && !open; $('s-home').inert = open;
+  $('setup').hidden = !open;
+  for (const el of document.body.children) if (el !== $('lobby') && !el.matches('[aria-live], [role="status"], [role="alert"], script')) el.inert = open;
+  if (open) showTabs(k);
+  if (!open && wasOpen && k === 'home') { setupFrom?.isConnected && setupFrom.focus(); setupFrom = null; }
   if (k === 'code') { $('code').focus(); showCells(); }
   if (k === 'name') { $('yourname').value = $('yourname').value || name; $('yourname').focus(); }
 }
@@ -1041,7 +1050,7 @@ function notLetIn(why) {
   $('waittitle').textContent = `${why.host} didn’t let you in this time`;
   $('waitsub').textContent = 'You can ask again, or go back home.';
   $('s-wait').classList.add('result'); $('s-wait').querySelector('.waitdot').textContent = '!'; $('waitcancel').hidden = true; $('waitagain').hidden = !isRoomCode(why.code); $('waithome').hidden = false;
-  $('waitagain').onclick = () => { $('code').value = why.code; askName('join', why.code); };
+  $('waitagain').onclick = () => { $('code').value = why.code; askName('join', why.code); pending.typed = true; };
   screen('wait');
 }
 $('waithome').onclick = () => screen('home');
