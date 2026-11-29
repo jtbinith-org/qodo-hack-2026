@@ -933,3 +933,20 @@ test('#131 de8f4908 / 340576f0: the last scope entry per finding decides, and an
   assert.deepEqual(lib.notAcceptanceIds(j), ['blind-1']);
   assert.match(runnerSrc(), /\.filter\(\(f\) => bplan\.fix\.includes\(f\.id\)\), b\.older, bplan\.notAcceptance\)/);
 });
+
+// #206: a local scope check that defers a finding before the first push has no s.head yet
+test('the deferral proof names the commit that was checked, even before the first push (#206)', () => {
+  assert.equal(typeof lib.scopeProofCommit, 'function', 'scopeProofCommit exists');
+  assert.equal(lib.scopeProofCommit('local', { base: 'b'.repeat(40) }, 'c'.repeat(40)), 'ccccccc', 'local, nothing pushed yet: the branch head the local review checked');
+  assert.equal(lib.scopeProofCommit('local', { head: 'a'.repeat(40), base: 'b'.repeat(40) }, 'c'.repeat(40)), 'ccccccc', 'local after a push: still the unpushed head it checked');
+  assert.equal(lib.scopeProofCommit('pr', { head: 'a'.repeat(40) }, 'c'.repeat(40)), 'aaaaaaa', 'PR review: the pushed head');
+  assert.equal(lib.scopeProofCommit('blind', { head: 'a'.repeat(40) }, 'c'.repeat(40)), 'aaaaaaa', 'blind review: the pushed head');
+  assert.equal(lib.scopeProofCommit('pr', {}, undefined), 'unknown', 'never throws');
+});
+
+test('scopeCheck writes its proof with scopeProofCommit, not s.head.slice (#206)', () => {
+  const src = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function scopeCheck('), src.indexOf('\n}\n', src.indexOf('function scopeCheck(')));
+  assert.doesNotMatch(body, /s\.head\.slice/, 'no s.head.slice in scopeCheck');
+  assert.match(body, /scopeProofCommit\(kind, s, /);
+});
