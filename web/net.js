@@ -52,7 +52,8 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   // a new join makes a new net (#204). Once left, nothing comes in or goes out: every handler, call,
   // timer, send and event does nothing. `status` stays what it was, so only this says the room is left
   let left = false;
-  const emit = (ev, data) => { if (!left) s.listeners.forEach((f) => f(ev, data)); };
+  // checked before each listener: one that calls leave() stops the event reaching the rest
+  const emit = (ev, data) => { for (const f of s.listeners) { if (left) return; f(ev, data); } };
   const send = (event, payload) => { if (!left) ch.send({ type: 'broadcast', event, payload }); };
   // every handler this room adds to its own channel does nothing once the room is left
   const listen = ch.on.bind(ch);
