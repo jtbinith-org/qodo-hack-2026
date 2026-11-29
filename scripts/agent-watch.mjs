@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -420,7 +420,7 @@ function scopeCheck(n, s, items, kind) {
   if (plan.defer.length) {
     const title = (id) => items.find((f) => f.id === id)?.title || id;
     const highs = plan.defer.filter((d) => /High/.test(items.find((f) => f.id === d.id)?.severity || ''));
-    s.proofs = [...(s.proofs || []), `**Deferred by the scope rule** (${kind}, ${s.head.slice(0, 7)}): ${plan.defer.map((d) => title(d.id)).join('; ')}${highs.length ? ` (**${highs.length} High: look at ${highs.length > 1 ? 'these' : 'this'}**)` : ''}\n${plan.defer.map((d) => `- ${title(d.id)}${d.owner ? ` → ${d.owner}` : ''}: its repro fails on main too (pre-existing), and it isn't one of #${n}'s acceptance cases`).join('\n')}`]; save(n, s);
+    s.proofs = [...(s.proofs || []), `**Deferred by the scope rule** (${kind}, ${scopeProofCommit(kind, s, kind === 'local' ? head(s) : undefined)}): ${plan.defer.map((d) => title(d.id)).join('; ')}${highs.length ? ` (**${highs.length} High: look at ${highs.length > 1 ? 'these' : 'this'}**)` : ''}\n${plan.defer.map((d) => `- ${title(d.id)}${d.owner ? ` → ${d.owner}` : ''}: its repro fails on main too (pre-existing), and it isn't one of #${n}'s acceptance cases`).join('\n')}`]; save(n, s);
   }
   plan.deferredTitles = plan.defer.map((d) => items.find((f) => f.id === d.id)?.title || d.id);
   return plan;

@@ -524,3 +524,11 @@ export function oneBoxEach(body) {
   }
   return lines.join('\n');
 }
+
+// The commit a scope check's proof names (#206). A local review checks the unpushed branch head, so
+// that's the one to name, and before the first push s.head doesn't exist yet. A PR or blind review
+// checks the pushed head. Never throws: a missing commit reads "unknown".
+export function scopeProofCommit(kind, s, localHead) {
+  const sha = kind === 'local' ? localHead : s?.head;
+  return typeof sha === 'string' && sha ? sha.slice(0, 7) : 'unknown';
+}

@@ -747,7 +747,7 @@ test('#120 f35d5586: the review-round limit is checked after the scope check', (
   assert.ok(sc > 0 && lim > sc, 'scope check before the limit');
 });
 test('#120 fe9292c1: each deferral proof names its head and titles in its first line', () => {
-  assert.match(runnerSrc(), /\*\*Deferred by the scope rule\*\* \(\$\{kind\}, \$\{s\.head\.slice\(0, 7\)\}\): \$\{plan\.defer\.map/);
+  assert.match(runnerSrc(), /\*\*Deferred by the scope rule\*\* \(\$\{kind\}, \$\{scopeProofCommit\(kind, s, .*?\)\}\): \$\{plan\.defer\.map/);   // the head now comes from scopeProofCommit (#206)
 });
 // Qodo's review of #120 (6c87d91), round 2
 test('#120 98f185aa: the deferral asks Qodo for JSON', () => {
