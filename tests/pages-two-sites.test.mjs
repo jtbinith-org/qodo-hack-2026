@@ -34,3 +34,10 @@ test('an invite made at /heap/ opens /heap/, and one at the root opens the root'
   assert.equal(invite.inviteLink('https://jtbinith.github.io/qodo-hack-2026/heap/', 'ABCDEFGHJK'), 'https://jtbinith.github.io/qodo-hack-2026/heap/?room=ABCDEFGHJK&auto');
   assert.equal(invite.inviteLink('https://jtbinith.github.io/qodo-hack-2026/', 'ABCDEFGHJK'), 'https://jtbinith.github.io/qodo-hack-2026/?room=ABCDEFGHJK&auto');
 });
+
+test('the frozen root site uses the same room server as /heap/: its address and key come from web/net.js at build time', () => {
+  assert.match(wf, /url=\$\(grep -o "SUPABASE_URL = '\[\^'\]\*'" web\/net\.js\); key=\$\(grep -o "SUPABASE_KEY = '\[\^'\]\*'" web\/net\.js\)/);
+  assert.match(wf, /sed -i "s\|SUPABASE_URL = '\[\^'\]\*'\|\$url\|; s\|SUPABASE_KEY = '\[\^'\]\*'\|\$key\|" frozen\/web\/net\.js/);
+  assert.match(wf, /grep -q "\$url" frozen\/web\/net\.js && grep -q "\$key" frozen\/web\/net\.js/, 'the build fails if the swap didn’t happen');
+  assert.ok(wf.indexOf('frozen/web/net.js') < wf.indexOf('cp -R frozen/web/. _site/'), 'before it is copied in');
+});
