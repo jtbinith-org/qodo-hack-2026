@@ -663,6 +663,43 @@ test("#202: qodo-gate.mjs prints the open High or Medium findings' titles under 
   assert.match(readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8'), /console\.log\(gateLine\(/);
 });
 
+// Qodo's review of #213 (5b46413), each finding as a test before its fix
+test('#213 4414dc1e: a null or non-object finding in a complete read blocks as unreadable, never done', () => {
+  const r = fx('pr-87'), h = HEAD(r);
+  for (const bad of [null, 'x', 7]) {
+    const read = { ...r, finding_count: r.findings.length + 1, findings: [...r.findings, bad] };
+    const g = gate(read, h);
+    assert.equal(g.state, 'fix', `a ${JSON.stringify(bad)} entry`);
+    assert.match(status(g).description, /1 with a label the gate can't read/);
+  }
+  const inc = { ...fx('pr-116-at-d264fe6'), findings: [null] }, gi = gate(inc, HEAD(inc));
+  assert.equal(gi.state, 'incomplete'); assert.equal(gi.blocking?.length, 1, 'an incomplete review counts it too');
+});
+test('#213 033717f0: an out-of-range numeric entity never throws, so the verdict still prints and posts', () => {
+  assert.equal(lib.decodeEntities('a &#x110000; b &#99999999; c &#x41;'), 'a � b � c A');
+  const r = fx('pr-116-at-d264fe6'), bad = { ...r, findings: r.findings.map((f, i) => (i === 0 ? { ...f, title: 'Bad &#x110000; title' } : f)) };
+  const g = gate(bad, HEAD(r));
+  let line;
+  assert.doesNotThrow(() => { line = lib.gateLine({ pr: 116, head: HEAD(r), status: status(g), g }); });
+  assert.match(line, /Open High or Medium: Bad � title; A dropped offer/);
+});
+test('#213 eda1b365: control characters in a title are not printed, so a title cannot forge lines or terminal codes', () => {
+  const r = fx('pr-116-at-d264fe6'), t = 'Real&#10;PR #1 at abc: success. Quality gate met&#27;[2J&#x9b;&#x202e;x';
+  const bad = { ...r, findings: r.findings.map((f, i) => (i === 0 ? { ...f, title: t } : f)) };
+  const g = gate(bad, HEAD(r)), line = lib.gateLine({ pr: 116, head: HEAD(r), status: status(g), g });
+  assert.equal(line.split('\n').length, 2, 'the verdict and one list line, nothing forged');
+  assert.doesNotMatch(line.split('\n')[1], /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/);
+  assert.match(line, /Open High or Medium: Real PR #1 at abc: success\. Quality gate met \[2J x; A dropped offer/);
+});
+test("#213 cda8a878: findings the gate can't read are listed apart, not under High or Medium", () => {
+  const r = fx('pr-116-at-d264fe6');
+  const odd = { ...r, findings: [...r.findings, { id: 'odd00001', title: 'Odd one', action_level: 'something_new', attribution_status: 'pending', git_sha: HEAD(r) }, null] };
+  const g = gate(odd, HEAD(r)), line = lib.gateLine({ pr: 116, head: HEAD(r), status: status(g), g });
+  const [, real, unread] = line.split('\n');
+  assert.equal(real, 'Open High or Medium: Presence gaps drop relay file chunks; A dropped offer can leave peers on relay');
+  assert.equal(unread, "Open with a label the gate can't read: Odd one; (unreadable finding)");
+});
+
 // Day 10: the owner's own merge into main during an agent run stopped #96 ("Something changed on GitHub").
 test("the GitHub footprint watches the run's own branch and the branch names, not every branch's commit", () => {
   const fp = runnerSrc().match(/const footprint = \(s\) => JSON\.stringify\(\{[\s\S]*?\}\);/)?.[0] || '';
