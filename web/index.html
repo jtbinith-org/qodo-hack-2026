@@ -2162,7 +2162,7 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
     // the name on a small label at the bottom of the screen
     const label = mine ? 'You' : t.name; g.font = `700 ${t.w < 70 ? 9 : 11}px ${T.ui}`;
     const lw = Math.min(t.w - 8, g.measureText(label).width + 12), lh = t.w < 70 ? 14 : 18, lx = t.x + t.w / 2 - lw / 2, ly = t.y + H - lh - Math.max(4, Math.min(t.w, H) * 0.09);
-    if (lw > 8) {   // a name label only where it fits
+    if (lw > 8 && lh + 8 <= H) {   // a name label only where it fits, across and up and down (Qodo on #194)
       g.save(); g.beginPath(); rr(g, lx, ly, lw, lh, 5); g.fillStyle = mine ? T.paper : MAP_COL.label; g.fill(); g.clip();
       g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(label, t.x + t.w / 2, ly + lh / 2 + 0.5); g.restore(); g.textAlign = 'left';
     }
