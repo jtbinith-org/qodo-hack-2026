@@ -119,7 +119,7 @@ test('the pretend screen joins and its first photo arrives sealed, checked and o
   const r = await arrived;
   const clean = stripJpeg(fake);
   assert.deepEqual(me.files.get(p.pid), clean, 'the cleaned photo, byte for byte');
-  assert.deepEqual({ sealed: r.sealed > 0, broken: r.broken, size: r.size, type: r.type, hash: r.hash, kept: r.kept }, { sealed: true, broken: 0, size: true, type: true, hash: true, kept: true });
+  assert.deepEqual({ sealed: r.sealed > 0, broken: r.broken, size: r.size, type: r.type, hash: r.hash, kept: r.kept }, { sealed: true, broken: { pieces: 0, messages: 0 }, size: true, type: true, hash: true, kept: true });
   // the wire only ever carried sealed boxes and public keys: no piece of the photo in the clear
   const boxes = wire.carried.filter((c) => c.kind === 'box');
   assert.ok(boxes.length >= Math.ceil(clean.length / (24 * 1024)));
@@ -134,18 +134,38 @@ test('the pretend screen joins and its first photo arrives sealed, checked and o
   ]);
 });
 
-test('a byte changed on the way: that piece doesn’t open, it is thrown away and asked for again, and the panel says so', async () => {
-  let n = 0, hit = false;
-  const { me, sam, got } = await pair({ tamper: (box) => { if (++n === 4) { hit = true; const b = box.slice(); b[20] ^= 1; return b; } return box; } });
+// boxes on the wire once linked: 1 print, 2 move, 3 dropcheck (Sam), 4 want (me), 5 onwards the photo's pieces (Sam)
+const flip = (at) => { const st = { n: 0, hit: false }; st.fn = (box) => { if (++st.n === at) { st.hit = true; const b = box.slice(); b[20] ^= 1; return b; } return box; }; return st; };
+
+test('a byte changed in a piece on the way: that piece doesn’t open, it is thrown away and asked for again, and the panel says so', async () => {
+  const t = flip(5);
+  const { me, sam, got } = await pair({ tamper: t.fn });
   const p = await sam.add('rice.jpg', m.addDemoExif(photo('rice.jpg')));
   const arrived = got(ME);
   sam.drop(p.pid, { anchor: ME, x: 300, y: 200 });
   const r = await arrived;
-  assert.ok(hit);
-  assert.equal(r.broken, 1);
+  assert.ok(t.hit);
+  assert.deepEqual(r.broken, { pieces: 1, messages: 0 });
   assert.equal(r.kept, true, 'the piece came again and the whole file checked out');
-  const lines = m.panelLines({ ...r, stripped: true, to: 'your screen' });
-  assert.ok(lines.some((l) => !l.ok && /changed on the way/.test(l.text)), JSON.stringify(lines));
+  const bad = m.panelLines({ ...r, stripped: true, to: 'your screen' }).filter((l) => !l.ok);
+  assert.deepEqual(bad, [{ ok: false, text: 'A piece was changed on the way, so it didn’t open. It was thrown away and asked for again' }]);
+  assert.ok(me.files.has(p.pid));
+});
+
+test('a byte changed in another message on the way: it is thrown away, and the panel doesn’t claim it was sent again', async () => {
+  const t = flip(4);   // the want
+  const { me, sam, got } = await pair({ tamper: t.fn });
+  const p = await sam.add('rice.jpg', m.addDemoExif(photo('rice.jpg')));
+  const arrived = got(ME);
+  sam.drop(p.pid, { anchor: ME, x: 300, y: 200 });
+  const r = await arrived;
+  assert.ok(t.hit);
+  assert.deepEqual(r.broken, { pieces: 0, messages: 1 });
+  const bad = m.panelLines({ ...r, stripped: true, to: 'your screen' }).filter((l) => !l.ok);
+  assert.deepEqual(bad, [{ ok: false, text: 'A message was changed on the way, so it didn’t open and was thrown away' }]);
+  assert.deepEqual(m.panelLines({ ...r, broken: { pieces: 2, messages: 3 }, stripped: true, to: 'x' }).filter((l) => !l.ok).map((l) => l.text), [
+    '2 pieces were changed on the way, so they didn’t open. They were thrown away and asked for again',
+    '3 messages were changed on the way, so they didn’t open and were thrown away']);
   assert.ok(me.files.has(p.pid));
 });
 
@@ -275,4 +295,85 @@ test('the phone stands beside the table and the table keeps its own width', () =
   assert.ok(small.side < big.side && small.side >= 110, 'scaled down on a phone');
   for (const b of [big, small]) assert.ok(Math.abs(b.screenH / b.screenW - m.SAM.h / m.SAM.w) < 0.01);
   assert.match(html, /W = innerWidth - \(DEMO \? phoneBox\(innerWidth, innerHeight\)\.side : 0\);/);
+});
+
+// ---------- Qodo on #212 ----------
+test('frames on one link arrive in the order they were sent, even when a later one seals faster (Qodo on #212)', async () => {
+  const { meEnd, samEnd } = await pair();
+  const seen = [];
+  samEnd.on((from, msg) => { if (msg.t === 'order') seen.push(msg.n); });
+  meEnd.send(SAMID, { t: 'order', n: 1 }, new Uint8Array(3 << 20));   // big: slow to seal
+  meEnd.send(SAMID, { t: 'order', n: 2 });
+  meEnd.send(SAMID, { t: 'order', n: 3 }, new Uint8Array(1 << 20));
+  await meEnd.send(SAMID, { t: 'order', n: 4 });
+  await until(() => seen.length === 4);
+  assert.deepEqual(seen, [1, 2, 3, 4]);
+});
+
+test('Sam’s first photo is sent once it and the join are ready, not at a fixed moment, and gives up after a few tries (Qodo on #212)', async () => {
+  has('whenReady');
+  let k = 0;
+  assert.equal(await m.whenReady(() => ++k >= 3, { every: 5, tries: 10 }), true);
+  assert.equal(k, 3);
+  let j = 0;
+  assert.equal(await m.whenReady(() => { j++; return false; }, { every: 5, tries: 4 }), false);
+  assert.equal(j, 4, 'capped');
+  assert.match(html, /async function sendFirst\(\) \{\n    await samsReady;\n    if \(!\(await whenReady\(/);
+  assert.doesNotMatch(html, /setTimeout\(sendFirst, STEPS\.sends\)/);
+});
+
+test('limits in demo.js are named constants (Qodo on #212)', () => {
+  assert.match(src, /^const HEADER_MAX = 4096;/m);
+  assert.match(src, /^const HOLDERS = 50;/m);
+  assert.doesNotMatch(src.replace(/^const (HEADER_MAX|HOLDERS) = \d+;.*$/gm, ''), /\b(4096|50)\b/);
+});
+
+test('messages waiting for a key that hasn’t come are capped, like peers.js (Qodo on #212)', async () => {
+  assert.equal(m.HOLD, 400);
+  const wire = m.createDemoWire({ table: m.DEMO_ROOM }), e = wire.end(ME);
+  for (let i = 0; i < m.HOLD; i++) e.send('nobody', { t: 'x', i });
+  const t0 = Date.now();
+  assert.equal(await e.send('nobody', { t: 'x', i: -1 }), false, 'dropped at once, not held');
+  assert.ok(Date.now() - t0 < 1000);
+});
+
+test('the ending dialog keeps focus, makes the page behind it inert, closes on Esc and gives focus back sensibly (Qodo on #212)', () => {
+  assert.match(html, /<div id="demoend" hidden><div class="sheet" role="dialog" aria-modal="true"/);
+  const fn = (name) => (html.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}`)) || [''])[0];
+  const show = fn('showEnding'), close = fn('closeEnding');
+  assert.match(show, /endFrom = deepActive\(\);/);
+  assert.match(show, /for \(const el of document\.body\.children\) if \(el !== \$\('demoend'\)[^\n]*\) \{ el\.inert = true; inerted\.push\(el\); \}/);
+  assert.match(close, /for \(const el of inerted\.splice\(0\)\) el\.inert = false;/);
+  assert.match(close, /const back = endFrom\?\.isConnected && endFrom\.getClientRects\(\)\.length \? endFrom : \$\('share'\);/, 'not a hidden button');
+  assert.match(html, /\$\('demostay'\)\.onclick = closeEnding;/);
+  assert.match(html, /addEventListener\('keydown', \(e\) => \{ if \(e\.key === 'Escape' && !\$\('demoend'\)\.hidden\) \{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); closeEnding\(\); \} \}, true\);/);
+});
+
+test('if the demo photos can’t be loaded the demo says so, with a way out, and doesn’t hang (Qodo on #212)', () => {
+  assert.match(html, /if \(!res\.ok\) throw new Error\(`demo photo \$\{f\}: \$\{res\.status\}`\);/);
+  assert.match(html, /<div id="demofail" hidden><div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="demofailh">\s*<h2 id="demofailh">Couldn’t load the demo photos\. Try again<\/h2>/);
+  assert.match(html, /<button type="button" id="demoretry">Try again<\/button>/);
+  assert.match(html, /<button type="button" id="demoquit">Leave demo<\/button>/);
+  assert.match(html, /const samsReady = addSams\(\)\.catch\(loadFailed\);/);
+  assert.match(html, /addMine\(\)\.catch\(loadFailed\)/);
+  assert.match(html, /function loadFailed\(e\) \{[\s\S]{0,300}timers\.forEach\(clearTimeout\)/, 'the rest of the demo stops');
+});
+
+test('leaving puts back only what the demo changed: another tab’s changes stay (Qodo on #212)', () => {
+  const store = () => { const d = new Map(); return { get length() { return d.size; }, key: (i) => [...d.keys()][i] ?? null, getItem: (k) => (d.has(k) ? d.get(k) : null), setItem: (k, v) => d.set(k, String(v)), removeItem: (k) => d.delete(k), dump: () => Object.fromEntries(d) }; };
+  const ls = store(), ss = store(); const subs = [];
+  ls.setItem('heap-name', 'Jo'); ls.setItem('heap-minimap', 'on'); ls.setItem('heap-list', '');
+  const restore = m.keepStorage([ss, ls], (f) => subs.push(f));
+  ls.setItem('heap-list', '1'); ss.setItem('heap-bounce', 'x');                                // this tab, in the demo
+  ls.setItem('heap-name', 'Jo B'); subs.forEach((f) => f({ storageArea: ls, key: 'heap-name' }));   // another tab
+  ls.setItem('heap-open', 'ABCDEFGHJK'); subs.forEach((f) => f({ storageArea: ls, key: 'heap-open' }));
+  ls.removeItem('heap-minimap'); subs.forEach((f) => f({ storageArea: ls, key: 'heap-minimap' }));
+  restore();
+  assert.deepEqual(ls.dump(), { 'heap-name': 'Jo B', 'heap-list': '', 'heap-open': 'ABCDEFGHJK' });
+  assert.deepEqual(ss.dump(), {});
+  // another tab clearing everything: none of it is put back
+  const ls2 = store(), s2 = []; ls2.setItem('a', '1');
+  const r2 = m.keepStorage([ls2], (f) => s2.push(f)); ls2.removeItem('a'); s2.forEach((f) => f({ storageArea: ls2, key: null })); r2();
+  assert.deepEqual(ls2.dump(), {});
+  assert.match(html, /keepStorage\(\(\(\) => \{ try \{ return \[sessionStorage, localStorage\]; \} catch \{ return \[\]; \} \}\)\(\), \(f\) => addEventListener\('storage', f\)\)/);
 });
