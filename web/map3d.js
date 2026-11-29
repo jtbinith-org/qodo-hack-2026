@@ -31,7 +31,7 @@ function rbox(w, h, d, r) {
 function inked(geo, color, w) { const m = new THREE.Mesh(geo, toon(color)); m.add(new THREE.Mesh(geo, inkMat(w))); return m; }
 
 // a screen's picture: dark (grey when lit), the heap a on mine; drawn at the size it shows, at 3x for sharpness
-let A = null; fetch('img/a.svg').then((r) => r.text()).then((t) => { A = new Path2D([...t.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); }).catch(() => {});
+let A = null;   // the heap a's Path2D, handed in by the page (which redraws the maps once it has loaded)
 function screenTex(pw, ph, t) {
   const s = 3, c = document.createElement('canvas'); c.width = Math.max(8, Math.round(pw * s)); c.height = Math.max(8, Math.round(ph * s));
   const g = c.getContext('2d'); g.scale(s, s); g.fillStyle = t.lit ? '#8C7B7C' : SCREEN; g.fillRect(0, 0, pw, ph);
@@ -54,9 +54,10 @@ function build(tiles, W, H) {
   feet = [];
   tiles.forEach((t, i) => {
     // the face of the device is the tile; y goes up in the 3D world. Each device gets its own depth so none cut into
-    // each other, and the one being dragged (lit) comes to the front
+    // each other, and the one being dragged (lit) comes to the front. Only a hair of depth, so the face still lands
+    // on its tile (Qodo on #195: further forward, the perspective grew it past where taps are tested)
     const w = t.w / U, h = t.h / U, cx = (t.x + t.w / 2) / U, cy = -(t.y + t.h / 2) / U, s = Math.min(w, h), ink = Math.max(0.01, s * 0.02);
-    const z0 = (t.lit || t.front ? 1.2 : 0) + i * 0.08;
+    const z0 = (t.lit || t.front ? 0.02 : 0) + i * 0.004;
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w, h), shadowMat); shadow.position.set(cx + s * 0.08, cy - s * 0.04, z0 - 0.35); scene.add(shadow);
     if (t.kind === 'laptop') {
       // like the home page tile: the lid leans back from a hinge at the tile's bottom edge, the base comes forward
@@ -86,7 +87,9 @@ function build(tiles, W, H) {
   camera.setViewOffset(W, H + 2 * yo * U, 0, 2 * yo * U, W, H);
 }
 // tiles: [{ x, y, w, h, kind, mine, lit, joined }] in map pixels
-export function render3d(tiles, W, H, { dpr = 1 } = {}) {
+export function render3d(tiles, W, H, { dpr = 1, a = null } = {}) {
+  A = a;
+  if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');   // the page then draws in 2D
   const next = JSON.stringify([W, H, tiles.map((t) => [Math.round(t.x), Math.round(t.y), Math.round(t.w), Math.round(t.h), t.kind, t.mine, t.lit, t.front]), !!A]);
   if (next !== sig) { sig = next; dispose(); build(tiles, W, H); }
   renderer.setPixelRatio(Math.max(2, dpr)); renderer.setSize(W, H, false); renderer.render(scene, camera);

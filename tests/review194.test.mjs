@@ -22,3 +22,7 @@ test('3: the M shortcut opens the map, as it says', () => {
 test('4: the full map redraws once the heap a has loaded', () => {
   assert.match(html, /o\.path = new Path2D\([\s\S]{0,80}\); if \(!\$\('mapbox'\)\.hidden\) drawMap\(\$\('mapcv'\)\);/);
 });
+
+test('5: the corner map redraws when the screen scale changes', () => {
+  assert.match(html, /\$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path[,\]]/);
+});

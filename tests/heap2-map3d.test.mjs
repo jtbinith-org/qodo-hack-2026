@@ -24,15 +24,21 @@ test('rowTiles: my group as it sits, the screens apart in rows beside it, everyt
 test('map3d.js draws with the vendored three.js and lets go of what it drew before', () => {
   assert.match(m3, /^import \* as THREE from '\.\/scenes\/vendor\/three\.module\.js';/m);
   assert.ok(existsSync(new URL('../web/scenes/vendor/three.module.js', import.meta.url)));
-  assert.match(m3, /export function render3d\(tiles, W, H, \{ dpr = 1 \} = \{\}\)/);
+  assert.match(m3, /export function render3d\(tiles, W, H, \{ dpr = 1, a = null \} = \{\}\)/);
   assert.match(m3, /function dispose\(\) \{[\s\S]*?geometry\?\.dispose\(\)[\s\S]*?map\?\.dispose\(\)/);
   assert.match(m3, /if \(next !== sig\) \{ sig = next; dispose\(\); build\(tiles, W, H\); \}/);
 });
 
 test('three.js loads only when needed, and the 2D map stays if it can’t', () => {
   assert.match(html, /const MAP3D = \{ render: null, anchors: \[\], tried: false \};/);
-  assert.match(html, /if \(!MAP3D\.tried\) \{ MAP3D\.tried = true; import\('\.\/map3d\.js'\)\.then\(\(m\) => \{ MAP3D\.render = m\.render3d; \}\)\.catch\(\(e\) => console\.warn\('heap: 3D map unavailable', e\)\); \}/);
+  assert.match(html, /if \(!MAP3D\.tried\) \{ MAP3D\.tried = true; import\('\.\/map3d\.js'\)\.then\(\(m\) => \{ MAP3D\.render = m\.render3d;[^}]*\}\)\.catch\(\(e\) => console\.warn\('heap: 3D map unavailable', e\)\); \}/);
   assert.match(html, /if \(MAP3D\.render\) \{   \/\/ the website's 3D devices/);
   assert.match(html, /try \{[\s\S]{0,400}MAP3D\.render\(tiles\.map/, 'a WebGL failure drops back to 2D');
-  assert.match(html, /\} catch \(e\) \{ MAP3D\.render = null; console\.warn\('heap: 3D map failed, drawing in 2D', e\); \}/);
+  assert.match(html, /\} catch \(e\) \{ MAP3D\.render = null; console\.warn\('heap: 3D map failed, drawing in 2D', e\); return drawMap\(cv, hot, lay, drag\); \}/);
+});
+
+test('the maps redraw in 3D as soon as the 3D devices have loaded', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /devicePixelRatio, !!MAP_A\.path, !!MAP3D\.render\]\)/, 'the corner panel notices 3D arriving');
+  assert.match(html, /MAP3D\.render = m\.render3d; if \(!\$\('mapbox'\)\.hidden\) drawMap\(\$\('mapcv'\)\);/, 'an open full map redraws');
 });
