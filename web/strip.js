@@ -103,12 +103,32 @@ export function stripJpeg(b) {
   return clean;
 }
 
+// A PNG carries details only in its text and EXIF chunks. true if it has one, or can't be read (to be safe)
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+export const isPng = (b) => b.length >= 8 && PNG_SIG.every((x, i) => b[i] === x);
+export function pngHasDetails(b) {
+  if (!isPng(b)) return true;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  for (let o = 8; o + 8 <= b.length;) {
+    const n = dv.getUint32(o), type = ascii(b, o + 4, o + 8);
+    if (!/^[A-Za-z]{4}$/.test(type) || o + 12 + n > b.length) return true;   // not a chunk we can read
+    if (['eXIf', 'tEXt', 'iTXt', 'zTXt'].includes(type)) return true;
+    if (type === 'IEND') return false;
+    o += 12 + n;
+  }
+  return true;
+}
+
 // What to send for a picked file. keep: the sender ticked "Keep details".
-// warn is set when the file still carries whatever details it had.
+// warn is set when the file still carries whatever details it had. Only photos and videos can say where
+// or how they were taken, so a link, a PDF or a PNG with no text in it gets no warning (owner, 29 Nov)
 export async function prepareFile(file, keep) {
   if (keep) return { file };
-  const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-  if (!isJpeg(head)) return { file, warn: 'details not removed' };   // HEIC, PNG, WebP, video: not cleaned yet (S17)
+  const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (isPng(head)) return pngHasDetails(new Uint8Array(await file.arrayBuffer())) ? { file, warn: 'details not removed' } : { file };
+  const media = /^(image|video)\//.test(file.type) || /\.(heic|heif|jpe?g|webp|tiff?|mov|mp4|m4v|avi|3gp)$/i.test(file.name || '');
+  if (!isJpeg(head) && !media) return { file };   // not a photo or a video: nothing like a location to take out
+  if (!isJpeg(head)) return { file, warn: 'details not removed' };   // HEIC, WebP, video: not cleaned yet (S17)
   const clean = stripJpeg(new Uint8Array(await file.arrayBuffer()));
   if (!clean) return { file, warn: 'details not removed' };
   return { file: new File([clean], file.name, { type: file.type || 'image/jpeg', lastModified: file.lastModified }) };
