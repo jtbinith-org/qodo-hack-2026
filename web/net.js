@@ -59,6 +59,9 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   const listen = ch.on.bind(ch);
   ch.on = (type, filter, h) => listen(type, filter, (...a) => { if (!left) h(...a); });
   const whileIn = (f) => (...a) => (left ? undefined : f(...a));
+  // every timer this room starts goes through here: once left, none starts, even from a handler
+  // whose listener called leave() part way through (blind review of #209)
+  const later = (f, ms) => (left ? null : setTimeout(f, ms));
   const gone = (e) => console.warn('heap: a room that was left reported an error', e);
   const earlyLayouts = new Map();   // device id -> the latest layout it sent while it wasn't this device's time keeper (#61)
   const earlySigs = new Map();      // id not yet in the room -> { list: setup it sent, bytes, timer } (S1.6)
@@ -76,6 +79,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
       if (s.leader !== id && prev === id) s.admits = { open: false, ids: [], names: [], no: [] };
       if (s.leader !== id) askAdmits(ASK_TRIES); else stopAskingAdmits();
       emit('leader', s.leader);
+      if (left) return;   // a listener left: the rest of this handler doesn't run (blind review of #209)
       stopAsking();   // an ask to the old time keeper is over
       // a layout the new time keeper sent before this device heard it took over (#61). It is
       // checked again against who is here now, and used only if it still passes
@@ -99,14 +103,14 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     stopAskingAdmits();
     send('admitsask', { from: id, to: s.leader });
     const to = s.leader;
-    if (tries > 1) admitsTimer = setTimeout(() => { admitsTimer = null; if (s.leader === to) askAdmits(tries - 1); },
+    if (tries > 1) admitsTimer = later(() => { admitsTimer = null; if (s.leader === to) askAdmits(tries - 1); },
       Math.max(LAYOUT_GAP, ASK_EVERY * (0.75 + Math.random() / 2)));   // not a secret: Math.random is fine (Rule 2)
   }
   function stopAsking() { clearTimeout(askTimer); askTimer = null; }
   function ask(to, tries) {
     stopAsking();
     send('layoutask', { from: id, to });
-    if (tries > 1) askTimer = setTimeout(() => { askTimer = null; if (s.leader === to) ask(to, tries - 1); },
+    if (tries > 1) askTimer = later(() => { askTimer = null; if (s.leader === to) ask(to, tries - 1); },
       Math.max(LAYOUT_GAP, ASK_EVERY * (0.75 + Math.random() / 2)));   // not a secret: Math.random is fine (Rule 2)
   }
 
@@ -122,8 +126,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     s.joins = s.joins.filter((j) => s.peers[j.a] && s.peers[j.b]);
     for (const k of earlyLayouts.keys()) if (!s.peers[k]) earlyLayouts.delete(k);   // nothing kept from devices that have left
     electLeader();
+    if (left) return;   // a 'leader' listener left
     if (s.leader === id) { sendLayout(); sendAdmits(); }
     emit('peers', s.peers);
+    if (left) return;   // a 'peers' listener left: no held setup or returning device is passed on
     // setup held from a device that has now arrived is passed on, in the order it came (S1.6)
     for (const [from, held] of earlySigs) {
       if (!inRoom(s.peers, from) || from === id) continue;
@@ -188,7 +194,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     if (!burstStart) burstStart = performance.now();
     clearTimeout(burstTimer);
     const wait = Math.min(900, Math.max(0, DEADLINE - (performance.now() - burstStart)));
-    burstTimer = setTimeout(resolve, wait);
+    burstTimer = later(resolve, wait);
   }
   function resolve() {
     if (left) return;   // leave() clears the timer too (#204)
@@ -208,7 +214,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
       if (p.t > cutoff) pushes.push(p);
       else announce('nomatch', { dev: p.dev, t: p.t, from: id });
     }
-    if (pushes.length) { burstStart = performance.now(); burstTimer = setTimeout(resolve, 400); }
+    if (pushes.length) { burstStart = performance.now(); burstTimer = later(resolve, 400); }
   }
   // Join results go to the whole room. Broadcasts don't come back to the sender, so the
   // time keeper also hands its own results to this page.
@@ -243,7 +249,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   let answeredAt = -Infinity, answerTimer = null;
   ch.on('broadcast', { event: 'layoutask' }, ({ payload }) => {
     if (!validLayoutAsk(payload) || s.leader !== id || payload.to !== id || !Object.hasOwn(s.peers, payload.from) || answerTimer) return;
-    answerTimer = setTimeout(() => { answerTimer = null; answeredAt = performance.now(); sendLayout(); },
+    answerTimer = later(() => { answerTimer = null; answeredAt = performance.now(); sendLayout(); },
       Math.max(0, answeredAt + LAYOUT_GAP - performance.now()));
   });
   // join results count only from the current time keeper, as layouts do. This stops honest
@@ -331,12 +337,14 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     const p = { dev: id, edge, along, t: s.now() };
     latest = p.t;
     clearTimeout(waits.get(p.t));   // two pushes in the same millisecond share one wait
-    waits.set(p.t, setTimeout(() => { waits.delete(p.t); emit('nomatch', { dev: id, t: p.t, timedOut: true, latest: p.t === latest }); }, NO_MATCH_AFTER));
+    waits.set(p.t, later(() => { waits.delete(p.t); emit('nomatch', { dev: id, t: p.t, timedOut: true, latest: p.t === latest }); }, NO_MATCH_AFTER));
     emit('pushed', p);
+    if (left) return;   // a 'pushed' listener left: nothing is sent or started
     send('push', p);
     onPush(p);
   };
-  s.resize = (w, h) => { if (s.status === 'live') ch.track({ name, w, h, joinedAt }); };
+  // as in the subscribe callback: a track that fails while still in the room is left as before; after a leave it's only logged
+  s.resize = (w, h) => { if (s.status === 'live') Promise.resolve(ch.track({ name, w, h, joinedAt })).catch((e) => { if (!left) throw e; gone(e); }); };
   if (onSignal) ch.on('broadcast', { event: 'sig' }, ({ payload }) => {
     if (!validSignal(payload) || payload.to !== id || payload.from === id) return;
     if (inRoom(s.peers, payload.from)) { onSignal(payload.from, payload.data); return; }
@@ -353,7 +361,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     if (held ? held.list.length >= EARLY_SIG_HOLD || held.bytes + size > EARLY_SIG_BYTES : size > EARLY_SIG_BYTES) return;
     if (!held) {
       if (earlySigs.size >= EARLY_SIG_SENDERS) return;
-      held = { list: [], bytes: 0, timer: setTimeout(() => earlySigs.delete(from), EARLY_SIG_TTL) };
+      held = { list: [], bytes: 0, timer: later(() => earlySigs.delete(from), EARLY_SIG_TTL) };
       earlySigs.set(from, held);
     }
     held.list.push(data); held.bytes += size;
