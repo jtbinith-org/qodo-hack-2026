@@ -35,6 +35,7 @@ flowchart LR
 | Encryption | `web/seal.js` | ECDH P-256 key exchange, HKDF, AES-256-GCM |
 | Validation | `web/check.js` | A check for every message type, piece lengths and SHA-256 |
 | Save all | `web/saveall.js` | Which received photos Save all hands over (F13): the share sheet once with all of them, or downloads `DOWNLOAD_GAP` apart. Remembers what was handed over so nothing is saved twice |
+| Demo | `web/demo.js` | Demo mode (`?demo`, #210): Sam’s phone, a pretend second screen beside the table. The page runs as usual with a pretend room and pretend links in place of `net.js` and `peers.js`: both ends are on the page, keys, sealing and check words come from `seal.js`, Sam’s phone checks what it gets with `check.js` and the photos go through `strip.js`. No room server client, socket or WebRTC connection is made. Leaving puts the tab’s storage back as it was |
 | Invite | `web/invite.js` | Which room a page opens (S16): a `?room=CODE&auto` link, then this tab's room in `sessionStorage`, then the lobby. The invite link and its QR code (drawn on the device by the vendored qrcode-generator). A join counts once the channel reports `live`: only then does the code leave the address bar (the history entry is replaced) and go into `sessionStorage`. A join that fails first, or reports nothing for `JOIN_TIMEOUT`, is shut down and the lobby comes back with the code |
 
 ## 3. Message flow

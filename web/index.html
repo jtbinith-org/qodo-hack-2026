@@ -607,12 +607,117 @@
   #top #mapbtn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
   #top #mapbtn[aria-pressed="true"] i { border-color: var(--paper); box-shadow: 6px 3px 0 -1.5px var(--ink), 6px 3px 0 0 var(--paper); }
   @media (min-width: 700px) { #mapbox .sheet { width: min(860px, calc(100vw - 48px)) !important; } #mapcv { height: min(420px, 48vh); } }
+  /* demo mode (issue 210): a pretend second screen, Sam's phone, standing beside the table. The banner is there the whole time */
+  #demobanner, #demophone, #demohint { display: none; }
+  body.demo #demobanner { display: flex; }
+  #demobanner { position: fixed; left: 0; right: 0; top: 0; z-index: 30; align-items: center; justify-content: center; gap: 12px;
+    padding: calc(6px + env(safe-area-inset-top)) 12px 6px; background: var(--ink); color: var(--paper); font: 500 14px/1.3 var(--ui); text-align: center; }
+  #demobanner button { flex: none; border: 1.5px solid var(--paper); background: transparent; color: var(--paper); border-radius: 9px; padding: 4px 12px; font: 700 13px var(--ui); cursor: pointer; }
+  @media (max-width: 699px) { #demobanner { justify-content: space-between; font-size: 12px; text-align: left; padding-left: 10px; padding-right: 8px; } #demobanner button { padding: 4px 9px; font-size: 12px; } body.demo #pickedbtn { display: none; } }
+  #demobanner button:focus-visible { outline: 3px solid var(--paper); outline-offset: 2px; }
+  body.demo #c { width: calc(100vw - var(--demo-side)); }
+  body.demo #top { top: var(--demo-top); right: var(--demo-side); }
+  body.demo #bar { right: var(--demo-side); }
+  body.demo #allphotos, body.demo #hud { top: calc(78px + var(--demo-top)); }
+  body.demo #decklist, body.demo #netbanner, body.demo #endbanner { top: calc(66px + var(--demo-top)); right: var(--demo-side); }
+  body.demo #snack { right: calc(12px + var(--demo-side)); }
+  body.demo #toast { left: calc((100vw - var(--demo-side)) / 2); max-width: calc(100vw - var(--demo-side) - 24px); }
+  body.demo #invitetop, body.demo #invite, body.demo #joinbtn, body.demo #joinhow, body.demo #endheap, body.demo #minimap, body.demo #mapbtn, body.demo #top .tsep { display: none !important; }
+  body.demo #demophone { display: grid; position: fixed; right: 0; top: var(--demo-top); bottom: 0; width: var(--demo-side); box-sizing: border-box; z-index: 2;
+    align-content: center; justify-items: start; gap: 12px; padding-left: calc(var(--demo-margin) * .45);
+    background: color-mix(in srgb, var(--line) 45%, var(--paper)); border-left: 1.5px solid var(--line); }
+  #demophone .ph { position: relative; padding: var(--demo-bezel); background: var(--paper); border: 2px dashed var(--ink); border-radius: calc(var(--demo-bezel) * 2.6);
+    box-shadow: 3px 5px 0 var(--line); transform: translateX(calc(var(--demo-margin) * .9)); opacity: .5; transition: transform .55s cubic-bezier(.2, .9, .3, 1.25), opacity .3s; }
+  #demophone.here .ph { opacity: .8; }
+  #demophone.joined .ph { transform: none; opacity: 1; border-style: solid; }
+  #demophone.snap .ph { animation: demo-bump .6s ease-out; }
+  @keyframes demo-bump { 0% { transform: none; } 25% { transform: translateX(-7px); } 55% { transform: translateX(3px); } 80% { transform: translateX(-1px); } 100% { transform: none; } }
+  #demophone .seam { position: absolute; left: calc(var(--demo-margin) * -.45 - 2px); top: 6%; bottom: 6%; width: 4px; border-radius: 2px; background: var(--ink); opacity: 0; transition: opacity .3s; }
+  #demophone.joined .seam { opacity: .9; }
+  #demoscreen { position: relative; width: var(--demo-sw); height: var(--demo-sh); overflow: hidden; border-radius: calc(var(--demo-bezel) * 1.6);
+    background: var(--dots); background-size: calc(24px * var(--demo-k)) calc(24px * var(--demo-k)); outline: 1.5px solid var(--ink); }
+  #demoscreen .card { position: absolute; box-sizing: border-box; padding: calc(8px * var(--demo-k)); min-height: 0; width: auto; background: var(--paper); border: 1.5px solid var(--ink); border-radius: 4px; transform-origin: center; }
+  #demoscreen .card img, #demoscreen .card i { display: block; width: 100%; height: 100%; object-fit: cover; border: 1px solid var(--ink); box-sizing: border-box; background: var(--line); }
+  #demoscreen .card.coming::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: 10%; height: 4px; background: var(--paper); border: 1px solid var(--ink); }
+  #demophone .cap { margin: 0; justify-self: center; transform: translateX(calc(var(--demo-margin) * -.3)); text-align: center; font: 500 13px/1.3 var(--ui); color: var(--text-mid); max-width: calc(var(--demo-side) - 12px); }
+  #demophone .cap b { display: block; color: var(--ink); font-size: 15px; }
+  /* what just happened: from the real results of each transfer */
+  #demopanel { position: fixed; left: 16px; top: calc(var(--demo-top) + 128px); z-index: 5; width: min(360px, calc(100vw - var(--demo-side) - 32px)); box-sizing: border-box;
+    max-height: calc(100dvh - var(--demo-top) - 110px); overflow: auto; padding: 14px 16px 12px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 16px; box-shadow: 4px 6px 0 var(--line); }
+  #demopanel[hidden] { display: none; }
+  #demopanel .head { display: flex; align-items: center; gap: 8px; }
+  #demopanel .head b { flex: 1; font: 400 22px/1 var(--display); text-transform: uppercase; letter-spacing: .01em; }
+  #demopanel .head button { width: 30px; height: 30px; border: 1.5px solid var(--ink); border-radius: 9px; background: var(--paper); color: var(--ink); font: 700 16px/1 var(--ui); cursor: pointer; }
+  #demopanel .what { margin: 4px 0 8px; color: var(--text-mid); font-size: 14px; }
+  #demolines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  #demolines li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; font-size: 15px; line-height: 1.3; }
+  #demolines li::before { content: '✓'; width: 20px; height: 20px; border-radius: 6px; background: var(--ink); color: var(--paper); font: 700 13px/20px var(--ui); text-align: center; }
+  #demolines li.bad::before { content: '✕'; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); line-height: 17px; box-sizing: border-box; }
+  #demopanel .words { margin-top: 10px; padding-top: 10px; border-top: 1.5px solid var(--line); font-size: 14px; }
+  #demopanel .words p { margin: 3px 0 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  #demopanel .words p span { font-weight: 700; }
+  #demopanel .words small { display: block; margin-top: 5px; color: var(--text-mid); font-size: 13px; }
+  #demopanel.small .what, #demopanel.small #demolines, #demopanel.small .words { display: none; }
+  #demopanel.small { cursor: pointer; }
+  #demopanel.small .head button { transform: rotate(45deg); }
+  @media (max-width: 699px) { #demopanel { left: 8px; top: calc(var(--demo-top) + 112px); padding: 8px 10px; width: calc(100vw - var(--demo-side) - 16px); border-radius: 13px; }
+    #demopanel .head b { font-size: 17px; } #demopanel .head button { width: 26px; height: 26px; font-size: 13px; } #demopanel .what { font-size: 12px; margin: 2px 0 6px; }
+    #demolines { gap: 3px; } #demolines li { font-size: 12px; grid-template-columns: 17px 1fr; gap: 6px; } #demolines li::before { width: 16px; height: 16px; font-size: 11px; line-height: 16px; border-radius: 5px; } #demolines li.bad::before { line-height: 13px; }
+    #demopanel .words { margin-top: 6px; padding-top: 6px; font-size: 12px; } #demopanel .words p { margin-top: 1px; gap: 0 5px; } #demopanel .words small { font-size: 11px; margin-top: 3px; } }
+  /* your turn: an arrow toward the seam */
+  body.demo #demohint:not([hidden]) { display: flex; }
+  #demohint { position: fixed; right: calc(var(--demo-side) + 14px); top: calc(var(--demo-top) + 150px); z-index: 3; align-items: center; gap: 10px; max-width: calc(100vw - var(--demo-side) - 40px);
+    padding: 10px 14px; border-radius: 14px; background: var(--ink); color: var(--paper); font: 700 15px/1.3 var(--ui); pointer-events: none; }
+  #demohint i { font-style: normal; font-size: 28px; line-height: 1; animation: demo-nudge 1.1s ease-in-out infinite; }
+  @keyframes demo-nudge { 50% { transform: translateX(8px); } }
+  @media (max-width: 699px) { #demohint { left: 8px; right: calc(var(--demo-side) + 8px); top: calc(var(--demo-top) + 162px); max-width: none; font-size: 13px; padding: 8px 10px; } }
+  /* the ending: Start a real heap, with the QR code */
+  #demoend, #demofail { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; padding: 16px; background: var(--scrim); }
+  #demoend[hidden], #demofail[hidden] { display: none; }
+  #demofail h2 { margin: 0; font: 400 30px/1.05 var(--display); text-transform: uppercase; }
+  #demoretry { width: 100%; padding: 13px 18px; border: 2px solid var(--ink); border-radius: 16px; background: var(--ink); color: var(--paper); font: 400 26px/1 var(--display); text-transform: uppercase; cursor: pointer; }
+  #demoquit { border: 0; background: none; color: var(--ink); font: 500 15px var(--ui); text-decoration: underline; cursor: pointer; padding: 4px 8px; }
+  #demoretry:focus-visible, #demoquit:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  #demoend .sheet, #demofail .sheet { width: min(100%, 440px); box-sizing: border-box; max-height: calc(100dvh - var(--demo-top) - 24px); overflow: auto; margin-top: var(--demo-top); padding: 22px 22px 18px;
+    display: grid; gap: 12px; justify-items: center; text-align: center; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 24px; }
+  #demoend h2 { margin: 0; font: 400 44px/1 var(--display); text-transform: uppercase; }
+  #demoend p, #demofail p { margin: 0; color: var(--text-mid); font-size: 15px; max-width: 34ch; }
+  #demoqr { width: min(210px, 52vw); height: auto; image-rendering: pixelated; border: 2px solid var(--ink); border-radius: 12px; }
+  #demostart { width: 100%; padding: 14px 20px 15px; border: 2px solid var(--ink); border-radius: 16px; background: var(--ink); color: var(--paper); cursor: pointer; text-align: center; }
+  #demostart b { display: block; font: 400 30px/1 var(--display); text-transform: uppercase; letter-spacing: .01em; }
+  #demostart small { display: block; margin-top: 4px; font-size: 14px; }
+  #demostay { border: 0; background: none; color: var(--ink); font: 500 15px var(--ui); text-decoration: underline; cursor: pointer; padding: 4px 8px; }
+  #demostart:focus-visible, #demostay:focus-visible, #demopanel button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { #demophone .ph, #demophone.snap .ph, #demophone.joined .ph, #demohint i { animation: none; transition: none; } }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="demobanner" role="note"><span>Demo: a pretend second screen on this device. Nothing is sent.</span><button type="button" id="demoleave">Leave demo</button></div>
+<div id="demophone" aria-label="Sam’s phone, a pretend second screen"><div class="ph"><i class="seam" aria-hidden="true"></i><div id="demoscreen"></div></div><p class="cap"><b>Sam’s phone</b><span id="demophonesub">Not here yet</span></p></div>
+<div id="demohint" hidden><span>Your turn: drag one of your photos onto Sam’s phone</span><i aria-hidden="true">→</i></div>
+<aside id="demopanel" aria-labelledby="demopanelh" aria-live="polite" hidden>
+  <div class="head"><b id="demopanelh">What just happened</b><button type="button" id="demopanelx" aria-label="Close">✕</button></div>
+  <p class="what" id="demowhat"></p>
+  <ul id="demolines"></ul>
+  <div class="words"><b>Check words</b><p>Your screen: <span id="demowme">…</span></p><p>Sam’s phone: <span id="demowsam">…</span></p><small id="demowsay">Both screens work these out from their keys.</small></div>
+</aside>
+<div id="demofail" hidden><div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="demofailh">
+  <h2 id="demofailh">Couldn’t load the demo photos. Try again</h2>
+  <p>The demo needs its four photos from this website. Nothing was sent.</p>
+  <button type="button" id="demoretry">Try again</button>
+  <button type="button" id="demoquit">Leave demo</button>
+</div></div>
+<div id="demoend" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="demoendh">
+  <h2 id="demoendh">That’s heap.</h2>
+  <p>Your photos went screen to screen, sealed and checked, with their details removed.</p>
+  <canvas id="demoqr" aria-label="QR code for heap’s website"></canvas>
+  <p>Scan it to open heap on your phone.</p>
+  <button type="button" id="demostart"><b>Start a real heap</b><small>You get a code to share</small></button>
+  <button type="button" id="demostay">Stay in the demo</button>
+</div></div>
 <header id="top" hidden>
   <span class="topmark" aria-hidden="true">he<i></i>p</span>
   <div class="title"><b id="heapname"></b>
@@ -970,30 +1075,41 @@ import { deckLabel, deckRow, say, progressStep, SHORTCUTS, keyAction, nextByRect
 import { nameKey, nameTaken, isIn, waitingFor, overLimit, trimAdmits, openFor, rememberOpen, forgetOpen } from './gate.js';
 import { kindOf as itemKind, moments, momentLabel, kindCounts, KINDS } from './moments.js';
 import { solveLayout, addJoins } from './layout.js';
-import { createPeers, SendTimeout } from './peers.js';
+import { createPeers as realPeers, SendTimeout } from './peers.js';
 import { prepareFile } from './strip.js';
 import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall.js';
 import { pickRoom, inviteLink, cleanUrl, watchJoin, ROOM_KEY } from './invite.js';
+import { isDemo, keepStorage, createDemoWire, createDemoNet, createDevice, addDemoExif, panelLines, brokenSince, whenReady, slidePath, phoneBox, BANNER, SAM, DEMO_ROOM, PHOTOS, STEPS } from './demo.js';
+import { isJpeg } from './strip.js';
 import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
 const rnd = new Uint32Array(2); crypto.getRandomValues(rnd);
 const id = rnd[0].toString(36) + rnd[1].toString(36);
+// demo mode (#210): a pretend second screen on this page. Storage is put back as it was when the demo is left,
+// so the snapshot comes before anything is written
+const DEMO = isDemo(location.search);
+const restoreStorage = DEMO ? keepStorage((() => { try { return [sessionStorage, localStorage]; } catch { return []; } })(), (f) => addEventListener('storage', f)) : null;
+if (DEMO) document.body.classList.add('demo');
+// in demo mode the room and the links are pretend ones on this page (web/demo.js), never net.js's client or peers.js
+const createPeers = (o) => (DEMO ? demo.createPeers(o) : realPeers(o));
 // this tab's ids before a reload: the old one can linger in the room for a moment, and isn't someone else with my name
 const PREV_KEY = 'heap-me-before';
-const before = (() => { try { const b = JSON.parse(sessionStorage.getItem(PREV_KEY) || '[]'); sessionStorage.setItem(PREV_KEY, JSON.stringify([...(Array.isArray(b) ? b : []).slice(-4), id])); return Array.isArray(b) ? b.filter((x) => typeof x === 'string') : []; } catch { return []; } })();
+const before = DEMO ? [] : (() => { try { const b = JSON.parse(sessionStorage.getItem(PREV_KEY) || '[]'); sessionStorage.setItem(PREV_KEY, JSON.stringify([...(Array.isArray(b) ? b : []).slice(-4), id])); return Array.isArray(b) ? b.filter((x) => typeof x === 'string') : []; } catch { return []; } })();
 // Your name (#156): picked by the person, remembered on this device (localStorage), and sent only
 // to the others in the heap. No random names: with none saved, the home screen asks first
 const NAME_KEY = 'heap-name';
 const savedName = () => { try { return cleanName(localStorage.getItem(NAME_KEY)); } catch { return ''; } };
 let name = savedName();
+const demoAnon = DEMO && (!name || nameKey(name) === nameKey(SAM.name));   // the demo's own name: "Your heap", never a clash with Sam
+if (demoAnon) name = 'You';
 const params = new URLSearchParams(location.search);
 // This tab's room (S16): written only once a join is live, so a reload goes straight back in.
 // sessionStorage can throw (storage turned off): the tab then just doesn't remember the room
 const stored = { get: () => { try { return sessionStorage.getItem(ROOM_KEY); } catch { return null; } },
   set: (code) => { try { sessionStorage.setItem(ROOM_KEY, code); } catch {} } };
-const opening = pickRoom(location.search, stored.get(), location.hash);
+const opening = DEMO ? { fill: '', join: null } : pickRoom(location.search, stored.get(), location.hash);
 if (location.hash === '#join') history.replaceState(null, '', location.pathname + location.search);   // used once: a reload doesn't reopen it
 $('code').value = opening.fill;
 
@@ -1005,7 +1121,7 @@ function newCode() {
 }
 // Start a heap makes a code and starts at once; Join with a code shows the code form (heap home, issue 158)
 // the home screen is heap's website (one site, 29 Nov): its buttons run Start a heap and Join with a code here
-import('./site.js').then(({ mountSite }) => mountSite({ host: $('heapsite'), scroller: $('lobby'), start: () => $('new').click(), join: () => $('joinwith').click() })).catch((e) => { console.warn('heap: the home page did not load', e); $('choose').hidden = false; });
+if (!DEMO) import('./site.js').then(({ mountSite }) => mountSite({ host: $('heapsite'), scroller: $('lobby'), start: () => $('new').click(), join: () => $('joinwith').click(), demo: () => location.assign(location.pathname + '?demo') })).catch((e) => { console.warn('heap: the home page did not load', e); $('choose').hidden = false; });
 // the status box (heap code, devices, connections) stays hidden until the i button opens it
 $('info').onclick = () => { closeMenu(); $('hud').hidden = !$('hud').hidden; $('info').setAttribute('aria-expanded', String(!$('hud').hidden)); };
 // Leave: forget this tab's heap and start again on the home screen (a fresh load drops every connection)
@@ -1021,6 +1137,7 @@ $('leavesave').onclick = () => { for (const k of $('leaveunsaved').dataset.pids.
 $('leavestay').onclick = () => closeSheet('leavebox');
 $('leaveclear').onclick = () => leaveAndClear();
 function leaveAndClear() {
+  if (DEMO) return demo.leave();
   const heap = $('heapname').textContent || 'this heap';
   try { const room = net?.room.replace(/^photo-/, ''); if (room) localStorage.setItem(OPEN_KEY, forgetOpen(localStorage.getItem(OPEN_KEY), room)); } catch {}   // nothing of it stays
   try { sessionStorage.removeItem(ROOM_KEY); sessionStorage.setItem('heap-bounce', JSON.stringify({ k: 'cleared', heap })); } catch {}
@@ -1232,7 +1349,8 @@ function toast(msg, sticky = false) {
 }
 function unstick() { if (toast.sticky && $('toast').textContent === toast.sticky) $('toast').style.opacity = 0; toast.sticky = null; }
 function resize() {
-  W = innerWidth; H = innerHeight;
+  W = innerWidth - (DEMO ? phoneBox(innerWidth, innerHeight).side : 0); H = innerHeight;
+  if (DEMO) demoSize();
   cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   net?.resize(W, H);
 }
@@ -1473,6 +1591,7 @@ async function done(fid, parts, job = null) {
   const ok = await sha256Hex(parts) === p.sha;
   if (job?.cancelled) return;   // taken back while it was being checked: not kept, and not asked for again
   if (!ok) {
+    if (DEMO) demo.arrived(p, false, parts);
     const from = p.holders.find((k) => k !== id && net.peers[k] && inHeap(k) && k !== p.lastSource);
     p.holders = p.holders.filter((k) => k !== p.lastSource);   // stop trusting that source
     toast(from ? 'That copy was damaged. Trying another' : 'That copy was damaged. Drag it again to retry');
@@ -1481,6 +1600,7 @@ async function done(fid, parts, job = null) {
   }
   const file = new File(parts, p.name, { type: p.type, lastModified: Date.now() });
   files.set(fid, file);
+  if (DEMO) demo.arrived(p, true, parts);
   if (!p.holders.includes(id)) p.holders.push(id);
   broadcast((peer) => peers.send(peer, { t: 'have', pid: fid }));
   toast(`Got ${p.name}. Tap it to save`);
@@ -1685,7 +1805,7 @@ function getPicked(only = null) {
 function start(room, again = false) {
   if (!$('setup').hidden) screen('home');   // the popup and what it made inert go before the heap shows (Qodo on #184)
   $('lobby').hidden = true;
-  const attempt = net = joinRoom({ since: again ? net?.joinedAt : null, admitted: again ? net?.admits : null, room: 'photo-' + room, id, name, size: { w: W, h: H }, onSignal: (from, d, away) => peers.onSignal(from, d, away), onReturn: (from) => peers.returned(from), linked: (from) => peers.linked(from) });
+  const attempt = net = (DEMO ? demo.joinRoom : joinRoom)({ since: again ? net?.joinedAt : null, admitted: again ? net?.admits : null, room: 'photo-' + room, id, name, size: { w: W, h: H }, onSignal: (from, d, away) => peers.onSignal(from, d, away), onReturn: (from) => peers.returned(from), linked: (from) => peers.linked(from) });
   if (!again) {
     peers = createPeers({ myId: id, table: room, signal: (to, d) => net.signal(to, d), forceRelay: params.has('relay'), present: (p) => inRoom(net.peers, p) && inHeap(p) });
     peers.on((from, m, bytes) => {
@@ -1808,7 +1928,7 @@ function start(room, again = false) {
     joined: () => {
       if (net !== attempt) return;
       history.replaceState(null, '', cleanUrl(location.href));
-      stored.set(room);
+      if (!DEMO) stored.set(room);
       invite.room = room; $('top').hidden = false; showHeader();
       if (pending.fresh) { pending.fresh = false; $('invite').click(); }
       joinedAt = performance.now(); gate(); netState();
@@ -2829,7 +2949,7 @@ function showHeader() {
   const was = [keeper, prints.size, name, JSON.stringify(layout.group), ...others().map((k) => net.peers[k]?.name)].join('\u0000');
   if (was === headWas) return;
   headWas = was;
-  $('heapname').textContent = heapTitle(keeper);
+  $('heapname').textContent = heapTitle(demoAnon && keeper === name ? '' : keeper);
   $('heapsub').textContent = heapSub(1 + others().length, prints.size);
   showPicks();
   $('empty').hidden = !!prints.size;
@@ -2884,6 +3004,7 @@ function openLink(code) {
 }
 if (opening.join) opening.from === 'link' ? openLink(opening.join) : tryStart(opening.join);
 else if (opening.from === 'join') $('joinwith').click();   // the home page's Join with a code (/heap/app/#join)
+else if (location.hash === '#start' && !DEMO) { history.replaceState(null, '', location.pathname + location.search); $('new').click(); }   // the demo's Start a real heap
 
 // ---------- drawing ----------
 // the table's colours are heap's tokens, read once from the page (rebrand, issue 158)
@@ -3040,6 +3161,195 @@ function frame() {
     `\njoin screens from the menu: Join a screen`;
 }
 frame();
+
+// ---------- demo mode (#210) ----------
+// Sam's phone stands beside the table. This screen is the real heap: the table, decks, drag, drop, snap and its own
+// receive checks all run as they do with another device. Only the room and the links are pretend (web/demo.js):
+// both ends are on this page and pass sealed boxes to each other, so nothing is sent anywhere
+function demoSize() {
+  const b = phoneBox(innerWidth, innerHeight), st = document.documentElement.style;
+  st.setProperty('--demo-side', b.side + 'px'); st.setProperty('--demo-sw', b.screenW + 'px'); st.setProperty('--demo-sh', b.screenH + 'px');
+  st.setProperty('--demo-bezel', b.bezel + 'px'); st.setProperty('--demo-margin', b.margin + 'px'); st.setProperty('--demo-k', String(b.scale));
+  st.setProperty('--demo-top', ($('demobanner').offsetHeight || 0) + 'px');
+}
+function createDemo() {
+  const wire = createDemoWire({ table: DEMO_ROOM });
+  const SAM_ID = 'sam' + pidOf();
+  const samEnd = wire.end(SAM_ID);
+  let myEnd = null, firstIn = false, firstOut = false, failed = false, brokenAt = { ...wire.broken };
+  const timers = [], later = (f, ms) => timers.push(setTimeout(f, ms));
+  const mineStripped = new Map();   // my demo photos: whether stripJpeg changed them, from the sizes before and after
+  const urls = new Map();   // pid -> object URL of what Sam's phone shows
+  const reduce = () => reduceMotion.matches;
+  const sam = createDevice({ end: samEnd, id: SAM_ID, peer: id,
+    thumbOf: (b) => thumbOf(new File([b], 'photo.jpg', { type: 'image/jpeg' })),
+    onResult: (r) => outgoing(r), onChange: () => drawPhone() });
+  // the bundled photos, from this site. One that doesn't come stops the demo with a message (loadFailed)
+  async function bytesOf(f) {
+    const res = await fetch('img/demo/' + f);
+    if (!res.ok) throw new Error(`demo photo ${f}: ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  // Sam's screen, drawn smaller: its own photos and anything that has crossed onto it
+  function drawPhone() {
+    const k = phoneBox(innerWidth, innerHeight).scale, scr = $('demoscreen'), keep = new Set();
+    for (const p of sam.screen()) {
+      keep.add(p.pid);
+      let el = scr.querySelector(`[data-pid="${p.pid}"]`);
+      if (!el) { el = Object.assign(document.createElement('div'), { className: 'card' }); el.dataset.pid = p.pid; el.append(document.createElement('i')); }
+      scr.append(el);   // stacking order: the newest on top
+      const src = sam.files.get(p.pid) || p.thumb;
+      if (src && urls.get(p.pid)?.n !== src.length) {
+        if (urls.get(p.pid)) URL.revokeObjectURL(urls.get(p.pid).url);
+        const url = URL.createObjectURL(new Blob([src], { type: 'image/jpeg' })); urls.set(p.pid, { url, n: src.length });
+        const img = Object.assign(document.createElement('img'), { src: url, alt: '' }); el.replaceChildren(img);
+      }
+      el.classList.toggle('coming', !sam.files.has(p.pid) && !!sam.arriving(p.pid));
+      // one of mine that has landed here is drawn whole on Sam's screen, even if it was let go across the seam
+      const here = p.owner !== SAM_ID && (sam.files.has(p.pid) || !!sam.arriving(p.pid));
+      const x = here ? Math.min(Math.max(p.x, 0), SAM.w - p.w - 16) : p.x, y = here ? Math.min(Math.max(p.y, 0), SAM.h - p.h - 16) : p.y;
+      Object.assign(el.style, { left: x * k + 'px', top: y * k + 'px', width: (p.w + 16) * k + 'px', height: (p.h + 16) * k + 'px', transform: `rotate(${p.rot}rad)` });
+    }
+    for (const el of [...scr.children]) if (!keep.has(el.dataset.pid)) el.remove();
+  }
+  addEventListener('resize', drawPhone);
+
+  // the panel, from what really happened. `r`: the checks' results; `what`: which photo, which way
+  let wordsSaid = false;
+  function showPanel(r, what) {
+    $('demowhat').textContent = what;
+    $('demolines').replaceChildren(...panelLines(r).map((l) => Object.assign(document.createElement('li'), { textContent: l.text, className: l.ok ? '' : 'bad' })));
+    $('demopanel').hidden = false; fold(false);
+    if (!wordsSaid) demoWords();
+  }
+  async function demoWords() {
+    const [a, b] = await Promise.all([myEnd?.words(SAM_ID), samEnd.words(id)]);
+    if (!a || !b) return;
+    wordsSaid = true;
+    $('demowme').textContent = a.join(' · '); $('demowsam').textContent = b.join(' · ');
+    $('demowsay').textContent = a.join() === b.join() ? 'They match, so nobody swapped the keys on the way.' : 'They don’t match: someone swapped the keys on the way.';
+  }
+  const narrow = () => innerWidth < 700;
+  const fold = (on) => { $('demopanel').classList.toggle('small', on); $('demopanelx').setAttribute('aria-label', on ? 'Open' : 'Close'); };
+  $('demopanelx').onclick = (e) => { e.stopPropagation(); if ($('demopanel').classList.contains('small')) fold(false); else if (narrow()) fold(true); else $('demopanel').hidden = true; };
+  $('demopanel').onclick = () => { if ($('demopanel').classList.contains('small')) fold(false); };
+
+  // a photo from Sam arrived here: the page's own checks decided (validChunk for each piece, then sha256Hex)
+  function arrived(p, ok, parts) {
+    if (p.owner !== SAM_ID) return;
+    const size = parts.reduce((n, x) => n + x.length, 0) === p.size;
+    const type = !refused(p.name, p.type) && (p.type !== 'image/jpeg' || isJpeg(parts[0] || new Uint8Array(0)));
+    const broken = brokenSince(wire.broken, brokenAt); brokenAt = { ...wire.broken };
+    showPanel({ sealed: myEnd.openedFor(p.pid), broken, size, type, hash: ok, kept: ok, stripped: sam.stripped(p.pid), to: 'your screen' }, `${p.name}, from Sam’s phone to your screen`);
+    if (ok && !firstIn) { firstIn = true; setTimeout(() => { if (firstOut) return; $('demohint').hidden = false; if (narrow()) fold(true); }, STEPS.hint); }
+  }
+  // one of mine arrived on Sam's phone (or didn't): Sam's checks are check.js too
+  function outgoing(r) {
+    const p = prints.get(r.pid); if (!p || p.owner !== id) return;
+    const broken = brokenSince(wire.broken, brokenAt); brokenAt = { ...wire.broken };
+    showPanel({ ...r, broken, stripped: mineStripped.get(r.pid) ?? null, to: 'Sam’s phone' }, `${p.name}, from your screen to Sam’s phone`);
+    if (r.kept && !firstOut) { firstOut = true; $('demohint').hidden = true; setTimeout(showEnding, STEPS.ending); }
+  }
+  // the ending is a modal dialog: everything behind it is inert until it closes, Esc closes it, and focus goes back
+  // where it was, or to Add photos if that has gone (as the setup popup does with screen())
+  let endFrom = null; const inerted = [];
+  function showEnding() {
+    drawQr(location.origin + location.pathname, $('demoqr'));
+    endFrom = deepActive();
+    if (endFrom === document.body) endFrom = null;   // nothing had focus: it goes to Add photos after
+    for (const el of document.body.children) if (el !== $('demoend') && !el.matches('script') && !el.inert) { el.inert = true; inerted.push(el); }
+    $('demoend').hidden = false; $('demostart').focus();
+  }
+  function closeEnding() {
+    if ($('demoend').hidden) return;
+    $('demoend').hidden = true;
+    for (const el of inerted.splice(0)) el.inert = false;
+    const back = endFrom?.isConnected && endFrom.getClientRects().length ? endFrom : $('share');
+    back.focus(); endFrom = null;
+  }
+  $('demostart').onclick = () => leave('#start');
+  $('demostay').onclick = closeEnding;
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('demoend').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeEnding(); } }, true);
+  // a demo photo didn't load: the rest of the demo stops and says so, with Try again and Leave demo
+  function loadFailed(e) {
+    if (failed) return; failed = true;
+    console.warn('heap demo:', e);
+    timers.forEach(clearTimeout);
+    $('demohint').hidden = true;
+    for (const el of document.body.children) if (el !== $('demofail') && el !== $('demobanner') && !el.matches('script') && !el.inert) { el.inert = true; inerted.push(el); }
+    $('demofail').hidden = false; $('demoretry').focus();
+  }
+  $('demoretry').onclick = () => location.reload();
+  $('demoquit').onclick = () => leave();
+  $('demoleave').onclick = () => leave();
+  // nothing is left behind: what the demo stored goes. The page starts again from the home screen
+  function leave(hash = '') { restoreStorage(); location.replace(location.pathname + hash); }
+  addEventListener('pagehide', restoreStorage);
+
+  // my two photos, with made-up details on them so stripJpeg has something real to take off
+  async function addMine() {
+    const list = [], before = new Map();
+    for (const f of PHOTOS.mine) { const b = addDemoExif(await bytesOf(f)); before.set(f, b.length); list.push(new File([b], f, { type: 'image/jpeg' })); }
+    await addFiles(list, $('keep').checked);
+    const mine = [...prints.values()].filter((p) => p.owner === id && before.has(p.name) && !mineStripped.has(p.pid));
+    for (const p of mine) mineStripped.set(p.pid, p.size !== before.get(p.name));
+    // my deck: on a laptop beside where the panel goes, on a phone just under the hint
+    const at = innerWidth < 700 ? { x: 16, y: 262 } : { x: 400, y: Math.max(150, H - 340) };
+    for (const p of mine) Object.assign(p, { anchor: id, ...at });
+    if (mine.length) broadcast((k) => peers.send(k, { t: 'moves', pids: mine.map((p) => p.pid), anchor: id, ...at, final: true }));
+  }
+  async function addSams() {
+    if (failed) return;
+    for (const f of PHOTOS.sam) await sam.add(f, addDemoExif(await bytesOf(f)), { x: 110, y: 330 });
+    drawPhone();
+  }
+  // Sam's first photo slides from its deck across the seam onto my screen, then is put down there. It goes once the
+  // photo is ready and the screens are joined, whichever comes last, checked for up to SEND_WAIT tries
+  const SEND_WAIT = { every: 250, tries: 40 };
+  const samPhoto = () => [...sam.prints.values()].find((q) => q.owner === SAM_ID && q.name === PHOTOS.sam[0] && q.anchor === SAM_ID);
+  async function sendFirst() {
+    await samsReady;
+    if (!(await whenReady(() => !failed && samPhoto() && layout.pos[SAM_ID], SEND_WAIT))) {
+      if (!failed) { toast('Sam’s phone couldn’t send its photo. Drag one of yours across instead'); $('demohint').hidden = false; }
+      return;
+    }
+    const p = samPhoto(), o = layout.pos[SAM_ID], me = layout.pos[id] || [0, 0];
+    const to = innerWidth < 700 ? { x: Math.max(16, W - p.w - 24), y: 480 } : { x: Math.max(24, W - p.w - 150), y: Math.max(150, Math.round(H / 2 - p.h / 2 - 40)) };
+    const end = { x: me[0] + to.x - o[0], y: me[1] + to.y - o[1] };   // the same spot, in Sam's screen's terms
+    brokenAt = { ...wire.broken };
+    sam.slide(p.pid, slidePath({ x: p.x, y: p.y }, end, reduce()), { anchor: id, ...to }, STEPS.slide / 22);
+  }
+  function samArrives() {
+    net.arrive(SAM_ID, SAM); samEnd.connect(id);
+    $('demophone').classList.add('here'); $('demophonesub').textContent = 'Joining…';
+  }
+  // the screens join through the page's own joined handler: the toast, the bump, the line, the rings and the clicks
+  function joinUp() {
+    net.join({ a: id, edgeA: 'R', alongA: Math.round(H / 2), b: SAM_ID, edgeB: 'L', alongB: SAM.h / 2 });
+    const ph = $('demophone'); ph.classList.add('joined'); $('demophonesub').textContent = 'Joined to your screen';
+    if (!reduce()) { ph.classList.remove('snap'); void ph.offsetWidth; ph.classList.add('snap'); }
+  }
+  function run() {
+    demoSize(); resize();
+    $('lobby').hidden = true;
+    miniOn = false;   // Sam's phone is the map here (not stored: the choice made before comes back after)
+    start(DEMO_ROOM);
+    later(() => net.live(), STEPS.live);
+    later(() => addMine().catch(loadFailed), STEPS.mine);
+    later(samArrives, STEPS.arrives);
+    later(joinUp, STEPS.joins);
+    later(sendFirst, STEPS.sends);
+  }
+  const samsReady = addSams().catch(loadFailed);
+  return {
+    joinRoom: (o) => createDemoNet(o),
+    createPeers: (o) => (myEnd = wire.end(o.myId)),
+    arrived, leave, run,
+  };
+}
+const demo = DEMO ? createDemo() : null;
+if (DEMO) demo.run();
 </script>
 </body>
 </html>
