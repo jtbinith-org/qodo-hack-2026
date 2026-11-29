@@ -46,7 +46,9 @@ test('the app calls the shared space a heap, never a table', () => {
 test('what the page says about where photos go is true even when two screens can only reach each other through the room server', () => {
   assert.doesNotMatch(page, /go straight from one screen/);
   assert.match(page, /<strong>Device to device<\/strong><span>Photos go from screen to screen\. Nothing is stored on a server\.<\/span>/);
-  assert.match(page, /<details><summary>Can anyone else see my photos\?<\/summary><p>No\. If two screens can’t reach each other directly, the photos pass through our room server encrypted, so it can’t see them\.<\/p><\/details>/);
+  // the promise holds once the check words match: until then the keys come through the room server unchecked (Qodo on #181)
+  assert.match(page, /<details><summary>Can anyone else see my photos\?<\/summary><p>Not once you’ve checked\. When someone joins, both screens show four check words: if they match, nobody is in the middle, not even our room server\. If two screens can’t reach each other directly, the photos pass through that server encrypted\.<\/p><\/details>/);
+  assert.doesNotMatch(page, /so it can’t see them/);
 });
 
 test('Join with a code opens the code screen even for a tab that was in a heap before; an invite link still wins', async () => {
