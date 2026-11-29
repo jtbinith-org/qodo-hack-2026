@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { gateVerdict, gateStatus, mayPostSuccess, acceptLocalOnly } from './runner-lib.mjs';
+import { gateVerdict, gateStatus, gateLine, mayPostSuccess, acceptLocalOnly } from './runner-lib.mjs';
 
 export const REPO = 'jtbinith/qodo-hack-2026', CONTEXT = 'qodo-gate';
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5 * 60000, killSignal: 'SIGKILL', ...opts }).trim();
@@ -62,8 +62,8 @@ const statusesOf = (sha) => JSON.parse(sh('gh', ['api', `repos/${REPO}/commits/$
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const pr = Number(process.argv[2]);
   if (!Number.isInteger(pr) || pr <= 0) { console.error('Usage: node scripts/qodo-gate.mjs <PR number> [--post]'); process.exit(64); }
-  const { head, status, accepted } = checkGate(pr);
-  console.log(`PR #${pr} at ${head.slice(0, 7)}: ${status.state}. ${status.description}${accepted ? ' (Qodo marked the review incomplete only because of the local findings; accepted)' : ''}`);
+  const { head, g, status, accepted } = checkGate(pr);
+  console.log(gateLine({ pr, head, status, g, accepted }));
   if (process.argv.includes('--post')) {
     if (status.state === 'success' && !mayPostSuccess(statusesOf(head))) { console.log(`not posted: the blind review of ${head.slice(0, 7)} hasn't passed (its blind-review status is pending or failed)`); process.exit(1); }
     console.log(`posted ${CONTEXT} = ${postGate(head, status)} on ${head.slice(0, 7)}`);
