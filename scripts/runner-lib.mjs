@@ -77,8 +77,10 @@ export function assertionFailures(out, names) {
 }
 
 // Qodo's titles come HTML-escaped (isn&#x27;t)
-export const decodeEntities = (t) => t.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// A number that isn't a code point becomes U+FFFD instead of throwing (Qodo on #213)
+const codePoint = (n) => (Number.isInteger(n) && n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '\ufffd');
+export const decodeEntities = (t) => t.replace(/&#x([0-9a-f]+);/gi, (_, h) => codePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => codePoint(Number(d))).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 // An owner's /agent comment: `/agent retry` re-runs the runner's checks with no agent run.
 // Anything else is an instruction for the agent.
@@ -170,15 +172,25 @@ export function gateVerdict(read, head, { prHead } = {}) {
   if (read?.readError) return { state: 'wait', why: `Qodo's review couldn't be read (${read.readError})` };
   const r = read?.review_session;
   if (!r || r.commit_sha !== head || r.status === 'started') return { state: 'wait', why: `Qodo hasn't finished a review of ${head.slice(0, 7)} yet` };
-  if (r.status !== 'completed') return { state: 'incomplete', why: `Qodo's review of ${head.slice(0, 7)} was ${r.status}` };
-  if (r.review_complete !== true) return { state: 'incomplete', why: `Qodo's review of ${head.slice(0, 7)} is not complete` };
+  // an incomplete review still names the High or Medium findings already open, so a red gives its real reason (#202)
+  if (r.status !== 'completed') return { state: 'incomplete', why: `Qodo's review of ${head.slice(0, 7)} was ${r.status}`, also: `Qodo's review of ${head.slice(0, 7)} was also ${r.status}`, ...openOf(read) };
+  if (r.review_complete !== true) return { state: 'incomplete', why: `Qodo's review of ${head.slice(0, 7)} is not complete`, also: `Qodo's review of ${head.slice(0, 7)} is also not complete`, ...openOf(read) };
   if (read.qar_operation_result_truncated) return { state: 'incomplete', why: "Qodo's findings were only read in part" };
   if (!Array.isArray(read.findings) || (Number.isInteger(read.finding_count) && read.finding_count !== read.findings.length))
     return { state: 'incomplete', why: `Qodo's read claims ${read.finding_count ?? '?'} findings but returned ${Array.isArray(read.findings) ? read.findings.length : 'none'}` };
-  const open = read.findings.filter((f) => !CLOSED.has(f.attribution_status));
+  const { blocking, lows } = openOf(read);
+  return blocking.length ? { state: 'fix', blocking, lows } : { state: 'done', blocking, lows };
+}
+// The open findings in a read: High, Medium or unreadable ones block, Lows are flagged.
+// A read with no findings list has none to name. An entry that isn't an object is unreadable, so it
+// blocks: it is never dropped (Qodo on #213).
+const UNREADABLE = '(unreadable finding)';
+function openOf(read) {
+  const all = Array.isArray(read?.findings) ? read.findings.map((f) => (f && typeof f === 'object' ? f : { title: UNREADABLE })) : [];
+  const open = all.filter((f) => !CLOSED.has(f.attribution_status));
   const unreadable = (f) => !OPEN.has(f.attribution_status) || severityOf(f) === 'unknown';
   const blocking = open.filter((f) => unreadable(f) || severityOf(f) !== 'Low'), lows = open.filter((f) => !blocking.includes(f));
-  return blocking.length ? { state: 'fix', blocking, lows } : { state: 'done', blocking, lows };
+  return { blocking, lows };
 }
 
 // The gate's verdict as a commit status on the PR head (context `qodo-gate`). The "protect main" ruleset
@@ -187,9 +199,10 @@ export function gateVerdict(read, head, { prHead } = {}) {
 // It's public, so it goes through publicText like every comment (Qodo on #104: a failed read's error
 // can hold the home path).
 // what blocks: real High or Medium findings, and any the gate couldn't read, named apart (Qodo on #104)
+// a blind review's finding has its own severity, not Qodo's labels: it's a real High or Medium (blind review on #107)
+const oddLabel = (f) => !f.severity && (!OPEN.has(f.attribution_status) || severityOf(f) === 'unknown');
 const blockingWhy = (bs) => {
-  // a blind review's finding has its own severity, not Qodo's labels: it's a real High or Medium (blind review on #107)
-  const odd = bs.filter((f) => !f.severity && (!OPEN.has(f.attribution_status) || severityOf(f) === 'unknown')).length, real = bs.length - odd;
+  const odd = bs.filter(oddLabel).length, real = bs.length - odd;
   return [real || !odd ? `${real} High or Medium open` : '', odd ? `${odd} with a label the gate can't read` : ''].filter(Boolean).join(', ');
 };
 export function gateStatus(g, who) {
@@ -197,9 +210,22 @@ export function gateStatus(g, who) {
   const [state, description] = g.state === 'done' ? ['success', `Quality gate met: no open High or Medium, ${n(g.lows.length)}`]
     : g.state === 'fix' ? ['failure', `NOT DONE: ${blockingWhy(g.blocking)}, ${n(g.lows.length)}`]
     : g.state === 'wait' ? ['pending', `Waiting: ${g.why}`]
+    : g.state === 'incomplete' && g.blocking?.length && g.also ? ['failure', `NOT DONE: ${blockingWhy(g.blocking)}; ${g.also}`]
     : ['failure', `NOT DONE: ${g.why}`];
   const shown = who ? publicText(description, who) : description;
   return { state, description: shown.length > 140 ? shown.slice(0, 139) + '…' : shown };
+}
+// What `node scripts/qodo-gate.mjs <PR>` prints: the verdict, then the titles of the open High or
+// Medium findings, which don't fit in the 140-character status (#202), and apart from them any the
+// gate can't read (Qodo on #213). A title is printed without control or direction characters, so it
+// can't add lines or terminal codes to the verdict (Qodo on #213).
+const printable = (t) => decodeEntities(typeof t === 'string' && t ? t : '(no title)')
+  .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+export function gateLine({ pr, head, status, g, accepted }) {
+  const bs = !accepted && Array.isArray(g?.blocking) ? g.blocking : [];
+  const list = (label, fs) => (fs.length ? `\n${label}: ${fs.map((f) => printable(f.title)).join('; ')}` : '');
+  const named = list('Open High or Medium', bs.filter((f) => !oddLabel(f))) + list("Open with a label the gate can't read", bs.filter(oddLabel));
+  return `PR #${pr} at ${head.slice(0, 7)}: ${status.state}. ${status.description}${accepted ? ' (Qodo marked the review incomplete only because of the local findings; accepted)' : ''}${named}`;
 }
 // The key of the last status the runner posted: post again only when it changes, a wait included, so
 // a re-review of the same commit turns an old green back to pending (Qodo on #104), without a post every poll.
