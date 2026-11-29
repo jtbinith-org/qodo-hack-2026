@@ -12,8 +12,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -21,13 +19,18 @@ concurrency:
 
 jobs:
   build:
+    # only this repository deploys: a fork with Actions on doesn't publish a copy of the site (#197)
+    if: github.repository == 'jtbinith/qodo-hack-2026'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # no GitHub token left in the folder (#197)
       - uses: actions/checkout@v4
         with:
           ref: 4e58f6f80f007e37235af59af21c2a670d4ac203   # universal-sharing-final, pinned so moving the tag changes nothing
           path: frozen
+          persist-credentials: false
       # the frozen app keeps its code, but talks to the room server main uses (the old project is paused, 29 Nov)
       - run: |
           url=$(grep -o "SUPABASE_URL = '[^']*'" web/net.js); key=$(grep -o "SUPABASE_KEY = '[^']*'" web/net.js)
@@ -43,7 +46,12 @@ jobs:
 
   deploy:
     needs: build
+    if: github.repository == 'jtbinith/qodo-hack-2026'
     runs-on: ubuntu-latest
+    # only the deploy job can write to Pages (#197)
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

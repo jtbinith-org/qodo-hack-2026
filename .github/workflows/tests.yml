@@ -27,5 +27,7 @@ jobs:
     container: mcr.microsoft.com/playwright:v1.64.1-noble
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # no GitHub token left in the folder (#197)
       - run: npm ci
       - run: npm run test:unit

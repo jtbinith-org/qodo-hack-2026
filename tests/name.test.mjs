@@ -10,7 +10,7 @@ test('a name is trimmed and its inner spaces collapsed', () => {
   assert.equal(clean('  Jo   Anne  '), 'Jo Anne');
 });
 test('hidden control and format characters are removed', () => {
-  assert.equal(clean('Jo\u0000‮hn​'), 'John');
+  assert.equal(clean('Jo\u0000\u202Ehn\u200B'), 'John');
   assert.equal(clean('a\nb\tc'), 'a b c');
 });
 test('a name is at most 20 characters, counting emoji as one', () => {
@@ -18,7 +18,7 @@ test('a name is at most 20 characters, counting emoji as one', () => {
   assert.equal([...clean('🍪'.repeat(25))].length, 20);
 });
 test('an empty or all-space name is empty, and anything not a string too', () => {
-  for (const v of ['', '   ', '​', null, undefined, 42, {}]) assert.equal(clean(v), '', String(v));
+  for (const v of ['', '   ', '\u200B', null, undefined, 42, {}]) assert.equal(clean(v), '', String(v));
 });
 test('a cleaned name is always a valid peer name', () => {
   for (const s of ['Jo', 'x'.repeat(50), '🍪'.repeat(30)]) assert.ok(check.validPeerMeta({ name: clean(s), w: 400, h: 400, joinedAt: 1 }), s);
