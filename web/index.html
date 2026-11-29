@@ -2226,7 +2226,7 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
   if (MAP3D.render) {   // the website's 3D devices
     try {
       const img = MAP3D.render(tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, kind: deviceKind(sizeOf(t.id)), mine: t.id === id, lit: t.id === hot, front: !!(drag && t.id === drag.k), joined: t.joined })),
-        Math.round(r.width), Math.round(r.height), { dpr: d });
+        Math.round(r.width), Math.round(r.height), { dpr: d, a: MAP_A.path });
       MAP3D.anchors = img.anchors; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(img.canvas, 0, 0, cv.width, cv.height); g.setTransform(d, 0, 0, d, 0, 0);
       // each name just under where its device shows (the 3D view reports that), one "Not joined" over the ones apart
       g.textAlign = 'center'; g.textBaseline = 'top';
@@ -2235,7 +2235,7 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
         g.fillStyle = T.ink; g.fillText(txt, a.x, a.y + 5); });
       if (apart.length && cv.id !== 'minicv') { g.font = `700 10px ${T.ui}`; g.fillStyle = T.mid; g.textAlign = 'left'; g.fillText('NOT JOINED', apart[0].x, apart[0].y - 15); }
       g.textAlign = 'left'; return tiles;
-    } catch (e) { MAP3D.render = null; console.warn('heap: 3D map failed, drawing in 2D', e); }
+    } catch (e) { MAP3D.render = null; console.warn('heap: 3D map failed, drawing in 2D', e); return drawMap(cv, hot, lay, drag); }
   }
   g.textBaseline = 'middle';
   if (apart.length) { g.font = `500 10px ${T.ui}`; g.fillStyle = T.mid; g.textBaseline = 'top'; g.fillText('Not joined', apart[0].x, apart[0].y - 13); g.textBaseline = 'middle'; }
