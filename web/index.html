@@ -1552,6 +1552,7 @@ function getPicked(only = null) {
 // again: Try again after a lost connection. The same keys and links stay, because the others keep the key
 // they already have for this device and would ignore a new one (Qodo re-review of #163)
 function start(room, again = false) {
+  if (!$('setup').hidden) screen('home');   // the popup and what it made inert go before the heap shows (Qodo on #184)
   $('lobby').hidden = true;
   const attempt = net = joinRoom({ since: again ? net?.joinedAt : null, admitted: again ? net?.admits : null, room: 'photo-' + room, id, name, size: { w: W, h: H }, onSignal: (from, d, away) => peers.onSignal(from, d, away), onReturn: (from) => peers.returned(from), linked: (from) => peers.linked(from) });
   if (!again) {
