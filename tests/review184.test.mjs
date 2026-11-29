@@ -28,3 +28,7 @@ test('5: on a narrow phone the tabs fit beside the close button', () => {
   assert.match(css, /#setuptabs button \{[^}]*min-width: 0;/);
   assert.match(css, /@media \(max-width: 400px\) \{ #setuptabs button \{ padding: 10px 10px 11px; gap: 6px; \} #setuptabs button b \{ display: none; \} \}/);
 });
+
+test('re-review 1: starting or joining closes the popup first, so the heap behind it can be used', () => {
+  assert.match(html, /function start\(room, again = false\) \{\n  if \(!\$\('setup'\)\.hidden\) screen\('home'\);   \/\/ the popup and what it made inert go before the heap shows \(Qodo on #184\)\n  \$\('lobby'\)\.hidden = true;/);
+});
