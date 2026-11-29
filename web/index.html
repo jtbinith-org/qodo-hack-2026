@@ -105,7 +105,7 @@
   #f .codebox input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; padding: 0; border: 0; }
   #nf input { font: 500 22px var(--ui); letter-spacing: 0; text-transform: none; }
   #f button, #nf button { margin-top: auto; font: 400 26px/1 var(--display); text-transform: uppercase; padding: 18px; border-radius: 22px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
-  #f input:focus-visible, #nf input:focus-visible { outline: none; border-width: 3px; padding: 13px 15px; background: var(--field); }   /* one border, thicker while you type (owner, 29 Nov) */
+  #nf input:focus-visible { outline: none; border-width: 4px; padding: 12px 14px; background: var(--field); }   /* one border, twice as thick while you type (owner and Qodo, 29 Nov) */
   #lobby .back:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   /* invite: a bottom sheet with the code in tiles, the QR and the link (component lab, pick 16) */
   #invitebox { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); z-index: 4; }
