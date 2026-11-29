@@ -16,13 +16,13 @@ class FakeChannel {
     for (const c of channels) if (c !== this) setTimeout(() => c.handlers['broadcast:' + event]?.({ payload: copy }), LAG);   // self: false
   }
   presenceState() { return Object.fromEntries(Object.entries(presence).map(([k, m]) => [k, [m]])); }
-  async track(m) { presence[this.key] = m; for (const c of channels) c.handlers['presence:sync']?.(); }
-  subscribe(cb) { cb('SUBSCRIBED'); }
+  async track(m) { bus.tracks.push(this.key); if (bus.track) return bus.track(this, m); presence[this.key] = m; for (const c of channels) c.handlers['presence:sync']?.(); }
+  subscribe(cb) { this.report = cb; cb('SUBSCRIBED'); }   // kept, so a test can report a late status (#204)
 }
-const bus = { drop: null };
+const bus = { drop: null, tracks: [], removed: [], track: null, remove: null };
 globalThis.window = { supabase: { createClient: () => ({
   channel: (name, { config }) => { const c = new FakeChannel(); c.key = config.presence.key; channels.push(c); return c; },
-  removeChannel() {},
+  removeChannel(c) { bus.removed.push(c.key); return bus.remove?.(c); },
 }) } };
 const realPerformance = globalThis.performance;
 const { joinRoom } = await import('../web/net.js');
@@ -30,7 +30,7 @@ const { joinRoom } = await import('../web/net.js');
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
   globalThis.performance = { timeOrigin: 0, now: () => Date.now() };
-  channels = []; presence = {}; bus.drop = null;
+  channels = []; presence = {}; Object.assign(bus, { drop: null, tracks: [], removed: [], track: null, remove: null });
 });
 afterEach(() => { mock.timers.reset(); globalThis.performance = realPerformance; });
 
@@ -598,4 +598,163 @@ test('setup from a linked device that is briefly absent is still held, not passe
   assert.deepEqual(A.got, [], 'setup from an absent device went straight through');
   await arrive('L');
   assert.deepEqual(A.got, [['L', offer], ['L', pub(1)]], 'held setup is passed on once L is back');
+});
+
+// --- #204: a left room stays left. leave() is safe to call twice, and once a room is left
+// nothing comes in or goes out: no late status, no track, no send, no event, no new timer ---
+const chOf = (id) => channels.find((c) => c.key === id);
+// what a device's channel sends from now on
+const outbox = (id) => { const c = chOf(id), out = [], real = c.send.bind(c); c.send = (m) => { out.push(m.event); real(m); }; return out; };
+const listen = (s) => { const heard = []; s.on((ev, d) => heard.push(ev === 'status' ? 'status ' + d : ev)); return heard; };
+// console.warn calls and unhandled rejections, caught while f runs
+async function watching(f) {
+  const warned = mock.method(console, 'warn', () => {}), unhandled = [], on = (e) => unhandled.push(e);
+  process.on('unhandledRejection', on);
+  try { await f(); await settle(); } finally { process.off('unhandledRejection', on); warned.mock.restore(); }
+  return { warned: warned.mock.callCount(), unhandled };
+}
+
+test('leaving twice runs the cleanup and removeChannel once in total (#204)', async () => {
+  const { A } = await room();
+  A.leave();
+  assert.deepEqual(bus.removed, ['A']);
+  const real = { clearInterval: globalThis.clearInterval, clearTimeout: globalThis.clearTimeout };
+  let cleared = 0;
+  globalThis.clearInterval = (t) => { cleared++; return real.clearInterval(t); };
+  globalThis.clearTimeout = (t) => { cleared++; return real.clearTimeout(t); };
+  try { A.leave(); A.leave(); } finally { Object.assign(globalThis, real); }
+  assert.deepEqual(bus.removed, ['A'], 'removeChannel ran again');
+  assert.equal(cleared, 0, 'the cleanup ran again');
+});
+
+for (const st of ['SUBSCRIBED', 'CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED']) test(`a ${st} reported after leaving changes nothing (#204)`, async () => {
+  const { A } = await room();
+  A.leave();
+  const heard = listen(A), before = A.status;
+  bus.tracks = [];
+  chOf('A').report(st);
+  await settle();
+  assert.equal(A.status, before, 'status changed');
+  assert.deepEqual(bus.tracks, [], 'tracked after leaving');
+  assert.deepEqual(heard, [], 'an event after leaving');
+});
+
+test('a room that hasn’t been left reports statuses as before (#204)', async () => {
+  const { A } = await room();
+  assert.equal(A.status, 'live');
+  const heard = listen(A);
+  bus.tracks = [];
+  for (const st of ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED', 'SUBSCRIBED']) { chOf('A').report(st); await settle(); }
+  assert.deepEqual(heard.filter((e) => e.startsWith('status')), ['status channel_error', 'status timed_out', 'status closed', 'status live']);
+  assert.deepEqual(bus.tracks, ['A'], 'SUBSCRIBED tracks once');
+  assert.equal(A.status, 'live');
+});
+
+test('a leave while track is under way: no status event once it resolves (#204)', async () => {
+  const { A } = await room();
+  let done;
+  bus.track = () => new Promise((r) => { done = r; });
+  const heard = listen(A);
+  chOf('A').report('SUBSCRIBED');
+  await settle();
+  A.leave();
+  done();
+  await settle();
+  assert.deepEqual(heard, [], 'the status after the leave was emitted');
+  assert.equal(A.status, 'live', 'status stays what it was');
+});
+
+test('a track that rejects after the leave is logged, not left unhandled (#204)', async () => {
+  const { A } = await room();
+  let fail;
+  bus.track = () => new Promise((_, no) => { fail = no; });
+  const heard = listen(A);
+  const { warned, unhandled } = await watching(async () => {
+    chOf('A').report('SUBSCRIBED');
+    await settle();
+    A.leave();
+    fail(new Error('channel gone'));
+  });
+  assert.deepEqual(unhandled, [], 'an unhandled rejection');
+  assert.equal(warned, 1, 'logged with console.warn');
+  assert.deepEqual(heard, []);
+});
+
+for (const [how, remove] of [['throws', () => { throw new Error('no socket'); }], ['rejects', () => Promise.reject(new Error('no socket'))]])
+  test(`a removeChannel that ${how} is logged, leave() returns and the room still counts as left (#204)`, async () => {
+    const { A } = await room();
+    bus.remove = remove;
+    const heard = listen(A);
+    const { warned, unhandled } = await watching(async () => {
+      assert.doesNotThrow(() => A.leave());
+      await settle();
+      A.leave();
+      chOf('A').report('CLOSED');
+    });
+    assert.deepEqual(bus.removed, ['A'], 'removeChannel ran again');
+    assert.equal(warned, 1, 'logged with console.warn');
+    assert.deepEqual(unhandled, [], 'an unhandled rejection');
+    assert.deepEqual(heard, []);
+    assert.equal(A.status, 'live');
+  });
+
+test('after leaving, no call sends, tracks, emits or starts a timer (#204)', async () => {
+  const { L, A } = await room();
+  const out = { L: outbox('L'), A: outbox('A') };
+  L.leave(); A.leave();
+  const heard = { L: listen(L), A: listen(A) };
+  bus.tracks = [];
+  const j = { a: 'A', edgeA: 'R', alongA: 1, b: 'B', edgeB: 'L', alongB: 1 };
+  for (const s of [L, A]) {
+    s.push('L', 400); s.resize(500, 900); s.signal('B', pub()); s.unjoin('B'); s.unmove();
+    s.askMove(j, 'B'); s.answerMove({ by: 'B', j }, true); s.answerMove({ by: 'B', j }, false); s.pairHello('tok', 'B');
+  }
+  L.setAdmits({ open: true, ids: [], names: [], no: [] });
+  await tick(10000);
+  assert.deepEqual(out, { L: [], A: [] }, 'sent after leaving');
+  assert.deepEqual(bus.tracks, [], 'tracked after leaving');
+  assert.deepEqual(heard, { L: [], A: [] }, 'emitted after leaving');
+});
+
+test('a time keeper that leaves mid-burst sends no layout or result afterwards (#204)', async () => {
+  const { L, A } = await room();
+  A.push('L', 400); L.push('R', 450);
+  await tick(150);                       // A's push has reached L; the burst is still waiting
+  const out = outbox('L'), heard = listen(L);
+  L.leave();
+  await tick(5000);
+  assert.deepEqual(out, [], 'sent after leaving');
+  assert.deepEqual(heard, [], 'emitted after leaving');
+});
+
+test('after leaving, nothing that comes in is used (#204)', async () => {
+  const { L, A } = await sigRoom(['L', 'A', 'B'], (from) => from === 'B');
+  const out = { L: outbox('L'), A: outbox('A') };
+  L.leave(); A.leave();                  // their channels still hear the room: late messages
+  const heard = { L: listen(L), A: listen(A) };
+  bus.tracks = [];
+  const j = (x) => ({ a: 'B', edgeA: 'R', alongA: 1, b: x, edgeB: 'L', alongB: 1 });
+  for (const x of ['L', 'A']) {
+    const now = Date.now();
+    for (const [event, payload] of [
+      ['ping', { from: 'B', to: x, t0: now }], ['pong', { to: x, t0: now, t1: now }],
+      ['push', { dev: 'B', edge: 'L', along: 1, t: now }],
+      ['layout', { from: 'L', joins: [] }], ['layout', { from: 'B', joins: [] }], ['layoutask', { from: 'B', to: x }],
+      ['joined', { ...j(x), tA: 1, tB: 2, from: 'L' }], ['retry', { devs: ['B'], pushes: [{ dev: 'B', t: 2 }], from: 'L' }],
+      ['nomatch', { dev: 'B', t: 2, from: 'L' }], ['unjoin', { a: 'B', b: x, from: 'B' }],
+      ['admits', { from: 'L', open: true, ids: [], names: [], no: [] }], ['admitsask', { from: 'B', to: x }],
+      ['joinok', { from: 'B', by: 'B', j: j(x) }], ['moveask', { to: x, by: 'B', j: j(x) }], ['moveno', { to: x, from: 'B' }],
+      ['moved', { from: 'L', j: j(x) }], ['unmoved', { from: 'L', a: 'B', ok: true }], ['unmove', { from: 'B' }],
+      ['pair', { to: x, from: 'B', token: 't' }],
+      ['sig', sig('B', x)], ['sig', sig('N', x, offer)], ['sig', sig('gone', x, { r: 'AAAA' })],
+    ]) deliver(x, event, payload);
+  }
+  delete presence.B; sync(); await settle();
+  deliver('A', 'sig', sig('B', 'A', { r: 'AAAA' }));   // a linked device away, then back
+  await arrive('B'); await arrive('N');
+  await tick(30000);
+  assert.deepEqual(heard, { L: [], A: [] }, 'emitted after leaving');
+  assert.deepEqual(out, { L: [], A: [] }, 'sent after leaving');
+  assert.deepEqual([L.got, A.got, L.back, A.back], [[], [], [], []], 'setup passed on after leaving');
+  assert.deepEqual(bus.tracks, [], 'tracked after leaving');
 });
