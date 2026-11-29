@@ -76,5 +76,5 @@ test('12: a waiting photo whose holder left keeps waiting', () => {
 test('re-review 1: a photo taken back while it is still being checked is thrown away, not kept', () => {
   assert.match(block("if (m.t === 'takeback')"), /if \(verifying\.has\(p\.pid\)\) cancelled\.add\(p\.pid\);/);
   assert.match(html, /const cancelled = new Set\(\);/);
-  assert.match(html, /if \(await sha256Hex\(parts\) !== p\.sha\) \{[\s\S]*?\n  \}\n  if \(cancelled\.delete\(fid\)\) return;   \/\/ taken back while it was being checked: not kept/);
+  assert.match(html, /const ok = await sha256Hex\(parts\) === p\.sha;\n  if \(cancelled\.delete\(fid\)\) return;[^\n]*\n  if \(!ok\) \{/, 'checked before it is kept, or asked for again');
 });
