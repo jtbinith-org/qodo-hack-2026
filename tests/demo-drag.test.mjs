@@ -18,7 +18,7 @@ after(async () => { await browser?.close(); server?.close(); });
 async function demo(viewport = { width: 1280, height: 800 }) {
   const page = await browser.newPage({ viewport });
   const off = [];
-  page.on('request', (r) => { if (new URL(r.url()).hostname !== '127.0.0.1') off.push(r.url()); });
+  page.on('request', (r) => { const u = new URL(r.url()); if (/^(https?|wss?):$/.test(u.protocol) && u.hostname !== '127.0.0.1') off.push(r.url()); });   // blob: and data: are the page's own
   await page.goto(BASE);
   await page.locator('#demohint').waitFor({ state: 'visible', timeout: 20000 });
   return { page, off };
@@ -27,7 +27,8 @@ const hint = (page) => page.locator('#demohint span').textContent();
 // is the middle of this element the thing on top there (nothing covering it)?
 const onTop = (page, sel) => page.locator(sel).first().evaluate((el) => {
   const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-  const top = document.elementFromPoint(x, y);
+  const was = el.style.pointerEvents; el.style.pointerEvents = 'auto';   // the hint lets clicks through, so make it findable for this look
+  const top = document.elementFromPoint(x, y); el.style.pointerEvents = was;
   return x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight && !!top && (el === top || el.contains(top));
 });
 // my stack, where demo mode puts it (addMine): on a laptop at (400, max(150, H - 340)) in table space
@@ -36,6 +37,7 @@ async function openStack(page) {
   const at = width < 700 ? { x: 16, y: 262 } : { x: 400, y: Math.max(150, height - 340) };
   await page.mouse.click(at.x + 70, at.y + 70);
   await page.locator('#deckbox').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('#deckbox .sheet').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));   // the sheet has slid up
 }
 async function dragOut(page, tileSel, toSel) {
   const t = await page.locator(tileSel).boundingBox(), to = await page.locator(toSel).boundingBox();
