@@ -1820,7 +1820,7 @@ function start(room, again = false) {
         setTimeout(check, NOT_FOUND_AFTER);   // a slow link gets a second look before we say there's no such heap
       }
     },
-    failed: () => {   // watchJoin has already shut the attempt down (#199)
+    failed: () => {   // watchJoin shuts the attempt down right after this (#199)
       if (net !== attempt) return;
       $('code').value = room; $('lobby').hidden = false; screen('code');
       toast('Couldn’t join the room. Try again');
