@@ -110,7 +110,7 @@ test('no screen there (2A.8): the photo comes back and Send to… lists people',
   assert.match(box, /<h2 id="sendtitle">Nothing joined on that side\. Send to…<\/h2>\s*<div id="sendlist" role="list"><\/div>/);
   assert.match(box, /Or join a screen on that side/);
   assert.match(html, /function openSendTo\(/);
-  assert.match(html, /m\.t === 'give'[\s\S]{0,160}validPidMsg\(m\)[\s\S]{0,200}holders/, 'a give is only taken from someone who has the photo');
+  assert.match(html, /m\.t === 'give'[\s\S]{0,160}validPidMsg\(m\)[\s\S]{0,500}holders/, 'a give is only taken from someone who has the photo');
   assert.match(css, /#sendbox:not\(\[hidden\]\) \.sheet \{[^}]*animation: sheet-up/);
 });
 

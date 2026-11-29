@@ -1196,7 +1196,9 @@ function holdingNear() {
 // 2D.13: what this tab holds of other people's photos (here, and on the way). Past the cap, new ones wait
 const MEM_CAP = Math.min(1.2e9, Number(params.get('memcap')) || Infinity);   // memcap: a smaller cap, for the device check
 const memWait = new Set();   // photos waiting for room
-const heldBytes = () => [...files].reduce((a, [k, f]) => a + (prints.get(k)?.owner !== id ? f.size : 0), 0) + [...incoming.values()].reduce((a, x) => a + (x.size || 0), 0);
+const verifying = new Map();   // fid -> bytes: all its pieces are here and still held while its fingerprint is checked (Qodo on #166)
+const MEM_POLL = 1000;   // ms between checks for room
+const heldBytes = () => [...files].reduce((a, [k, f]) => a + (prints.get(k)?.owner !== id ? f.size : 0), 0) + [...incoming.values()].reduce((a, x) => a + (x.size || 0), 0) + [...verifying.values()].reduce((a, n) => a + n, 0);
 function expect(fid, from, size) {
   if (incoming.has(fid) || incoming.size >= LIMITS.incoming) return false;   // full: the caller says so, and doesn't ask
   if (!fid.startsWith('thumb:') && !fits(heldBytes(), size, MEM_CAP)) { memWait.add(fid); showMem(); return false; }
@@ -1244,14 +1246,14 @@ function onMessage(from, m, bytes) {
     const p = validPidMsg(m) && prints.get(m.pid);
     if (p) p.holders = p.holders.filter((k) => k !== from);
   } else if (m.t === 'stop') {           // the receiver tapped Stop: what I'm sending it stops between pieces
-    if (validPidMsg(m) && stops.size < 1000) stops.add(from + '|' + m.pid);
+    if (validPidMsg(m) && stops.size < LIMITS.stops) stops.add(from + '|' + m.pid);
   } else if (m.t === 'chunk') {
     const inc = incoming.get(m.fid);
     if (!inc || inc.from !== from || !validChunk(m, bytes, inc)) return;
     if (!inc.parts || inc.cs !== m.cs) { inc.parts = new Array(m.n); inc.got = 0; inc.n = m.n; inc.cs = m.cs; }
     inc.last = performance.now();
     if (!inc.parts[m.i]) { inc.parts[m.i] = bytes.slice(); inc.got++; }
-    if (inc.got === inc.n) { incoming.delete(m.fid); done(m.fid, inc.parts); }
+    if (inc.got === inc.n) { incoming.delete(m.fid); verifying.set(m.fid, inc.size || 0); Promise.resolve(done(m.fid, inc.parts)).finally(() => verifying.delete(m.fid)); }
   }
   // any other message type has no check, so it is dropped
 }
@@ -1491,15 +1493,20 @@ function start(room, again = false) {
       if (blocked.has(from)) return;   // blocked: nothing from them counts (5.6)
       if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
       if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who, from); return; }   // a member vouches for their own other device (4.9)
-      if (m.t === 'takeback') {   // the sender took it back before it arrived (2D.4)
+      if (m.t === 'takeback') {   // the sender took it back before it arrived (2D.4). Only the device it's coming from can (Qodo on #166)
         const p = validPidMsg(m) && prints.get(m.pid);
-        if (p && (p.owner === from || (p.holders || []).includes(from))) {
-          if (!files.has(p.pid)) incoming.delete(p.pid);
-          for (const b of landings) b.pids = b.pids.filter((k) => k !== p.pid);
-          toast(tookBack(nameOf(from), 1));
+        const fromThem = p && (incoming.get(p.pid)?.from === from || (!incoming.has(p.pid) && landings.some((b) => b.from === from && b.pids.includes(p.pid))));
+        if (fromThem) {
+          const kept = files.has(p.pid);   // it had already come: the copy stays, and the sender is told so
+          if (!kept) { incoming.delete(p.pid); memWait.delete(p.pid); }
+          if (Number.isInteger(m.seq)) { if (takenBack.size >= LIMITS.stops) takenBack.delete(takenBack.keys().next().value); takenBack.set(from + '|' + p.pid, m.seq); }
+          dropFromLandings(p.pid);
+          peers.send(from, { t: 'tookback', pid: p.pid, kept });
+          if (!kept) toast(tookBack(nameOf(from), 1));
         }
         return;
       }
+      if (m.t === 'tookback') { const p = validPidMsg(m) && prints.get(m.pid); if (p && p.owner === id) toast(m.kept === true ? `${deviceName(from)} already had it` : 'Took it back'); return; }
       if (m.t === 'unshare') {   // the owner took it off the table: it goes from here too
         const p = validPidMsg(m) && prints.get(m.pid);
         if (p && p.owner === from) {
@@ -1510,6 +1517,8 @@ function start(room, again = false) {
       }
       if (m.t === 'give') {   // sent to me with Send to…: only from someone who has it
         const p = validPidMsg(m) && prints.get(m.pid);
+        const tb = p && takenBack.get(from + '|' + m.pid);   // taken back already: a give sent before it, arriving late, doesn't undo it (Qodo on #166)
+        if (tb !== undefined && tb !== null && !(Number.isInteger(m.seq) && m.seq > tb)) return;
         if (p && (p.owner === from || (p.holders || []).includes(from))) given(from, p, m.drop);   // already here: it still lands on my screen
         return;
       }
@@ -1882,6 +1891,14 @@ $('allphotos').onclick = () => openDeck([...visiblePrints().keys()], true);
 // landed (2A.4): photos that came onto this screen from someone, counted together for a moment, with Undo.
 // Undo puts them back on the sender's screen (on their deck if they're the owner)
 let landings = [];   // each drop still arriving, newest last (Qodo on #162)
+const takenBack = new Map();   // from|pid -> the send it took back
+// a photo taken back is no longer part of its drop; a drop left empty goes, with what it would have said (Qodo on #166)
+function dropFromLandings(pid) {
+  for (const b of landings) { b.pids = b.pids.filter((k) => k !== pid); if (!b.pids.length) clearTimeout(b.sayT); }
+  landings = landings.filter((b) => b.pids.length);
+  if (landed && !landed.pids.length) { landed = null; landedSaid = ''; $('snack').hidden = true; snackUndo = null; showSending(); }
+  else if (landings.length) updateLanding();
+}
 let landed = null, snackTimer = 0;   // the drop the line shows
 let snackUndo = null;   // what Undo on the line above the bar does now
 function noteLanding(from, p, drop) {
@@ -1913,12 +1930,12 @@ function updateLanding() {
   const gone = !net.peers[b.from];
   const text = gone && st.k < n ? `${st.k} of ${n} came. ${who} left the heap` : batchLine({ n, k: st.k, lost: st.lost, who, relay }), state = text + st.done + b.from + b.drop;
   if (state === landedSaid && !$('snack').hidden) return;
-  landedSaid = state;
+  landedSaid = state; sendLine = false;   // the arrival has the line now; the sending line comes back after
   $('snacktext').textContent = text;
   $('snackact').textContent = st.done ? 'Undo' : 'Stop';
   snackUndo = gone ? null : st.done ? () => undoLanding(b) : () => stopLanding(b); $('snackact').hidden = gone; $('snack').hidden = false;
   clearTimeout(snackTimer);
-  if (st.done) snackTimer = setTimeout(() => { $('snack').hidden = true; $('snackact').hidden = false; landings = []; landed = null; snackUndo = null; landedSaid = ''; }, 6000);
+  if (st.done) snackTimer = setTimeout(() => { $('snack').hidden = true; $('snackact').hidden = false; landings = []; landed = null; snackUndo = null; landedSaid = ''; showSending(); }, 6000);
   // spoken (6.4): how far a drop has come, once a quarter, then that it's all here
   const q = progressStep(st.k, n);
   if (q >= 1 && b.saidQ !== q) { b.saidQ = q; speak(say.getting(st.k, n)); }
@@ -1930,7 +1947,7 @@ function stopLanding(b) {
   clearTimeout(b.sayT);   // stopped: not said as sent
   landedSaid = '';
   const left = b.pids.filter((pid) => !files.has(pid));
-  for (const pid of left) { const inc = incoming.get(pid); if (inc) peers.send(inc.from, { t: 'stop', pid }); incoming.delete(pid); }
+  for (const pid of left) { const inc = incoming.get(pid); if (inc) peers.send(inc.from, { t: 'stop', pid }); incoming.delete(pid); memWait.delete(pid); }   // nor asked for once there's room (Qodo on #166)
   undoLanding({ ...b, pids: left });
   landings = landings.filter((x) => x !== b);
   toast(`Stopped. ${left.length} didn’t come`);
@@ -2151,21 +2168,25 @@ function joinResult(kind, text, other) {
   joinCard('More than two screens tapped at once', 'Join one pair at a time. You can add the next screen after.', { retry: true });
 }
 // a line just above the bar, without an action
+// ms null: it stays until something else takes its place. Photos still arriving keep going; their line comes back (Qodo on #166)
 function snackSay(text, undo = null, ms = 6000, label = 'Undo') {
-  landings = []; landed = null; snackUndo = undo; $('snacktext').textContent = text; $('snackact').textContent = label; $('snackact').hidden = !undo; $('snack').hidden = false;
-  clearTimeout(snackTimer); snackTimer = setTimeout(() => { $('snack').hidden = true; snackUndo = null; }, ms);
+  landed = null; landedSaid = ''; sendLine = false; snackUndo = undo; $('snacktext').textContent = text; $('snackact').textContent = label; $('snackact').hidden = !undo; $('snack').hidden = false;
+  clearTimeout(snackTimer); if (ms !== null) snackTimer = setTimeout(() => { $('snack').hidden = true; snackUndo = null; showSending(); }, ms);
 }
 // 2D.5: a screen left: my photos that were on it, or on their way to it, come back to mine
 // mineThere: what was on it when it went (the table may already have moved them back by now)
 function bringBack(k, was, mineThere = []) {
   for (const s of [...sendsOut]) if (s.to === k) sendsOut.splice(sendsOut.indexOf(s), 1);
-  const pids = [...new Set([...mineThere, ...comeBack(prints, k, id)])].filter((pid) => prints.has(pid)); if (!pids.length) return;
+  // moved somewhere else since it left: it stays where it was moved (Qodo on #166)
+  const still = mineThere.filter((pid) => { const a = prints.get(pid)?.anchor; return a === k || a === id || !net.peers[a]; });   // the table may have brought it back to me already
+  const pids = [...new Set([...still, ...comeBack(prints, k, id)])].filter((pid) => prints.has(pid)); if (!pids.length) { showSending(); return; }
   const spot = deckSpot(prints, id, { w: W, h: H });
   for (const pid of pids) {
     const p = prints.get(pid); p.anchor = id; p.x = spot.x; p.y = spot.y;
     broadcast((o) => peers.send(o, { t: 'move', pid, anchor: id, x: p.x, y: p.y, final: true }));
   }
   snackSay(`${was} left`);
+  if (sendsOut.length) setTimeout(showSending, 2500);
   toast(pids.length === 1 ? 'Your photo came back' : `${pids.length} of your photos came back`);
 }
 // 2D.13: nearly full. Saving frees room: a saved copy of someone else's photo is let go (others are told), then the rest carry on
@@ -2188,10 +2209,11 @@ setInterval(() => {
     const p = prints.get(fid);
     if (!p || files.has(fid)) { memWait.delete(fid); continue; }
     if (!fits(heldBytes(), p.size, MEM_CAP)) break;
+    if (!sourceOf(p)) continue;   // nobody to ask now: it keeps waiting
     memWait.delete(fid); askFor(p);
   }
   if (memWait.size) showMem(); else $('membox').hidden = true;
-}, 1000);
+}, MEM_POLL);
 // ---------- accessibility (6.1–6.7) ----------
 // spoken updates (6.4): one polite line, emptied first so the same words can be said again
 let sayT = 0;
@@ -2457,10 +2479,11 @@ async function sendGives(list, ps) {
   const sendable = ps.filter((p) => p.owner === id || files.has(p.pid)), notHere = ps.length - sendable.length;
   if (!sendable.length) { toast(`You don’t have ${ps.length === 1 ? 'this photo' : 'these photos'} yet. Get ${ps.length === 1 ? 'it' : 'them'} first, then send`); return false; }
   const drop = pidOf();
-  const results = await Promise.all(list.flatMap((k) => sendable.map((p) => peers.send(k, { t: 'give', pid: p.pid, drop }).then((ok) => [k, ok], () => [k, false]))));
+  const seq = ++sendSeq;
+  const results = await Promise.all(list.flatMap((k) => sendable.map((p) => peers.send(k, { t: 'give', pid: p.pid, drop, seq }).then((ok) => [k, ok], () => [k, false]))));
   const failed = [...new Set(results.filter(([, ok]) => !ok).map(([k]) => k))];
   if (failed.length) { toast(`Couldn’t send to ${failed.map((k) => net.peers[k]?.name || 'a device').join(', ')}. Try again`); return false; }
-  for (const k of list) waitSent(k, sendable, notHere);
+  for (const k of list) waitSent(k, sendable, notHere, seq);
   return true;
 }
 $('sendlist').onclick = async (e) => {
@@ -2470,36 +2493,43 @@ $('sendlist').onclick = async (e) => {
   sending = []; closeSheet('sendbox');
 };
 // Sent ✓ only once the receiver says it has them (it sends 'have'); until then, Sending…
-let takeLine = null;   // the send the line's Stop would take back
+let sendLine = false;   // the line above the bar is the sending line
 // 2D.4: take back what hasn't arrived yet: it comes back to my deck, the sending stops, and they're told
 function takeBack(s) {
   const i = sendsOut.indexOf(s); if (i >= 0) sendsOut.splice(i, 1);
-  if (takeLine === s) takeLine = null;
   const spot = deckSpot(prints, id, { w: W, h: H }); let n = 0;
   for (const pid of s.left) {
     const p = prints.get(pid); if (!p) continue;
     n++; p.anchor = id; p.x = spot.x; p.y = spot.y;
     broadcast((k) => peers.send(k, { t: 'move', pid, anchor: id, x: p.x, y: p.y, final: true }));
-    if (stops.size < 1000) stops.add(s.to + '|' + pid);
-    peers.send(s.to, { t: 'takeback', pid });
+    if (stops.size < LIMITS.stops) stops.add(s.to + '|' + pid);
+    peers.send(s.to, { t: 'takeback', pid, seq: s.seq });
   }
-  toast(n ? `Took ${n === 1 ? 'it' : 'them'} back` : 'It had already arrived');
+  if (!n) toast('It had already arrived');   // otherwise the other device answers: took back, or it already had it (Qodo on #166)
 }
-const sendsOut = [];   // { to, left: Set of pids, n, notHere, t }
-function waitSent(to, ps, notHere = 0) {
+const sendsOut = [];   // { to, left: Set of pids, n, notHere, t, seq }
+let sendSeq = 0;   // each Send to, so a take back can tell a later give from an earlier one
+// one line for everything still on its way, until it has all arrived: Stop takes it all back (Qodo on #166)
+function showSending() {
+  if (!sendsOut.length || landed) return;
+  const to = [...new Set(sendsOut.map((s) => s.to))];
+  snackSay(sendingLine(to.length === 1 ? deviceName(to[0]) : `${to.length} screens`), () => { for (const s of [...sendsOut]) takeBack(s); }, null, 'Stop');
+  sendLine = true;
+}
+function waitSent(to, ps, notHere = 0, seq = 0) {
   const left = new Set(ps.filter((p) => !(p.holders || []).includes(to)).map((p) => p.pid)), who = net.peers[to]?.name || 'a device';
   const extra = notHere ? `. ${notHere} not sent: you don’t have ${notHere === 1 ? 'it' : 'them'} yet` : '';
   if (!left.size) return toast(`Sent to ${who} ✓${extra}`);
-  const s = { to, left, n: ps.length, notHere, t: performance.now() };
-  sendsOut.push(s); takeLine = s;
-  snackSay(sendingLine(deviceName(to)), () => takeBack(s), 15000, 'Stop');   // the wrong screen? Stop takes it back (2D.4)
+  const s = { to, left, n: ps.length, notHere, t: performance.now(), seq };
+  sendsOut.push(s);
+  showSending();   // the wrong screen? Stop takes it back (2D.4)
   toast(`Sending to ${who}…${extra}`);
 }
 function confirmSent(from, pid) {
   for (const s of [...sendsOut]) {
     if (s.to !== from || !s.left.delete(pid) || s.left.size) continue;
     sendsOut.splice(sendsOut.indexOf(s), 1);
-    if (takeLine === s) { takeLine = null; $('snack').hidden = true; snackUndo = null; }   // it's there: nothing left to stop
+    if (sendLine) { if (sendsOut.length) showSending(); else { sendLine = false; $('snack').hidden = true; snackUndo = null; } }   // it's there: nothing left to stop
     toast(`Sent to ${net.peers[from]?.name || 'a device'} ✓`);
   }
 }

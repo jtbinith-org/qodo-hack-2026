@@ -66,7 +66,7 @@ test('10: a give that arrives after its take back is ignored', () => {
 });
 
 test('11: a photo moved somewhere else after a screen left stays where it was moved', () => {
-  assert.match(html, /mineThere\.filter\(\(pid\) => \{ const a = prints\.get\(pid\)\?\.anchor; return a === k \|\| !net\.peers\[a\]; \}\)/);
+  assert.match(html, /mineThere\.filter\(\(pid\) => \{ const a = prints\.get\(pid\)\?\.anchor; return a === k \|\| a === id \|\| !net\.peers\[a\]; \}\)/);
 });
 
 test('12: a waiting photo whose holder left keeps waiting', () => {
