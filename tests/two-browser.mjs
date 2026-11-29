@@ -1068,8 +1068,8 @@ try {
   await D2.fill('#yourname', 'Dee'); await D2.click('#go');
   await until(S, () => !document.getElementById('askbox').hidden && document.getElementById('asktitle').textContent.startsWith('Dee'), null, 20000);
   await S.click('#notnow');
-  const turned = await until(D2, () => document.getElementById('s-home')?.hidden === false && document.getElementById('toast').textContent, null, 15000).then(() => D2.evaluate(() => document.getElementById('toast').textContent), () => '');
-  check(turned === 'Host didn’t let you in this time', `Not now sends Dee back to the home screen ("${turned}")`);
+  const turned = await until(D2, () => document.getElementById('s-wait')?.hidden === false && !document.getElementById('waithome').hidden, null, 15000).then(() => D2.evaluate(() => document.getElementById('waittitle').textContent), () => '');
+  check(turned === 'Host didn’t let you in this time', `Not now shows Dee the Join tab's answer, with Try again and Home ("${turned}")`);
   await D2.context().close();
   // 2D.11, 2D.12: the host ends the heap: G is told it closes in five minutes, adding stops, and at the end G sees it has ended
   await sheetsDown(S); await S.click('#menu'); await S.click('#endheap'); await until(S, () => !document.getElementById('endbox').hidden, null, 5000);
@@ -1100,7 +1100,7 @@ try {
   const GL = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await GL.goto(`${BASE}?room=ABCDEFGHJK&auto`);
   await until(GL, () => document.getElementById('s-name')?.hidden === false, null, 10000);
-  await GL.click('#s-name .back');
+  await GL.click('#setupclose');
   const sharp = await until(GL, () => document.getElementById('s-home')?.hidden === false && !!document.getElementById('heapsite')?.shadowRoot?.getElementById('herostart'), null, 10000).then(() => true, () => false);   // the home page is up
   check(sharp, `after an invite link and Back, the home page is back (${sharp})`);
   await GL.context().close();

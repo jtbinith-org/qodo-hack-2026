@@ -63,6 +63,28 @@
     padding: calc(16px + env(safe-area-inset-top)) 24px calc(28px + env(safe-area-inset-bottom)); background: var(--paper); }
   #lobby .step h2 { font: 400 40px/1 var(--display); text-transform: uppercase; margin: 18px 0 0; }
   #lobby .step .sub, #lobby .step .hint { margin: 0; font-size: 15px; color: var(--text-mid); }
+  /* code, name and joining: one popup with tabs over the website (owner, 29 Nov). A sheet from the bottom on a phone,
+     centred on wider screens; the tab you're on joins the panel, like a browser window's tabs */
+  #setup { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); }
+  #setup .panel { width: min(100%, 520px); max-height: calc(100dvh - 12px); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; background: var(--line); color: var(--ink); border: 2px solid var(--ink); border-bottom: 0; border-radius: 22px 22px 0 0; }
+  @media (min-width: 700px) { #setup { align-items: center; } #setup .panel { border-bottom: 2px solid var(--ink); border-radius: 22px; max-height: min(720px, calc(100dvh - 48px)); } }
+  #setup .tabbar { display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 0 12px; position: sticky; top: 0; background: var(--line); z-index: 1; }
+  #setuptabs { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; flex: 1; min-width: 0; }
+  #setuptabs li[hidden] { display: none; }
+  #setuptabs button { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px 11px; border: 2px solid transparent; border-bottom: 0; border-radius: 14px 14px 0 0; background: none; color: var(--text-mid); font: 700 15px var(--ui); white-space: nowrap; }
+  #setuptabs button b { font: 400 13px/22px var(--display); width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid currentColor; text-align: center; }
+  #setuptabs button.done { color: var(--ink); cursor: pointer; } #setuptabs button.done b { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  #setuptabs button[aria-selected="true"] { background: var(--paper); color: var(--ink); border-color: var(--ink); margin-bottom: -2px; padding-bottom: 13px; }
+  #setuptabs button:disabled:not([aria-selected="true"]) { opacity: .55; cursor: default; }
+  @media (max-width: 400px) { #setuptabs button { padding: 10px 10px 11px; gap: 6px; } #setuptabs button b { display: none; } }
+  #setupclose { margin: 0 0 6px auto; width: 40px; height: 40px; border-radius: 12px; border: 0; background: none; color: var(--ink); font: 400 30px/1 var(--ui); }
+  #setup .step { min-height: 0; max-width: none; border-top: 2px solid var(--ink); padding: 18px 24px calc(24px + env(safe-area-inset-bottom)); }
+  #setup .step h2 { margin-top: 4px; }
+  #setup #s-wait { min-height: 0; padding-top: 32px; }
+  #waitagain, #waithome { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #waitagain { margin-top: 20px; background: var(--ink); color: var(--paper); } #waithome { border-color: transparent; }
+  #s-wait.result .waitdot { animation: none; border-style: solid; font: 700 24px/52px var(--ui); }
+  #setuptabs button:focus-visible, #setupclose:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   #lobby .back { align-self: flex-start; background: none; border: 0; padding: 6px 0; font: 500 16px var(--ui); color: var(--ink); }
   #f, #nf { display: flex; flex-direction: column; gap: 12px; flex: 1; margin-top: 10px; }
   #nf label { font-size: 14px; font-weight: 500; color: var(--text-mid); margin-bottom: -6px; }
@@ -727,8 +749,17 @@
       <button type="button" id="joinwith" class="card join"><span><b>Join with a code</b><small>Someone nearby has one</small></span></button>
     </div>
   </div><!-- /s-home -->
+  <div id="setup" class="setup" role="dialog" aria-modal="true" aria-labelledby="setuptabs" hidden>
+  <div class="panel">
+  <div class="tabbar">
+    <ol class="tabs" id="setuptabs" role="tablist" aria-label="Joining a heap">
+      <li><button type="button" role="tab" data-step="code" aria-selected="false"><b>1</b>Code</button></li>
+      <li><button type="button" role="tab" data-step="name" aria-selected="false"><b>2</b>Name</button></li>
+      <li><button type="button" role="tab" data-step="wait" aria-selected="false"><b>3</b>Join</button></li>
+    </ol>
+    <button type="button" id="setupclose" aria-label="Close">×</button>
+  </div>
   <div class="step" id="s-code" hidden>
-    <button type="button" class="back" data-to="home">‹ Back</button>
     <h2>Heap code</h2>
     <p class="sub">10 letters, on the host's screen under Invite.</p>
     <p id="fullerr" class="err" role="alert" hidden><b>This heap is full.</b> 20 screens is the most a heap holds. Ask someone to leave, or start a new heap.</p>
@@ -747,7 +778,6 @@
     </form>
   </div><!-- /s-code -->
   <div class="step" id="s-name" hidden>
-    <button type="button" class="back" data-to="home">‹ Back</button>
     <h2>What should others call you?</h2>
     <p class="sub" id="namewhy">Starting a new heap</p>
     <form id="nf">
@@ -763,7 +793,11 @@
     <h2 id="waittitle"></h2>
     <p class="sub" id="waitsub"></p>
     <button type="button" id="waitcancel">Cancel</button>
+    <button type="button" id="waitagain" class="big" hidden>Try again</button>
+    <button type="button" id="waithome" hidden>Home</button>
   </div><!-- /s-wait -->
+  </div>
+  </div><!-- /setup -->
   <div class="step" id="s-cleared" hidden>
     <div class="waitdot done" aria-hidden="true">✓</div>
     <h2>All cleared</h2>
@@ -865,8 +899,33 @@ $('clearedhome').onclick = () => screen('home');
 $('clearednew').onclick = () => $('new').click();
 // The lobby is one step at a time: home, then the heap code (to join), then your name (wireframes 1.1–1.4)
 const pending = { mode: 'start', code: '' };
+// code, name and joining are tabs of one popup over the website (owner, 29 Nov); the others are whole screens
+const SETUP = ['code', 'name', 'wait'];
+const tabsFor = () => (pending.mode === 'start' ? ['name'] : ['code', 'name', 'wait']);
+function showTabs(k) {
+  const list = tabsFor(), at = list.indexOf(k);
+  for (const b of document.querySelectorAll('#setuptabs [data-step]')) {
+    const s = b.dataset.step, i = list.indexOf(s), done = i >= 0 && i < at;
+    b.parentElement.hidden = i < 0;
+    b.setAttribute('aria-selected', String(s === k));
+    b.disabled = s !== k && (!done || k === 'wait');   // while joining, the earlier tabs wait: Cancel goes back
+    b.classList.toggle('done', done);
+  }
+  $('setuptabs').setAttribute('aria-label', pending.mode === 'start' ? 'Starting a heap' : 'Joining a heap');
+}
+// the popup is modal: what's behind it can't be reached, and focus goes back where it was when it closes (Qodo on #184)
+const deepActive = () => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; };
+let setupFrom = null;
 function screen(k) {
+  if (k === 'code') pending.mode = 'join';   // a code is always for joining
+  const open = SETUP.includes(k), wasOpen = !$('setup').hidden;
+  if (open && !wasOpen) setupFrom = deepActive();
   for (const n of ['home', 'code', 'name', 'wait', 'cleared', 'ended']) $('s-' + n).hidden = n !== k;
+  $('s-home').hidden = k !== 'home' && !open; $('s-home').inert = open;
+  $('setup').hidden = !open;
+  for (const el of document.body.children) if (el !== $('lobby') && !el.matches('[aria-live], [role="status"], [role="alert"], script')) el.inert = open;
+  if (open) showTabs(k);
+  if (!open && wasOpen && k === 'home') { setupFrom?.isConnected && setupFrom.focus(); setupFrom = null; }
   if (k === 'code') { $('code').focus(); showCells(); }
   if (k === 'name') { $('yourname').value = $('yourname').value || name; $('yourname').focus(); }
 }
@@ -877,8 +936,11 @@ const askName = (mode, code) => {
   screen('name');
 };
 $('new').onclick = () => askName('start', newCode());
-$('joinwith').onclick = () => screen('code');
+$('joinwith').onclick = () => { pending.mode = 'join'; screen('code'); };
 document.querySelectorAll('#lobby .back').forEach((b) => { b.onclick = () => screen(b.dataset.to); });
+$('setuptabs').onclick = (e) => { const s = e.target.closest('[data-step]')?.dataset.step; if (s && !e.target.closest('button').disabled) screen(s); };
+$('setupclose').onclick = () => ($('s-wait').hidden ? screen('home') : $('waitcancel').click());
+$('setup').addEventListener('click', (e) => { if (e.target === e.currentTarget && $('s-wait').hidden) screen('home'); });   // a tap outside the popup closes it
 $('nf').onsubmit = (e) => {
   e.preventDefault();
   const typed = cleanName($('yourname').value);
@@ -956,7 +1018,7 @@ function gate() {
     if (other) return bounce({ k: 'name', code: room, other });
     if (overLimit(id, net.peers, LIMITS.devices)) return bounce({ k: 'full', code: room });   // only those after the first 20
   }
-  if (net.admits.no.includes(id)) return bounce({ k: 'no', host });
+  if (net.admits.no.includes(id)) return bounce({ k: 'no', host, code: room });
   if (net.admits.ended) {   // ended by the host: a device just arriving is told it has ended; everyone else gets the countdown
     if (performance.now() - joinedAt < 8000 && net.leader !== id) return bounce({ k: 'ended', heap: heapTitle(host) });
     if (!endTick) { ending(); endTick = setInterval(ending, 1000); }
@@ -965,8 +1027,9 @@ function gate() {
   if (waiting) {
     $('waittitle').textContent = `Waiting for ${host} to let you in`;
     $('waitsub').textContent = `${host} is the host. They’ll see “${name}’s ${deviceKind({ w: W, h: H })} wants to join”.`;
+    $('s-wait').classList.remove('result'); $('s-wait').querySelector('.waitdot').textContent = ''; $('waitcancel').hidden = false; $('waitagain').hidden = true; $('waithome').hidden = true;
     $('lobby').hidden = false; screen('wait');
-  } else if (!$('s-wait').hidden) { $('s-wait').hidden = true; $('lobby').hidden = true; }
+  } else if (!$('s-wait').hidden) { screen('home'); $('lobby').hidden = true; }   // let in: the popup goes with the lobby
   // the host answers one new device at a time
   const ask = net.leader === id && !net.admits.open ? waitingFor(gateOf())[0] : null;
   if (ask) {
@@ -980,6 +1043,16 @@ $('letin').onclick = () => {
   if (p) admit({ ...a, open: a.open || open, ids: [...a.ids, k], names: [...a.names, nameKey(p.name)] });
 };
 $('notnow').onclick = () => { const k = $('askbox').dataset.who, a = net.admits; admit({ ...a, no: [...a.no, k] }); };
+// not let in: the Join tab says so, with Try again (the same heap) and Home
+function notLetIn(why) {
+  pending.mode = 'join';
+  $('waittitle').textContent = `${why.host} didn’t let you in this time`;
+  $('waitsub').textContent = 'You can ask again, or go back home.';
+  $('s-wait').classList.add('result'); $('s-wait').querySelector('.waitdot').textContent = '!'; $('waitcancel').hidden = true; $('waitagain').hidden = !isRoomCode(why.code); $('waithome').hidden = false;
+  $('waitagain').onclick = () => { $('code').value = why.code; askName('join', why.code); pending.typed = true; };
+  screen('wait');
+}
+$('waithome').onclick = () => screen('home');
 $('waitcancel').onclick = () => { try { sessionStorage.removeItem(ROOM_KEY); } catch {} location.replace(location.pathname); };
 $('yourname').addEventListener('input', () => { $('nameerr').hidden = true; });
 {
@@ -988,7 +1061,7 @@ $('yourname').addEventListener('input', () => { $('nameerr').hidden = true; });
     $('code').value = why.code; askName('join', why.code);
     $('nameerr').textContent = `Someone in this heap is already called ${why.other}. Pick a different name.`; $('nameerr').hidden = false;
   } else if (why?.k === 'full' && isRoomCode(why.code)) { $('code').value = why.code; screen('code'); $('fullerr').hidden = false; }
-  else if (why?.k === 'no') setTimeout(() => toast(`${why.host} didn’t let you in this time`), 300);
+  else if (why?.k === 'no') notLetIn(why);
   else if (why?.k === 'ended') { $('endedsub').textContent = `Nothing from “${why.heap}” is kept.`; screen('ended'); }
   else if (why?.k === 'cleared') { $('clearedsub').textContent = `Nothing from “${why.heap}” is left on this device.`; screen('cleared'); }
 }
@@ -1478,6 +1551,7 @@ function getPicked(only = null) {
 // again: Try again after a lost connection. The same keys and links stay, because the others keep the key
 // they already have for this device and would ignore a new one (Qodo re-review of #163)
 function start(room, again = false) {
+  if (!$('setup').hidden) screen('home');   // the popup and what it made inert go before the heap shows (Qodo on #184)
   $('lobby').hidden = true;
   const attempt = net = joinRoom({ since: again ? net?.joinedAt : null, admitted: again ? net?.admits : null, room: 'photo-' + room, id, name, size: { w: W, h: H }, onSignal: (from, d, away) => peers.onSignal(from, d, away), onReturn: (from) => peers.returned(from), linked: (from) => peers.linked(from) });
   if (!again) {
