@@ -697,7 +697,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="demobanner" role="note"><span>Demo: a pretend second screen on this device. Nothing is sent.</span><button type="button" id="demoleave">Leave demo</button></div>
 <div id="demophone" aria-label="Sam’s phone, a pretend second screen"><div class="ph"><i class="seam" aria-hidden="true"></i><div id="demoscreen"></div></div><p class="cap"><b>Sam’s phone</b><span id="demophonesub">Not here yet</span></p></div>
-<div id="demohint" hidden><span>Your turn: drag one of your photos onto Sam’s phone</span><i aria-hidden="true">→</i></div>
+<div id="demohint" hidden><span>Your turn: tap your stack to open it</span><i aria-hidden="true">←</i></div>
 <aside id="demopanel" aria-labelledby="demopanelh" aria-live="polite" hidden>
   <div class="head"><b id="demopanelh">What just happened</b><button type="button" id="demopanelx" aria-label="Close">✕</button></div>
   <p class="what" id="demowhat"></p>
@@ -3244,6 +3244,10 @@ function createDemo() {
     showPanel({ sealed: myEnd.openedFor(p.pid), broken, size, type, hash: ok, kept: ok, stripped: sam.stripped(p.pid), to: 'your screen' }, `${p.name}, from Sam’s phone to your screen`);
     if (ok && !firstIn) { firstIn = true; setTimeout(() => { if (firstOut) return; $('demohint').hidden = false; if (narrow()) fold(true); }, STEPS.hint); }
   }
+  // a stack goes across as a whole, so the hint teaches sending one photo: open the stack, then drag one
+  const HINT = { shut: ['Your turn: tap your stack to open it', '←'], open: ['Now drag one photo onto Sam’s phone. Only that one goes across', '→'] };
+  function hintStep() { const [t, arrow] = $('deckbox').hidden ? HINT.shut : HINT.open; $('demohint').querySelector('span').textContent = t; $('demohint').querySelector('i').textContent = arrow; }
+  new MutationObserver(hintStep).observe($('deckbox'), { attributes: true, attributeFilter: ['hidden'] });
   // one of mine arrived on Sam's phone (or didn't): Sam's checks are check.js too
   function outgoing(r) {
     const p = prints.get(r.pid); if (!p || p.owner !== id) return;
