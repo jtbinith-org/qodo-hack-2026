@@ -2171,7 +2171,9 @@ const sizeOf = (k) => (k === id ? { w: W, h: H } : sizes[k] || (net.peers[k] && 
 const mapSizes = () => Object.fromEntries([id, ...others()].map((k) => [k, sizeOf(k)]).filter(([, v]) => v));
 // the layout if a move went ahead: what the time keeper would make of it (4.7, 4.11)
 function previewLayout(j) { const sz = mapSizes(); return solveLayout(Object.keys(sz), addJoins(net.joins, [j], sz), sz); }
-function tilesFor(cv, lay = layout) {
+// where each screen shows on a map; a screen that just joined is where it is mid-slide, so taps and drops match what's drawn (Qodo on #196)
+function tilesFor(cv, lay = layout) { const ts = tilesAt(cv, lay); for (const t of ts) snapTile(t); return ts; }
+function tilesAt(cv, lay) {
   const r = cv.getBoundingClientRect(), sz = mapSizes();
   if (MAP3D.render) {   // the 3D devices: room above for laptop lids, a name under each screen, centred
     const pad = 34, ts = rowTiles(Object.keys(sz), lay, sz, id, { w: r.width - pad * 2, h: r.height - 28 });
@@ -2222,7 +2224,6 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
   const tiles = tilesFor(cv, lay), apart = tiles.filter((t) => !t.joined);
   if (drag) for (const t of tiles) if (t.id === drag.k) { t.x += drag.dx; t.y += drag.dy; }   // the screen being dragged follows the finger
-  for (const t of tiles) snapTile(t);
   if (!MAP3D.tried) { MAP3D.tried = true; import('./map3d.js').then((m) => { MAP3D.render = m.render3d; if (!$('mapbox').hidden) drawMap($('mapcv')); }).catch((e) => console.warn('heap: 3D map unavailable', e)); }
   if (MAP3D.render) {   // the website's 3D devices
     try {
@@ -2899,11 +2900,16 @@ function rr(ctx, x, y, w, h, r) {
 // flashes with two rings, two short clicks and a buzz; on the map the other screen slides the last bit in
 let snap = null;   // { side: 'R'|'L'|'T'|'B', other, t0 }
 const SNAP_MS = 750, reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// some browsers (iPhones) only play sound once a tap has unlocked it, and a join arrives over the network, so the
+// first taps unlock it (Qodo on #196)
+const snapAudio = () => snapJoin.ac || (snapJoin.ac = new (window.AudioContext || window.webkitAudioContext)());
+function unlockSnap() { try { const ac = snapAudio(); if (ac.state === 'suspended') ac.resume(); else if (ac.state === 'running') removeEventListener('pointerdown', unlockSnap, true); } catch {} }
+addEventListener('pointerdown', unlockSnap, true);
 function snapJoin(side, other) {
   if (!side) return; snap = { side, other, t0: performance.now() };
   try { navigator.vibrate?.([14, 50, 22]); } catch {}
   try {   // two short clicks, like a part clicking home (silent if the browser hasn't allowed sound yet)
-    const ac = snapJoin.ac || (snapJoin.ac = new (window.AudioContext || window.webkitAudioContext)()), t = ac.currentTime;
+    const ac = snapAudio(), t = ac.currentTime; if (ac.state === 'suspended') ac.resume();
     for (const [dt, f, v] of [[0, 2200, 0.16], [0.07, 1500, 0.22]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f, t + dt); o.frequency.exponentialRampToValueAtTime(f * 0.45, t + dt + 0.05);
       g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(v, t + dt + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.06); o.connect(g).connect(ac.destination); o.start(t + dt); o.stop(t + dt + 0.08); }
   } catch {}

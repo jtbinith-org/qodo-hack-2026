@@ -21,7 +21,7 @@ test('the bump, the flash and the slide; reduced motion skips the movement', () 
   assert.match(frame, /ctx\.translate\(-mx \+ bx, -my \+ by\);/);
   assert.match(frame, /drawSnap\(ctx\);/);
   assert.match(html, /function snapTile\(t\) \{ const k = snapK\(\); if \(!snap \|\| k >= 1 \|\| t\.id !== snap\.other \|\| reduceMotion\.matches\) return;/);
-  assert.match(html, /for \(const t of tiles\) snapTile\(t\);/);
+  assert.match(html, /for \(const t of ts\) snapTile\(t\);/);
 });
 
 test('no design-check hook is left in', () => {
