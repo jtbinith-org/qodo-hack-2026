@@ -2111,8 +2111,9 @@ const MAP3D = { render: null, anchors: [], tried: false };
 // heap2: each screen drawn like the website's devices: a soft white body with an ink outline and a little thickness
 // under it, a dark screen; laptops get a base with a keyboard. Mine shows the heap a; a lit one goes grey
 const MAP_COL = { deck: '#DCD3D1', keys: '#E4DEDC', screen: '#2E2324', shadow: 'rgba(56,42,43,.14)', label: 'rgba(246,243,242,.92)' };
-const MAP_A = (() => { const o = { path: null }; fetch('img/a.svg').then((r) => r.text()).then((t) => { o.path = new Path2D([...t.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); }).catch(() => {}); return o; })();
+const MAP_A = (() => { const o = { path: null }; fetch('img/a.svg').then((r) => r.text()).then((t) => { o.path = new Path2D([...t.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); if (!$('mapbox').hidden) drawMap($('mapcv')); }).catch(() => {}); return o; })();
 function drawDevice(g, t, kind, mine, lit) {
+  if (t.w < 14 || t.h < 14) { g.fillStyle = mine ? T.ink : lit ? T.mid : T.paper; g.strokeStyle = T.ink; g.lineWidth = 1; g.fillRect(t.x, t.y, t.w, t.h); g.strokeRect(t.x, t.y, t.w, t.h); return t.h; }   // too small for a drawing: a plain tile
   const s = Math.min(t.w, t.h), r = Math.max(3, s * (kind === 'phone' ? 0.16 : 0.08)), lip = Math.max(2, s * 0.045), bez = Math.max(2.5, s * (kind === 'phone' ? 0.07 : 0.055));
   const baseH = kind === 'laptop' ? Math.max(4, t.h * 0.12) : 0, H = t.h - baseH;
   const body = (x, y, w, h, rad) => { g.beginPath(); rr(g, x, y, w, h, rad); };
@@ -2160,8 +2161,10 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
     // the name on a small label at the bottom of the screen
     const label = mine ? 'You' : t.name; g.font = `700 ${t.w < 70 ? 9 : 11}px ${T.ui}`;
     const lw = Math.min(t.w - 8, g.measureText(label).width + 12), lh = t.w < 70 ? 14 : 18, lx = t.x + t.w / 2 - lw / 2, ly = t.y + H - lh - Math.max(4, Math.min(t.w, H) * 0.09);
-    g.save(); g.beginPath(); rr(g, lx, ly, lw, lh, 5); g.fillStyle = mine ? T.paper : MAP_COL.label; g.fill(); g.clip();
-    g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(label, t.x + t.w / 2, ly + lh / 2 + 0.5); g.restore(); g.textAlign = 'left';
+    if (lw > 8) {   // a name label only where it fits
+      g.save(); g.beginPath(); rr(g, lx, ly, lw, lh, 5); g.fillStyle = mine ? T.paper : MAP_COL.label; g.fill(); g.clip();
+      g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(label, t.x + t.w / 2, ly + lh / 2 + 0.5); g.restore(); g.textAlign = 'left';
+    }
   }
   return tiles;
 }
@@ -2179,6 +2182,7 @@ function showMini() { const on = WIDE.matches && miniOn && !$('top').hidden; $('
 $('mapbtn').onclick = () => { if (!WIDE.matches) return openMap(); miniOn = !miniOn; try { localStorage.setItem('heap-minimap', miniOn ? 'on' : 'off'); } catch {} showMini(); };
 $('mmopen').onclick = openMap; $('minicv').onclick = openMap;
 WIDE.addEventListener('change', showMini);
+addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv')); });   // the open map keeps sharp when the window changes size (Qodo on #194)
 let miniT = 0;
 function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
   if (!showMini()) return; const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
@@ -2537,7 +2541,7 @@ function onKey(e) {
   if (act === 'close') { if (closeTop()) e.preventDefault(); return; }
   if (openNow() || !$('menubox').hidden || !$('joinmode').hidden) return;   // shortcuts work on the table
   e.preventDefault();
-  if (act === 'map') $('mapbtn').click();
+  if (act === 'map') openMap();   // on a laptop the Map button switches the corner panel; M still opens the map (Qodo on #194)
   else if (act === 'help') openSheet('keysbox');
   else if (act === 'get') { if (picked.size) getPicked(); else toast('Pick some photos first'); }
   else if (act === 'send') {
@@ -2796,8 +2800,8 @@ const T = (() => { const st = getComputedStyle(document.documentElement), v = (k
   return { ink: v('--ink'), paper: v('--paper'), mid: v('--text-mid'), line: v('--line'), ui: v('--ui') }; })();
 // a rounded rectangle on the current path; browsers without roundRect (Safari before 16.4) get it drawn with arcs
 function rr(ctx, x, y, w, h, r) {
+  w = Math.max(0, w); h = Math.max(0, h); r = Math.max(0, Math.min(r, w / 2, h / 2));   // never a negative size or corner (Qodo on #194)
   if (ctx.roundRect) return ctx.roundRect(x, y, w, h, r);
-  r = Math.min(r, w / 2, h / 2);
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 // the website's dot grid for the heap (owner, 29 Nov): one tile, drawn sharp at this screen's pixel ratio
