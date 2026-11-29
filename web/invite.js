@@ -42,7 +42,7 @@ export function watchJoin(net, { joined, failed, timeout = JOIN_TIMEOUT, setTime
   let done = false;
   const finish = () => { done = true; clearTimer(timer); };
   // a failed attempt is shut down here, once, before the page hears about it: no channel to the room server is left open (#199)
-  const fail = (why) => { finish(); try { net.leave?.(); } finally { failed(why); } };
+  const fail = (why) => { finish(); try { net.leave?.(); } catch (e) { console.warn('heap: couldn’t shut a failed join down', e); } failed(why); };
   const timer = setTimer(() => { if (!done) fail('timeout'); }, timeout);
   net.on((ev, st) => {
     if (done || ev !== 'status') return;
