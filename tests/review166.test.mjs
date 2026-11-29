@@ -72,3 +72,9 @@ test('11: a photo moved somewhere else after a screen left stays where it was mo
 test('12: a waiting photo whose holder left keeps waiting', () => {
   assert.match(html, /if \(!sourceOf\(p\)\) continue;   \/\/ nobody to ask now: it keeps waiting/);
 });
+
+test('re-review 1: a photo taken back while it is still being checked is thrown away, not kept', () => {
+  assert.match(block("if (m.t === 'takeback')"), /if \(verifying\.has\(p\.pid\)\) cancelled\.add\(p\.pid\);/);
+  assert.match(html, /const cancelled = new Set\(\);/);
+  assert.match(html, /if \(await sha256Hex\(parts\) !== p\.sha\) \{[\s\S]*?\n  \}\n  if \(cancelled\.delete\(fid\)\) return;   \/\/ taken back while it was being checked: not kept/);
+});
