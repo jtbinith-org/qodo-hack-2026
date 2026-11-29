@@ -180,7 +180,7 @@ test('an invite link asks for your name (pre-filled), a reload of your heap does
 
 test('a Join button in the header, one tap to join a screen', () => {
   const top = (html.match(/<header id="top"[^>]*>([\s\S]*?)<\/header>/) || [, ''])[1];
-  assert.match(top, /<button id="joinbtn" type="button"[^>]*>Join<\/button>\s*<button id="people"/);
+  assert.match(top, /<button id="joinbtn" type="button"[^>]*>[\s\S]*?<span class="short">Join<\/span><\/button>/, 'Join on a phone, Join a screen on a laptop (heap2)');
   assert.match(html, /\$\('joinbtn'\)\.onclick = openJoin/);
 });
 
