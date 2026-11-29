@@ -19,6 +19,9 @@ const KEY_WAIT = 10000;      // ms a message waits for the other end's key befor
 const NEED_AFTER = 800;      // ms without a piece before the missing ones are asked for again
 const NEED_TRIES = 5;        // then the transfer gives up and says so
 const CARRIED = 4000;        // boxes the wire remembers, for the tests that look at what it carried
+export const HOLD = 400;     // messages held for one peer while its key is on the way (as peers.js HOLD)
+const HEADER_MAX = 4096;     // the biggest frame header read (as peers.js)
+const HOLDERS = 50;          // holders kept per photo (validPrint accepts at most this many)
 
 // ---------- the made-up details ----------
 // The bundled photos have no details, so to make the details-removal step real the demo puts a small EXIF block on
@@ -52,14 +55,15 @@ export function addDemoExif(jpeg) {
 // and opened with open() there: a box that doesn't open is thrown away, as a real device would.
 export function createDemoWire({ table }) {
   const ends = new Map();
-  // broken: boxes, either way, that didn't open. Counted for the whole wire, so whichever end a changed box was
-  // for, the transfer it held up can say so
-  const wire = { tamper: null, carried: [], broken: 0, end: (id) => { const e = makeEnd(id); ends.set(id, e); return e; } };
-  function carry(from, to, kind, data) {
+  // broken: boxes, either way, that didn't open, as pieces of a file and other messages. Counted for the whole
+  // wire, so whichever end a changed box was for, the transfer it held up can say so. Which kind a box was is the
+  // pretend wire's own note, made when it was sealed: the box itself still can't be read
+  const wire = { tamper: null, carried: [], broken: { pieces: 0, messages: 0 }, end: (id) => { const e = makeEnd(id); ends.set(id, e); return e; } };
+  function carry(from, to, kind, data, piece = false) {
     const e = ends.get(to); if (!e) return;
     if (kind === 'box' && wire.tamper) data = wire.tamper(data, from, to) || data;
     wire.carried.push({ from, to, kind, data }); if (wire.carried.length > CARRIED) wire.carried.shift();
-    setTimeout(() => e.arrive(from, kind, data), 0);
+    setTimeout(() => e.arrive(from, kind, data, piece), 0);
   }
   function makeEnd(myId) {
     const handlers = new Set(), ready = new Set();
@@ -69,7 +73,8 @@ export function createDemoWire({ table }) {
     const sealed = new Map(), opened = new Map();   // fid -> pieces sealed here, pieces opened here
     const bump = (map, k) => map.set(k, (map.get(k) || 0) + 1);
     function link(peer) {
-      const L = links[peer] || (links[peer] = { key: null, outbox: [], rx: Promise.resolve(), sentKey: false });
+      // tx: frames to this peer are sealed and put on the wire one after another, so they arrive in the order sent
+      const L = links[peer] || (links[peer] = { key: null, outbox: [], rx: Promise.resolve(), tx: Promise.resolve(), sentKey: false });
       if (!L.sentKey) { L.sentKey = true; mine.then(({ pub }) => carry(myId, peer, 'key', { pub, nonce })); }
       return L;
     }
@@ -79,7 +84,7 @@ export function createDemoWire({ table }) {
       return buf;
     }
     // one at a time per peer, in the order they came, as peers.js does with relay frames
-    function arrive(from, kind, data) {
+    function arrive(from, kind, data, piece = false) {
       const L = link(from);
       L.rx = L.rx.then(async () => {
         if (kind === 'key') {
@@ -93,23 +98,26 @@ export function createDemoWire({ table }) {
         }
         if (!L.key) return;
         let u8;
-        try { u8 = await open(L.key, data, from, myId); } catch { wire.broken++; return; }   // changed on the way: thrown away
+        try { u8 = await open(L.key, data, from, myId); } catch { wire.broken[piece ? 'pieces' : 'messages']++; return; }   // changed on the way: thrown away
         const n = new DataView(u8.buffer, u8.byteOffset).getUint32(0);
-        if (n > 4096 || 4 + n > u8.length) return;
+        if (n > HEADER_MAX || 4 + n > u8.length) return;
         let head; try { head = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + n))); } catch { return; }
         if (!head || typeof head !== 'object') return;
         if (head.t === 'chunk' && typeof head.fid === 'string') bump(opened, head.fid);
         handlers.forEach((f) => f(from, head, u8.subarray(4 + n)));
       }).catch((e) => console.warn('demo: bad frame', e));
     }
-    // Resolves true once sealed and on the wire, false if the other end's key never came
-    function sendFrame(peer, buf) {
+    // Resolves true once sealed and on the wire, false if it was dropped: the other end's key never came, or HOLD
+    // messages were already waiting for it. Sealing is chained per peer, so a small frame never overtakes a big one
+    function sendFrame(peer, buf, piece = false) {
       const L = link(peer);
-      const go = async () => { carry(myId, peer, 'box', await seal(L.key, buf, myId, peer)); return true; };
+      const go = () => { const sent = L.tx.then(async () => { carry(myId, peer, 'box', await seal(L.key, buf, myId, peer), piece); return true; }); L.tx = sent.catch(() => {}); return sent; };
       if (L.key) return go();
+      if (L.outbox.length >= HOLD) return Promise.resolve(false);
       return new Promise((resolve) => {
         const o = { go: () => { clearTimeout(t); go().then(resolve, () => resolve(false)); } };
         const t = setTimeout(() => { const i = L.outbox.indexOf(o); if (i >= 0) L.outbox.splice(i, 1); resolve(false); }, KEY_WAIT);
+        t.unref?.();   // in Node (the tests), a wait like this doesn't keep the process alive
         L.outbox.push(o);
       });
     }
@@ -120,7 +128,7 @@ export function createDemoWire({ table }) {
       for (const i of list) {
         if (stop?.()) return { sent, of: list.length, stopped: true };
         const bytes = new Uint8Array(await file.slice(i * cs, (i + 1) * cs).arrayBuffer());
-        if (await sendFrame(peer, frame({ t: 'chunk', fid, i, n, cs }, bytes))) { sent++; bump(sealed, fid); }
+        if (await sendFrame(peer, frame({ t: 'chunk', fid, i, n, cs }, bytes), true)) { sent++; bump(sealed, fid); }
       }
       return { sent, of: list.length };
     }
@@ -138,7 +146,7 @@ export function createDemoWire({ table }) {
       words: async (peer) => { const L = links[peer]; if (!L?.key) return null; const { pub } = await mine; return checkWords(pub, L.theirPub, table, nonce, L.theirNonce); },
       sealedFor: (fid) => sealed.get(fid) || 0,
       openedFor: (fid) => opened.get(fid) || 0,
-      broken: () => wire.broken,
+      broken: () => ({ ...wire.broken }),
     };
     return end;
   }
@@ -174,7 +182,7 @@ export function createDemoNet({ room, id, name, size }) {
 // Sam's phone (and, in the tests, a stand-in for this screen). It keeps its own photos and what it is sent, and
 // checks everything from the other end with check.js before using it, like any device (AGENTS.md rule 1):
 // a print with validPrint, moves with validMove, pieces with validChunk, then the whole file against its SHA-256.
-// onResult(r) once a photo has arrived or failed: { pid, name, sealed, broken, size, type, hash, kept }
+// onResult(r) once a photo has arrived or failed: { pid, name, sealed, broken: { pieces, messages }, size, type, hash, kept }
 export function createDevice({ end, id, peer, thumbOf = async () => null, onResult = () => {}, onChange = () => {} }) {
   const prints = new Map(), files = new Map(), incoming = new Map(), stripped = new Map();
   let rot = 0;
@@ -240,7 +248,7 @@ export function createDevice({ end, id, peer, thumbOf = async () => null, onResu
   }
   function report(fid, checks, inc) {
     const p = prints.get(fid);
-    onResult({ pid: fid, name: p?.name || 'a photo', sealed: end.openedFor(fid), broken: end.broken() - inc.broken, ...checks });
+    onResult({ pid: fid, name: p?.name || 'a photo', sealed: end.openedFor(fid), broken: brokenSince(end.broken(), inc.broken), ...checks });
   }
   async function finish(fid, inc) {
     clearTimeout(inc.timer);
@@ -293,7 +301,7 @@ export function createDevice({ end, id, peer, thumbOf = async () => null, onResu
       if (src) end.sendFile(peer, m.fid, new Blob([src]), m.missing, m.cs);
     } else if (m.t === 'have') {
       const p = validPidMsg(m) && prints.get(m.pid);
-      if (p && !p.holders.includes(from) && p.holders.length < 50) p.holders.push(from);
+      if (p && !p.holders.includes(from) && p.holders.length < HOLDERS) p.holders.push(from);
     } else if (m.t === 'chunk') {
       const inc = incoming.get(m.fid);
       if (!inc || !validChunk(m, bytes, inc)) return;
@@ -316,10 +324,15 @@ export function createDevice({ end, id, peer, thumbOf = async () => null, onResu
 // ---------- what the panel says ----------
 // From a result above, with who it opened on (`to`) and whether stripJpeg changed the photo (`stripped`, known on
 // the side that sent it). Only what really happened is said: a failed check says which one. Nothing is "opened"
-export function panelLines({ sealed, broken = 0, size, type, hash, kept, stripped, to }) {
+// broken boxes counted since `then`: { pieces, messages }
+export const brokenSince = (now, then) => ({ pieces: now.pieces - then.pieces, messages: now.messages - then.messages });
+export function panelLines({ sealed, broken = { pieces: 0, messages: 0 }, size, type, hash, kept, stripped, to }) {
   const ok = (text) => ({ ok: true, text }), bad = (text) => ({ ok: false, text });
   const out = [sealed > 0 ? ok('Sealed with a fresh key') : bad('Not sealed: it didn’t come')];
-  if (broken) out.push(bad(broken === 1 ? 'A sealed message was changed on the way, so it didn’t open. It was thrown away and sent again' : `${broken} sealed messages were changed on the way, so they didn’t open. They were thrown away and sent again`));
+  // a piece that didn't open is asked for again; any other message that didn't open is only thrown away
+  const { pieces = 0, messages = 0 } = broken;
+  if (pieces) out.push(bad(pieces === 1 ? 'A piece was changed on the way, so it didn’t open. It was thrown away and asked for again' : `${pieces} pieces were changed on the way, so they didn’t open. They were thrown away and asked for again`));
+  if (messages) out.push(bad(messages === 1 ? 'A message was changed on the way, so it didn’t open and was thrown away' : `${messages} messages were changed on the way, so they didn’t open and were thrown away`));
   if (size && type && hash) out.push(ok('Checked: right size, right type, hash matches'));
   else out.push(bad(`Check failed: ${!size ? 'the size was wrong' : !type ? 'it wasn’t the type it said' : 'the hash didn’t match'}. Not kept`));
   if (kept) out.push(ok(`Opened on ${to}`));
@@ -328,22 +341,35 @@ export function panelLines({ sealed, broken = 0, size, type, hash, kept, strippe
 }
 
 // ---------- leaving ----------
-// Takes a snapshot of each storage now and gives back a function that puts them back as they were: anything the
-// demo wrote goes, anything it changed comes back. Storage that is turned off (it throws) is left alone
-export function keepStorage(stores) {
+// Takes a snapshot of each storage now and gives back a function that puts back what this tab changed during the
+// demo: keys it added go, keys it changed or removed come back. Another tab's changes (heard through `listen`,
+// the page's 'storage' events, which never fire for this tab's own writes) are left as they are. Storage that is
+// turned off (it throws) is left alone
+export function keepStorage(stores, listen = () => {}) {
   const snaps = [];
   for (const s of stores) {
-    try { const m = new Map(); for (let i = 0; i < s.length; i++) { const k = s.key(i); m.set(k, s.getItem(k)); } snaps.push([s, m]); } catch {}
+    try { const m = new Map(); for (let i = 0; i < s.length; i++) { const k = s.key(i); m.set(k, s.getItem(k)); } snaps.push({ s, m, theirs: new Set(), allTheirs: false }); } catch {}
   }
+  listen((e) => { const x = snaps.find((v) => v.s === e?.storageArea); if (!x) return; if (e.key === null) x.allTheirs = true; else x.theirs.add(e.key); });
   return () => {
-    for (const [s, m] of snaps) {
+    for (const { s, m, theirs, allTheirs } of snaps) {
+      if (allTheirs) continue;   // another tab cleared it: what is there now is theirs
       try {
         const now = []; for (let i = 0; i < s.length; i++) now.push(s.key(i));
-        for (const k of now) if (!m.has(k)) s.removeItem(k);
-        for (const [k, v] of m) if (s.getItem(k) !== v) s.setItem(k, v);
+        for (const k of now) if (!m.has(k) && !theirs.has(k)) s.removeItem(k);
+        for (const [k, v] of m) if (!theirs.has(k) && s.getItem(k) !== v) s.setItem(k, v);
       } catch {}
     }
   };
+}
+
+// Waits for check() to be true, trying `tries` times `every` ms apart. Resolves true once it is, false if it never was
+export async function whenReady(check, { every = 250, tries = 40 } = {}) {
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise((r) => setTimeout(r, every));
+    try { if (check()) return true; } catch {}
+  }
+  return false;
 }
 
 // ---------- motion and size ----------
