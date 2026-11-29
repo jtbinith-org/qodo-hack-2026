@@ -2245,7 +2245,7 @@ addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv'));
 let miniT = 0, miniSig = '';
 function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
   if (!showMini()) return;
-  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, !!MAP_A.path]);
+  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path]);
   if (sig === miniSig) return; miniSig = sig;   // nothing on it changed: no need to draw it again
   const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
 requestAnimationFrame(miniLoop);

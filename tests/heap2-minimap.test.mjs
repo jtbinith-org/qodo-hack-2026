@@ -38,5 +38,5 @@ test('the map leaves room round each device and centres the arrangement', () => 
 });
 
 test('the corner panel redraws only when its screens, their places or its size have changed', () => {
-  assert.match(html, /const sig = JSON\.stringify\(\[mapSizes\(\), layout\.pos, layout\.group, \$\('minicv'\)\.clientWidth, \$\('minicv'\)\.clientHeight, !!MAP_A\.path\]\);\s*if \(sig === miniSig\) return; miniSig = sig;/);
+  assert.match(html, /const sig = JSON\.stringify\(\[mapSizes\(\), layout\.pos, layout\.group, \$\('minicv'\)\.clientWidth, \$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path\]\);\s*if \(sig === miniSig\) return; miniSig = sig;/);
 });
