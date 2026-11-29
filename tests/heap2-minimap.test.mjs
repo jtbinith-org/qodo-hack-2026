@@ -36,3 +36,7 @@ test('the map leaves room round each device and centres the arrangement', () => 
   assert.match(html, /const pad = 14, top = 8, below = \(t\) => t\.y \+ t\.h \+ Math\.min\(t\.w, t\.h\) \* 0\.08;/);
   assert.match(html, /while \(ts\.length && Math\.max\(\.\.\.ts\.map\(below\)\) > r\.height - top - 6 && k > 0\.4\);/, 'smaller until the bottom of every device shows');
 });
+
+test('the corner panel redraws only when its screens, their places or its size have changed', () => {
+  assert.match(html, /const sig = JSON\.stringify\(\[mapSizes\(\), layout\.pos, layout\.group, \$\('minicv'\)\.clientWidth, \$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path\]\);\s*if \(sig === miniSig\) return; miniSig = sig;/);
+});
