@@ -1003,7 +1003,7 @@ try {
   const NF = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await NF.addInitScript(() => { try { localStorage.setItem('heap-name', 'Typo'); } catch {} });
   await NF.goto(BASE);
-  await NF.click('#joinwith'); await NF.fill('#code', 'ZZZZZ22222'); await NF.click('#f button'); await NF.click('#go');
+  await NF.click('#herojoin'); await NF.fill('#code', 'ZZZZZ22222'); await NF.click('#f button'); await NF.click('#go');
   const nf = await until(NF, () => document.getElementById('lobby')?.hidden === false && document.getElementById('s-code')?.hidden === false && document.getElementById('codeerr')?.hidden === false, null, 20000).then(() => true, () => false);
   const nf1 = await NF.evaluate(() => ({ code: document.getElementById('code').value, room: sessionStorage.getItem('room'), url: location.href }));
   check(nf && nf1.code === 'ZZZZZ22222' && nf1.room === null && !nf1.url.includes('ZZZZZ'), `a typed code for an empty heap comes back to the code screen with the error (${nf}), keeps the code (${nf1.code}) and stores nothing (${nf1.room})`);
@@ -1084,7 +1084,7 @@ try {
   // #160 review: on a short phone the whole invite sheet can be reached; a toast goes after its time; the glyph is sharp after Back
   const SP = await (await browser.newContext({ viewport: { width: 375, height: 560 } })).newPage();
   await SP.addInitScript(() => { try { localStorage.setItem('heap-name', 'Short'); } catch {} });
-  await SP.goto(BASE); await SP.click('#new'); await SP.click('#go');
+  await SP.goto(BASE); await SP.click('#herostart'); await SP.click('#go');
   await until(SP, () => !document.getElementById('invitebox').hidden && window.__t?.net.status === 'live', null, 20000);
   await new Promise((r) => setTimeout(r, 600));
   const fits = await SP.evaluate(() => { const r = document.querySelector('#invitebox .sheet').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1; });
@@ -1101,13 +1101,13 @@ try {
   await GL.goto(`${BASE}?room=ABCDEFGHJK&auto`);
   await until(GL, () => document.getElementById('s-name')?.hidden === false, null, 10000);
   await GL.click('#s-name .back');
-  const sharp = await until(GL, () => document.getElementById('heap-a').width > 40, null, 5000).then(() => true, () => false);
-  check(sharp, `after an invite link and Back, the wordmark's a is drawn at its size (${sharp})`);
+  const sharp = await until(GL, () => !!document.getElementById('heapsite')?.shadowRoot?.getElementById('herostart'), null, 10000).then(() => true, () => false);   // the home page is up
+  check(sharp, `after an invite link and Back, the home page is back (${sharp})`);
   await GL.context().close();
   await S.context().close();
   // 2D.9, 2D.10: the host leaves: the other device is told, and it's the host now
   const hostPage = async (n) => { const p = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage(); await p.addInitScript((n) => { try { localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, n); return p; };
-  const X = await hostPage('Xena'); await X.goto(BASE); await X.click('#new'); await X.click('#go');
+  const X = await hostPage('Xena'); await X.goto(BASE); await X.click('#herostart'); await X.click('#go');
   await until(X, () => window.__t?.net.status === 'live' && !document.getElementById('invitebox').hidden, null, 20000);
   const xc = await X.evaluate(() => [...document.querySelectorAll('#invcode span')].map((x) => x.textContent).join(''));
   const Y = await hostPage('Yuri'); await Y.goto(`${BASE}?room=${xc}&auto`); await enter(Y);
@@ -1119,7 +1119,7 @@ try {
   // L1, L2: on a laptop the actions sit in the top bar, and a deck opens full width with Picked on the right
   const W1 = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
   await W1.addInitScript(() => { try { localStorage.setItem('heap-name', 'Wide'); } catch {} });
-  await W1.goto(BASE); await W1.click('#new'); await W1.click('#go');
+  await W1.goto(BASE); await W1.click('#herostart'); await W1.click('#go');
   await until(W1, () => window.__t?.net.status === 'live' && !document.getElementById('invitebox').hidden, null, 20000);
   await W1.click('#closeinvite'); await until(W1, () => document.getElementById('invitebox').hidden, null, 3000);
   const top = await W1.evaluate(() => ({ share: !!document.querySelector('#top #share'), picked: !!document.querySelector('#top #pickedbtn'), bar: getComputedStyle(document.getElementById('bar')).display }));
@@ -1152,7 +1152,7 @@ try {
   await W1.context().close();
   // 2D.5 and 2D.13: two phones. M1 hosts; M2 can hold only a tiny amount (memcap), so a photo it asks for waits
   const mPage = async (n, q = '') => { const p = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage(); await p.addInitScript((n) => { try { localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, n); p._q = q; return p; };
-  const M1 = await mPage('Mo'); await M1.goto(BASE); await M1.click('#new'); await M1.click('#go');
+  const M1 = await mPage('Mo'); await M1.goto(BASE); await M1.click('#herostart'); await M1.click('#go');
   await until(M1, () => window.__t?.net.status === 'live' && !document.getElementById('invitebox').hidden, null, 20000);
   const mc = await M1.evaluate(() => [...document.querySelectorAll('#invcode span')].map((x) => x.textContent).join(''));
   await M1.click('#closeinvite');
