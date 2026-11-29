@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icon-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>heap · share side by side</title>
 <meta name="description" content="Put phones, tablets and laptops next to each other. Drag a photo across, it lands on theirs.">
@@ -11,7 +13,8 @@
   @font-face { font-family: 'Schibsted Grotesk'; font-weight: 700; font-display: swap; src: url(vendor/fonts/schibsted-grotesk-latin-700-normal.woff2) format('woff2'); }
   @font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url(vendor/fonts/anton-latin-400-normal.woff2) format('woff2'); }
   /* heap colours (rebrand epic, issue 156): charcoal on soft white; photos bring the colour */
-  :root { --dots: var(--paper) radial-gradient(var(--line) 1.3px, transparent 1.4px) 0 0 / 24px 24px;   /* the website's dot grid */
+  :root { --field: #FFFFFF;   /* a text box while you type */
+    --dots: var(--paper) radial-gradient(var(--line) 1.3px, transparent 1.4px) 0 0 / 24px 24px;   /* the website's dot grid */
     --ink: #382A2B; --paper: #F6F3F2; --text-mid: #6E5E5F; --line: #E4DEDC; --scrim: #382A2BB3;
     --ui: 'Schibsted Grotesk', system-ui, sans-serif; --display: 'Anton', 'Schibsted Grotesk', sans-serif; }
   html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden;
@@ -102,7 +105,8 @@
   #f .codebox input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; padding: 0; border: 0; }
   #nf input { font: 500 22px var(--ui); letter-spacing: 0; text-transform: none; }
   #f button, #nf button { margin-top: auto; font: 400 26px/1 var(--display); text-transform: uppercase; padding: 18px; border-radius: 22px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
-  #f input:focus-visible, #nf input:focus-visible, #lobby .back:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  #f input:focus-visible, #nf input:focus-visible { outline: none; border-width: 3px; padding: 13px 15px; background: var(--field); }   /* one border, thicker while you type (owner, 29 Nov) */
+  #lobby .back:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
   /* invite: a bottom sheet with the code in tiles, the QR and the link (component lab, pick 16) */
   #invitebox { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); z-index: 4; }
   #invitebox .sheet { width: min(100%, 460px); box-sizing: border-box; max-height: calc(100dvh - 12px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-bottom: 0;

@@ -8,7 +8,8 @@ const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
 const css = (html.match(/<style>([\s\S]*?)<\/style>/) || [, ''])[1];
 
 test('a text box has one border: 2px, then 3px with a white fill while you type, and no outline ring', () => {
-  assert.match(css, /#f input:focus-visible, #nf input:focus-visible \{ outline: none; border-width: 3px; padding: 13px 15px; background: #fff; \}/);
+  assert.match(css, /#f input:focus-visible, #nf input:focus-visible \{ outline: none; border-width: 3px; padding: 13px 15px; background: var\(--field\); \}/);
+  assert.match(css, /--field: #FFFFFF;/);
   assert.doesNotMatch(css, /#f input:focus-visible, #nf input:focus-visible, #lobby \.back:focus-visible \{ outline: 3px/);
 });
 
