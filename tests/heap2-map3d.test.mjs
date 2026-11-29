@@ -31,7 +31,7 @@ test('map3d.js draws with the vendored three.js and lets go of what it drew befo
 
 test('three.js loads only when needed, and the 2D map stays if it can’t', () => {
   assert.match(html, /const MAP3D = \{ render: null, anchors: \[\], tried: false \};/);
-  assert.match(html, /if \(!MAP3D\.tried\) \{ MAP3D\.tried = true; import\('\.\/map3d\.js'\)\.then\(\(m\) => \{ MAP3D\.render = m\.render3d; \}\)\.catch\(\(e\) => console\.warn\('heap: 3D map unavailable', e\)\); \}/);
+  assert.match(html, /if \(!MAP3D\.tried\) \{ MAP3D\.tried = true; import\('\.\/map3d\.js'\)\.then\(\(m\) => \{ MAP3D\.render = m\.render3d;[^}]*\}\)\.catch\(\(e\) => console\.warn\('heap: 3D map unavailable', e\)\); \}/);
   assert.match(html, /if \(MAP3D\.render\) \{   \/\/ the website's 3D devices/);
   assert.match(html, /try \{[\s\S]{0,400}MAP3D\.render\(tiles\.map/, 'a WebGL failure drops back to 2D');
   assert.match(html, /\} catch \(e\) \{ MAP3D\.render = null; console\.warn\('heap: 3D map failed, drawing in 2D', e\); \}/);

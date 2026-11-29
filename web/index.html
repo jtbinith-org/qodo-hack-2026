@@ -2222,7 +2222,7 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
   const tiles = tilesFor(cv, lay), apart = tiles.filter((t) => !t.joined);
   if (drag) for (const t of tiles) if (t.id === drag.k) { t.x += drag.dx; t.y += drag.dy; }   // the screen being dragged follows the finger
-  if (!MAP3D.tried) { MAP3D.tried = true; import('./map3d.js').then((m) => { MAP3D.render = m.render3d; }).catch((e) => console.warn('heap: 3D map unavailable', e)); }
+  if (!MAP3D.tried) { MAP3D.tried = true; import('./map3d.js').then((m) => { MAP3D.render = m.render3d; if (!$('mapbox').hidden) drawMap($('mapcv')); }).catch((e) => console.warn('heap: 3D map unavailable', e)); }
   if (MAP3D.render) {   // the website's 3D devices
     try {
       const img = MAP3D.render(tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, kind: deviceKind(sizeOf(t.id)), mine: t.id === id, lit: t.id === hot, front: !!(drag && t.id === drag.k), joined: t.joined })),
@@ -2270,7 +2270,7 @@ addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv'));
 let miniT = 0, miniSig = '';
 function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
   if (!showMini()) return;
-  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path]);
+  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path, !!MAP3D.render]);
   if (sig === miniSig) return; miniSig = sig;   // nothing on it changed: no need to draw it again
   const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
 requestAnimationFrame(miniLoop);
