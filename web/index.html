@@ -2269,10 +2269,12 @@ $('mmopen').onclick = openMap; $('minicv').onclick = openMap;
 WIDE.addEventListener('change', showMini);
 addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv')); });   // the open map keeps sharp when the window changes size (Qodo on #194)
 let miniT = 0, miniSig = '';
-function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
+function miniLoop(now) { requestAnimationFrame(miniLoop); const snapping = !!snap && snapK() < 1;
+  if (snapping && !$('mapbox').hidden && !mapDrag && !mapPlan) drawMap($('mapcv'));   // the screen that joined slides in on the open map
+  if (!net || (!snapping && now - miniT < 250)) return; miniT = now;
   if (!showMini()) return;
   const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path, !!MAP3D.render]);
-  if (sig === miniSig) return; miniSig = sig;   // nothing on it changed: no need to draw it again
+  if (sig === miniSig && !snapping) return; miniSig = sig;   // nothing on it changed: no need to draw it again
   const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
 requestAnimationFrame(miniLoop);
 // arrange screens (4.7): which screen, next to which, which side. Anyone can move their own; the host can move anyone's (they're asked first)
