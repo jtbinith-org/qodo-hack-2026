@@ -964,7 +964,7 @@ import { heapTitle, heapSub, initials, batchLine, landingState, countdown, END_G
 import { groupDecks, deckSpot } from './decks.js';
 import { mb, pickSummary, pickLine, toFetch } from './picks.js';
 import { velocity, glideAt, landing } from './flick.js';
-import { deviceKind, mapTiles, edgeLabels, proposeJoin, sideWords, dropSide } from './map.js';
+import { deviceKind, mapTiles, rowTiles, edgeLabels, proposeJoin, sideWords, dropSide } from './map.js';
 import { sendingLine, tookBack, comeBack, fits, memLine } from './edges.js';
 import { deckLabel, deckRow, say, progressStep, SHORTCUTS, keyAction, nextByRect } from './a11y.js';
 import { nameKey, nameTaken, isIn, waitingFor, overLimit, trimAdmits, openFor, rememberOpen, forgetOpen } from './gate.js';
@@ -2173,6 +2173,13 @@ const mapSizes = () => Object.fromEntries([id, ...others()].map((k) => [k, sizeO
 function previewLayout(j) { const sz = mapSizes(); return solveLayout(Object.keys(sz), addJoins(net.joins, [j], sz), sz); }
 function tilesFor(cv, lay = layout) {
   const r = cv.getBoundingClientRect(), sz = mapSizes();
+  if (MAP3D.render) {   // the 3D devices: room above for laptop lids, a name under each screen, centred
+    const pad = 34, ts = rowTiles(Object.keys(sz), lay, sz, id, { w: r.width - pad * 2, h: r.height - 28 });
+    if (!ts.length) return ts;
+    const x1 = Math.max(...ts.map((t) => t.x + t.w)), y1 = Math.max(...ts.map((t) => t.y + t.h));
+    const ox = Math.max(pad, (r.width - x1) / 2), oy = Math.max(22, (r.height - 18 - y1) / 2);
+    return ts.map((t) => ({ ...t, x: t.x + ox, y: t.y + oy, name: nameOf(t.id) }));
+  }
   // room round the edge for each device's shadow and thickness, and the whole arrangement centred (heap2)
   const pad = 14, top = 8, below = (t) => t.y + t.h + Math.min(t.w, t.h) * 0.08;   // a device's thickness and shadow show under its tile
   let k = 1, ts = [];
@@ -2182,6 +2189,9 @@ function tilesFor(cv, lay = layout) {
   const ox = Math.max(pad, (r.width - x1) / 2), oy = Math.max(top, (r.height - 10 - y1) / 2);
   return ts.map((t) => ({ ...t, x: t.x + ox, y: t.y + oy, name: nameOf(t.id) }));
 }
+// heap2 part 5: the map's screens as the website's 3D devices (map3d.js, three.js), loaded the first time a map is
+// drawn. Without WebGL, or if it fails, the 2D drawing below stays
+const MAP3D = { render: null, anchors: [], tried: false };
 // heap2: each screen drawn like the website's devices: a soft white body with an ink outline and a little thickness
 // under it, a dark screen; laptops get a base with a keyboard. Mine shows the heap a; a lit one goes grey
 const MAP_COL = { deck: '#DCD3D1', keys: '#E4DEDC', screen: '#2E2324', shadow: 'rgba(56,42,43,.14)', label: 'rgba(246,243,242,.92)' };
@@ -2212,6 +2222,21 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
   const tiles = tilesFor(cv, lay), apart = tiles.filter((t) => !t.joined);
   if (drag) for (const t of tiles) if (t.id === drag.k) { t.x += drag.dx; t.y += drag.dy; }   // the screen being dragged follows the finger
+  if (!MAP3D.tried) { MAP3D.tried = true; import('./map3d.js').then((m) => { MAP3D.render = m.render3d; if (!$('mapbox').hidden) drawMap($('mapcv')); }).catch((e) => console.warn('heap: 3D map unavailable', e)); }
+  if (MAP3D.render) {   // the website's 3D devices
+    try {
+      const img = MAP3D.render(tiles.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, kind: deviceKind(sizeOf(t.id)), mine: t.id === id, lit: t.id === hot, front: !!(drag && t.id === drag.k), joined: t.joined })),
+        Math.round(r.width), Math.round(r.height), { dpr: d, a: MAP_A.path });
+      MAP3D.anchors = img.anchors; g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(img.canvas, 0, 0, cv.width, cv.height); g.setTransform(d, 0, 0, d, 0, 0);
+      // each name just under where its device shows (the 3D view reports that), one "Not joined" over the ones apart
+      g.textAlign = 'center'; g.textBaseline = 'top';
+      tiles.forEach((t, i) => { let txt = t.id === id ? 'You' : t.name; g.font = `700 11px ${T.ui}`; const a = MAP3D.anchors[i] || { x: t.x + t.w / 2, y: t.y + t.h, w: t.w };
+        const max = Math.max(a.w + 14, 46); while (g.measureText(txt).width > max && txt.length > 2) txt = txt.slice(0, -2) + '…';
+        g.fillStyle = T.ink; g.fillText(txt, a.x, a.y + 5); });
+      if (apart.length && cv.id !== 'minicv') { g.font = `700 10px ${T.ui}`; g.fillStyle = T.mid; g.textAlign = 'left'; g.fillText('NOT JOINED', apart[0].x, apart[0].y - 15); }
+      g.textAlign = 'left'; return tiles;
+    } catch (e) { MAP3D.render = null; console.warn('heap: 3D map failed, drawing in 2D', e); return drawMap(cv, hot, lay, drag); }
+  }
   g.textBaseline = 'middle';
   if (apart.length) { g.font = `500 10px ${T.ui}`; g.fillStyle = T.mid; g.textBaseline = 'top'; g.fillText('Not joined', apart[0].x, apart[0].y - 13); g.textBaseline = 'middle'; }
   for (const t of tiles) {
@@ -2245,7 +2270,7 @@ addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv'));
 let miniT = 0, miniSig = '';
 function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
   if (!showMini()) return;
-  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path]);
+  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path, !!MAP3D.render]);
   if (sig === miniSig) return; miniSig = sig;   // nothing on it changed: no need to draw it again
   const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
 requestAnimationFrame(miniLoop);

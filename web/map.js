@@ -54,3 +54,26 @@ export function dropSide(pt, t) {
   const dx = (pt.x - (t.x + t.w / 2)) / t.w, dy = (pt.y - (t.y + t.h / 2)) / t.h;
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'below' : 'above');
 }
+
+// heap2 (owner, 29 Nov), for the 3D map: my joined group as it really sits, then every screen that isn't joined in
+// rows beside and below it, all at one scale, with room under each row for names. A laptop's keyboard shows below
+// its screen, so it takes a bit more height. Tries smaller scales until it fits; in a box too small, the last try
+export function rowTiles(ids, lay, sz, me, box) {
+  const g = (k) => (lay.group[k] || k) === (lay.group[me] || me), pos = (k) => lay.pos[k] || [0, 0];
+  const joined = ids.filter((k) => sz[k] && g(k)), apart = ids.filter((k) => sz[k] && !g(k)), GAP = 0.06, LAB = 34, HEAD = 18;
+  if (!joined.length) return [];
+  const x0 = Math.min(...joined.map((k) => pos(k)[0])), y0 = Math.min(...joined.map((k) => pos(k)[1]));
+  const eh = (k) => sz[k].h * (deviceKind(sz[k]) === 'laptop' ? 1.55 : 1);
+  const JW = Math.max(...joined.map((k) => pos(k)[0] + sz[k].w)) - x0, JH = Math.max(...joined.map((k) => pos(k)[1] + eh(k))) - y0, unit = Math.max(JW, JH);
+  let out = [];
+  for (let s = Math.min(box.w / JW, Math.max(1, box.h - LAB) / JH); s > 1e-4; s *= 0.94) {
+    const gap = unit * GAP * s; out = joined.map((k) => ({ id: k, x: (pos(k)[0] - x0) * s, y: (pos(k)[1] - y0) * s, w: sz[k].w * s, h: sz[k].h * s, joined: true }));
+    let x = JW * s + gap * 1.4, y = apart.length ? HEAD : 0, rowH = 0, ok = true; const xs = x;
+    for (const k of apart) { const w = sz[k].w * s, h = sz[k].h * s, he = eh(k) * s;
+      if (x + w > box.w && x > xs) { x = xs; y += rowH + LAB + 4; rowH = 0; }
+      if (x + w > box.w) { ok = false; break; }
+      out.push({ id: k, x, y, w, h, joined: false }); x += w + gap; rowH = Math.max(rowH, he); }
+    if (ok && Math.max(JH * s, y + rowH) + LAB <= box.h) return out;
+  }
+  return out;
+}

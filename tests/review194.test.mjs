@@ -24,5 +24,5 @@ test('4: the full map redraws once the heap a has loaded', () => {
 });
 
 test('5: the corner map redraws when the screen scale changes', () => {
-  assert.match(html, /\$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path\]\)/);
+  assert.match(html, /\$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path[,\]]/);
 });
