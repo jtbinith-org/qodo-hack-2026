@@ -2237,14 +2237,17 @@ function openMap() {
 }
 // on a laptop Map switches the corner panel (remembered); on a phone it opens the map as before (heap2)
 let miniOn = (() => { try { return localStorage.getItem('heap-minimap') !== 'off'; } catch { return true; } })();
-function showMini() { const on = WIDE.matches && miniOn && !$('top').hidden; $('minimap').hidden = !on; $('mapbtn').setAttribute('aria-pressed', WIDE.matches ? String(miniOn) : 'false'); return on; }
+function showMini() { const on = WIDE.matches && miniOn && !$('top').hidden; if (on && $('minimap').hidden) miniSig = ''; $('minimap').hidden = !on; $('mapbtn').setAttribute('aria-pressed', WIDE.matches ? String(miniOn) : 'false'); return on; }
 $('mapbtn').onclick = () => { if (!WIDE.matches) return openMap(); miniOn = !miniOn; try { localStorage.setItem('heap-minimap', miniOn ? 'on' : 'off'); } catch {} showMini(); };
 $('mmopen').onclick = openMap; $('minicv').onclick = openMap;
 WIDE.addEventListener('change', showMini);
 addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv')); });   // the open map keeps sharp when the window changes size (Qodo on #194)
-let miniT = 0;
+let miniT = 0, miniSig = '';
 function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
-  if (!showMini()) return; const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
+  if (!showMini()) return;
+  const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, !!MAP_A.path]);
+  if (sig === miniSig) return; miniSig = sig;   // nothing on it changed: no need to draw it again
+  const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
 requestAnimationFrame(miniLoop);
 // arrange screens (4.7): which screen, next to which, which side. Anyone can move their own; the host can move anyone's (they're asked first)
 let arr = {};
