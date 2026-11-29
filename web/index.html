@@ -590,6 +590,10 @@
     #menubox #peoplebtn { border-bottom: 0; }
   }
 
+  /* just above 1000px there's less room: no wordmark and the short Join, and the title gives way first (Qodo) */
+  #top .title { min-width: 0; overflow: hidden; } #top .title b, #top .title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (min-width: 1000px) and (max-width: 1199px) { .topmark { display: none !important; } #top #joinbtn .long { display: none !important; } #top #joinbtn .short { display: inline !important; } }
+  #menubox .sheet { max-height: calc(100dvh - 12px); overflow-y: auto; overscroll-behavior: contain; }   /* the grouped menu scrolls on a short phone */
 </style>
 </head>
 <body>
