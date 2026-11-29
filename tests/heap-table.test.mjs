@@ -59,10 +59,11 @@ test('the header is filled from the room, as text', () => {
   assert.match(html, /if \(ev !== 'peers'\) return;[\s\S]{0,200}showHeader\(\)/, 'updates as people join and leave');
 });
 
-test('decks on the table: a stack per person with a name and count pill, no loose photos', () => {
+test('decks on the heap: a stack per person with whose it is and a count tab, no loose photos', () => {
   const frame = (html.match(/function frame\(\) {([\s\S]*?)\n}\nframe\(\);/) || [, ''])[1];
   assert.match(frame, /groupDecks\(visiblePrints\(\)\)/, 'drawn deck by deck, without hidden or blocked people');
-  assert.match(frame, /deck\.pids\.length > 1 \? `\$\{who\} \$\{deck\.pids\.length\}`/, 'the pill says whose and how many');
+  assert.match(frame, /deck\.pids\.length > 1 \? who :/, 'the pill says whose');
+  assert.match(frame, /ctx\.fillText\(String\(deck\.pids\.length\), tx, ty \+ 1\)/, 'and the count tab says how many (heap2)');
   assert.match(html, /function addFiles\([\s\S]*?deckSpot\(prints, id/, 'what I share goes on my deck');
   assert.match(html, /t: 'moves', pids: /, 'a deck moves as one message');
   assert.match(html, /m\.t === 'moves'[\s\S]{0,80}validMoves\(m\)/, 'checked when it arrives');
@@ -180,7 +181,7 @@ test('an invite link asks for your name (pre-filled), a reload of your heap does
 
 test('a Join button in the header, one tap to join a screen', () => {
   const top = (html.match(/<header id="top"[^>]*>([\s\S]*?)<\/header>/) || [, ''])[1];
-  assert.match(top, /<button id="joinbtn" type="button"[^>]*>Join<\/button>\s*<button id="people"/);
+  assert.match(top, /<button id="joinbtn" type="button"[^>]*>[\s\S]*?<span class="short">Join<\/span><\/button>/, 'Join on a phone, Join a screen on a laptop (heap2)');
   assert.match(html, /\$\('joinbtn'\)\.onclick = openJoin/);
 });
 
