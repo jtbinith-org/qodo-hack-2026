@@ -34,3 +34,12 @@ test('the menu: Screens, People, View, Photos, then leaving and ending apart; th
   assert.match(menu, /<input id="keep" type="checkbox" role="switch">/);
   assert.match(css, /#menubox #keep \{ appearance: none;/);
 });
+
+test('just above 1000px the bar drops the wordmark and the long Join label so everything fits (Qodo on #192)', () => {
+  assert.match(css, /@media \(min-width: 1000px\) and \(max-width: 1199px\) \{ \.topmark \{ display: none !important; \} #top #joinbtn \.long \{ display: none !important; \} #top #joinbtn \.short \{ display: inline !important; \} \}/);
+  assert.match(css, /#top \.title \{[^}]*min-width: 0;/);
+});
+
+test('the menu scrolls on a short phone instead of running off the top (Qodo on #192)', () => {
+  assert.match(css, /#menubox \.sheet \{[^}]*max-height: calc\(100dvh - 12px\); overflow-y: auto; overscroll-behavior: contain;/);
+});
