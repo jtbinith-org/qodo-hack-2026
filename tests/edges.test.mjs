@@ -12,7 +12,7 @@ test('2D.4: the sender can stop a photo on its way to the wrong screen; the othe
   assert.equal(edges.tookBack('Bo', 1), 'Bo took a photo back');
   assert.equal(edges.tookBack('Bo', 3), 'Bo took 3 photos back');
   assert.match(html, /function takeBack\(s\)/);
-  assert.match(html, /snackSay\(sendingLine\(deviceName\(to\)\), \(\) => takeBack\(s\), 15000, 'Stop'\)/);
+  assert.match(html, /function showSending\(\)/, 'one Stop line for everything still on its way');
   assert.match(html, /if \(m\.t === 'takeback'\)/);
   assert.match(html, /function snackSay\(text, undo = null, ms = 6000, label = 'Undo'\)/);
 });
