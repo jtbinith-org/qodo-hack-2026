@@ -35,3 +35,8 @@ test('from 700px up every pop-up opens centred, fully rounded, with no handle', 
   assert.match(css, /\.pop:not\(\[hidden\]\) \.sheet \{ animation: pop-in/);
   assert.match(css, /@media \(min-width: 700px\) and \(prefers-reduced-motion: reduce\) \{ \.pop:not\(\[hidden\]\) \.sheet, \.pop\.out \.sheet \{ animation: none !important; \} \}/);
 });
+
+test('on a narrow phone the bar’s two buttons shrink to fit instead of running off the screen (Qodo on #190)', () => {
+  assert.match(css, /#bar label, #bar button \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; \}/);
+  assert.match(css, /@media \(max-width: 380px\) \{ #bar label, #bar button \{ font-size: 17px; padding: 13px 12px 12px; \} \}/);
+});

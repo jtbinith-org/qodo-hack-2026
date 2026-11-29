@@ -501,6 +501,8 @@
   #top #joinbtn, #allphotos, #getall, #closereview, #jointry, #joincancel, #mapjoin, #mapclose, #waitcancel, #checkyes, #checkno, #warnleave, #warnstay, #blockyes, #blockno, #leaveclear, #leavestay, #losttry, #lostleave, #clearednew, #clearedhome, #textshare, #shareclose, #kindrow #kindbtn, #mapmove, #maparrange, #paircopy, #rejoinkeep, #rejoinnew, #mapaskgo, #hostok, #endyes, #endno, #unsavedsave, #unsavedleave, #endednew, #endedhome, #memsave, .copyrow button, .pills button { font-family: var(--display) !important; font-weight: 400 !important; text-transform: uppercase; letter-spacing: .02em; font-size: 19px !important; line-height: 1 !important; border-radius: 14px; }
   .copyrow button, #paircopy, #kindrow #kindbtn, #top #joinbtn, #allphotos, #mapaskgo, #memsave { font-size: 16px !important; border-radius: 11px; }
   #bar label, #bar button { font: 400 21px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; border-radius: 14px; padding: 15px 18px 14px; }
+  #bar label, #bar button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* they shrink to fit a narrow phone (Qodo) */
+  @media (max-width: 380px) { #bar label, #bar button { font-size: 17px; padding: 13px 12px 12px; } }
   #f button, #nf button { border-radius: 16px; }
   #top #mapbtn { font: 400 16px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; padding: 7px 11px 6px; border-width: 2px; }
   @media (min-width: 1000px) { #top #topacts button { font: 400 18px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; padding: 10px 16px 9px; } }
