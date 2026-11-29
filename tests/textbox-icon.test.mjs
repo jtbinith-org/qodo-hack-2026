@@ -7,8 +7,10 @@ import { readFileSync, existsSync } from 'node:fs';
 const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
 const css = (html.match(/<style>([\s\S]*?)<\/style>/) || [, ''])[1];
 
-test('a text box has one border: 2px, then 3px with a white fill while you type, and no outline ring', () => {
-  assert.match(css, /#f input:focus-visible, #nf input:focus-visible \{ outline: none; border-width: 3px; padding: 13px 15px; background: var\(--field\); \}/);
+test('a text box has one border: 2px, then 4px with a white fill while you type, and no outline ring', () => {
+  // 2px more ink all round is a clear focus change (Qodo on #187); the code's hidden input keeps its own rule, the boxes over it show focus
+  assert.match(css, /#nf input:focus-visible \{ outline: none; border-width: 4px; padding: 12px 14px; background: var\(--field\); \}/);
+  assert.doesNotMatch(css, /#f input:focus-visible[^{]*\{ outline: none/);
   assert.match(css, /--field: #FFFFFF;/);
   assert.doesNotMatch(css, /#f input:focus-visible, #nf input:focus-visible, #lobby \.back:focus-visible \{ outline: 3px/);
 });
