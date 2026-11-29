@@ -670,7 +670,7 @@
     padding: 10px 14px; border-radius: 14px; background: var(--ink); color: var(--paper); font: 700 15px/1.3 var(--ui); pointer-events: none; }
   #demohint i { font-style: normal; font-size: 28px; line-height: 1; animation: demo-nudge 1.1s ease-in-out infinite; }
   @keyframes demo-nudge { 50% { transform: translateX(8px); } }
-  /* my stack open (#215): it leaves Sam's phone in sight and the hint shows over it, beside the phone */
+  /* my stack open (issue 215): it leaves Sam's phone in sight and the hint shows over it, beside the phone */
   body.demo #deckbox { right: var(--demo-side); }
   @media (min-width: 1000px) { body.demo #deckbox { top: calc(66px + var(--demo-top)); } }   /* below the top bar, as on any table */
   #demohint.open { z-index: 6; max-width: min(300px, calc(100vw - var(--demo-side) - 40px)); }

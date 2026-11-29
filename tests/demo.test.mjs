@@ -385,5 +385,5 @@ test('the demo hint teaches opening my stack, then dragging one photo from it', 
   assert.match(html, /<div id="demohint" hidden><span>Your turn: tap your stack to open it<\/span><i aria-hidden="true">←<\/i><\/div>/);
   assert.match(html, /const HINT = \{ shut: \['Your turn: tap your stack to open it', '←'\], open: \['Now drag one photo onto Sam’s phone\. Only that one goes across', '→'\] \};/);
   assert.match(html, /new MutationObserver\(hintStep\)\.observe\(\$\('deckbox'\), \{ attributes: true, attributeFilter: \['hidden'\] \}\);/, 'the hint changes when the stack opens or closes');
-  assert.match(html, /function hintStep\(\) \{ const \[t, arrow\] = \$\('deckbox'\)\.hidden \? HINT\.shut : HINT\.open;/);
+  // what the hint does in a real browser is in demo-drag.test.mjs
 });
