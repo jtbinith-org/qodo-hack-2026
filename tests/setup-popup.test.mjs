@@ -48,3 +48,7 @@ test('centred on a laptop, a sheet from the bottom on a phone, in the website’
   assert.match(css, /#setuptabs button\[aria-selected="true"\] \{[^}]*background: var\(--paper\)/);
   assert.match(css, /#setup \.step \{[^}]*min-height: 0/);
 });
+
+test('the tabs are numbered by what is shown: Start a heap’s only tab is 1 Name (owner, 29 Nov)', () => {
+  assert.match(html, /if \(i >= 0\) b\.querySelector\('b'\)\.textContent = String\(i \+ 1\);   \/\/ numbered among the tabs shown/);
+});
