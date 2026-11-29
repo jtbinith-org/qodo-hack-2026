@@ -31,3 +31,8 @@ test('screens on the map are drawn like the website’s devices; the full map is
   assert.match(html, /const H = drawDevice\(g, t, kind, mine, lit\);/);
   assert.match(css, /@media \(min-width: 700px\) \{ #mapbox \.sheet \{ width: min\(860px, calc\(100vw - 48px\)\) !important; \} #mapcv \{ height: min\(420px, 48vh\); \} \}/);
 });
+
+test('the map leaves room round each device and centres the arrangement', () => {
+  assert.match(html, /const pad = 14, top = 8, below = \(t\) => t\.y \+ t\.h \+ Math\.min\(t\.w, t\.h\) \* 0\.08;/);
+  assert.match(html, /while \(ts\.length && Math\.max\(\.\.\.ts\.map\(below\)\) > r\.height - top - 6 && k > 0\.4\);/, 'smaller until the bottom of every device shows');
+});

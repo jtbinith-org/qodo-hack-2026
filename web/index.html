@@ -528,6 +528,19 @@
     .pop.out .sheet { animation: pop-out .16s ease-in forwards !important; }
   }
   @media (min-width: 700px) and (prefers-reduced-motion: reduce) { .pop:not([hidden]) .sheet, .pop.out .sheet { animation: none !important; } }
+  /* heap2 part 4 (owner, 29 Nov): the map. A corner panel on laptops, switched by the Map button; a bigger full map */
+  #minimap { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: 380px; box-sizing: border-box; padding: 12px 12px 10px; border: 2px solid var(--ink); border-radius: 16px;
+    background: var(--paper); display: grid; gap: 8px; }
+  #minimap[hidden] { display: none; }
+  #minimap .mmhead { display: flex; align-items: center; gap: 8px; }
+  #minimap .mmhead b { font: 400 18px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+  #minimap .mmhead span { font-size: 13px; color: var(--text-mid); margin-right: auto; }
+  #mmopen { font: 400 15px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; padding: 7px 10px 6px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper); color: var(--ink); cursor: pointer; }
+  #minicv { width: 100%; height: 200px; display: block; cursor: pointer; border-radius: 10px; background: var(--paper) radial-gradient(var(--line) 1.1px, transparent 1.2px) 0 0 / 14px 14px; }
+  #mapcv { background: var(--paper) radial-gradient(var(--line) 1.2px, transparent 1.3px) 0 0 / 16px 16px; border: 1.5px solid var(--line); height: 220px; }
+  #top #mapbtn[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  #top #mapbtn[aria-pressed="true"] i { border-color: var(--paper); box-shadow: 6px 3px 0 -1.5px var(--ink), 6px 3px 0 0 var(--paper); }
+  @media (min-width: 700px) { #mapbox .sheet { width: min(860px, calc(100vw - 48px)) !important; } #mapcv { height: min(420px, 48vh); } }
 </style>
 </head>
 <body>
@@ -571,6 +584,7 @@
   <button type="button" id="maparrange" hidden>Use a list instead</button>
   <button type="button" id="mapclose">Close</button>
 </div></div><!-- /mapbox -->
+<aside id="minimap" hidden aria-label="Map of the screens"><div class="mmhead"><b>Screens</b><span id="mmcount"></span><button type="button" id="mmopen">Arrange</button></div><canvas id="minicv"></canvas></aside>
 <div id="dropmap" hidden><small>Or drop on the map</small><canvas id="dropcv"></canvas></div>
 <div id="askbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="asktitle">
   <span class="handle" aria-hidden="true"></span>
@@ -2075,7 +2089,37 @@ const mapSizes = () => Object.fromEntries([id, ...others()].map((k) => [k, sizeO
 function previewLayout(j) { const sz = mapSizes(); return solveLayout(Object.keys(sz), addJoins(net.joins, [j], sz), sz); }
 function tilesFor(cv, lay = layout) {
   const r = cv.getBoundingClientRect(), sz = mapSizes();
-  return mapTiles(Object.keys(sz), lay, sz, id, { w: r.width - 16, h: r.height - 16 }).map((t) => ({ ...t, x: t.x + 8, y: t.y + 8, name: nameOf(t.id) }));
+  // room round the edge for each device's shadow and thickness, and the whole arrangement centred (heap2)
+  const pad = 14, top = 8, below = (t) => t.y + t.h + Math.min(t.w, t.h) * 0.08;   // a device's thickness and shadow show under its tile
+  let k = 1, ts = [];
+  do { ts = mapTiles(Object.keys(sz), lay, sz, id, { w: (r.width - pad * 2) * k, h: (r.height - top - 20) * k }, 22, 14); k *= 0.92; } while (ts.length && Math.max(...ts.map(below)) > r.height - top - 6 && k > 0.4);
+  if (!ts.length) return ts;
+  const x1 = Math.max(...ts.map((t) => t.x + t.w)), y1 = Math.max(...ts.map((t) => t.y + t.h));
+  const ox = Math.max(pad, (r.width - x1) / 2), oy = Math.max(top, (r.height - 10 - y1) / 2);
+  return ts.map((t) => ({ ...t, x: t.x + ox, y: t.y + oy, name: nameOf(t.id) }));
+}
+// heap2: each screen drawn like the website's devices: a soft white body with an ink outline and a little thickness
+// under it, a dark screen; laptops get a base with a keyboard. Mine shows the heap a; a lit one goes grey
+const MAP_COL = { deck: '#DCD3D1', keys: '#E4DEDC', screen: '#2E2324', shadow: 'rgba(56,42,43,.14)', label: 'rgba(246,243,242,.92)' };
+const MAP_A = (() => { const o = { path: null }; fetch('img/a.svg').then((r) => r.text()).then((t) => { o.path = new Path2D([...t.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); }).catch(() => {}); return o; })();
+function drawDevice(g, t, kind, mine, lit) {
+  const s = Math.min(t.w, t.h), r = Math.max(3, s * (kind === 'phone' ? 0.16 : 0.08)), lip = Math.max(2, s * 0.045), bez = Math.max(2.5, s * (kind === 'phone' ? 0.07 : 0.055));
+  const baseH = kind === 'laptop' ? Math.max(4, t.h * 0.12) : 0, H = t.h - baseH;
+  const body = (x, y, w, h, rad) => { g.beginPath(); rr(g, x, y, w, h, rad); };
+  g.save();
+  g.fillStyle = MAP_COL.shadow; body(t.x + lip * 1.4, t.y + lip * 2, t.w, t.h, r); g.fill();
+  g.lineWidth = 1.8; g.strokeStyle = T.ink; g.setLineDash(t.joined ? [] : [4, 3]);
+  if (kind === 'laptop') { const bx = t.x + 1, bw = t.w - 2;
+    g.fillStyle = MAP_COL.deck; body(bx, t.y + H + lip * 0.6, bw, baseH + lip, r * 0.6); g.fill(); g.stroke();
+    g.fillStyle = T.paper; body(bx, t.y + H - lip * 0.2, bw, baseH, r * 0.6); g.fill(); g.stroke();
+    g.fillStyle = MAP_COL.keys; g.fillRect(t.x + t.w * 0.2, t.y + H + baseH * 0.22, t.w * 0.6, baseH * 0.42); }
+  g.fillStyle = MAP_COL.deck; body(t.x, t.y + lip, t.w, H, r); g.fill(); g.stroke();
+  g.fillStyle = T.paper; body(t.x, t.y, t.w, H, r); g.fill(); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = lit ? T.mid : MAP_COL.screen; body(t.x + bez, t.y + bez, t.w - bez * 2, H - bez * 2, Math.max(1.5, r - bez * 0.6)); g.fill();
+  if (mine && MAP_A.path) { const z = Math.min(t.w, H) * 0.42, k = z / 164; g.save(); g.translate(t.x + t.w / 2 - z / 2, t.y + H / 2 - z / 2 - (s > 60 ? 6 : 0)); g.scale(k, k); g.fillStyle = T.paper; g.fill(MAP_A.path, 'evenodd'); g.restore(); }
+  g.restore();
+  return H;
 }
 function drawMap(cv, hot = null, lay = layout, drag = null) {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
@@ -2083,15 +2127,16 @@ function drawMap(cv, hot = null, lay = layout, drag = null) {
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
   const tiles = tilesFor(cv, lay), apart = tiles.filter((t) => !t.joined);
   if (drag) for (const t of tiles) if (t.id === drag.k) { t.x += drag.dx; t.y += drag.dy; }   // the screen being dragged follows the finger
-  g.font = `500 10px ${T.ui}`; g.textBaseline = 'top';
-  if (apart.length) { g.fillStyle = T.mid; g.fillText('Not joined', apart[0].x, apart[0].y - 13); }
+  g.textBaseline = 'middle';
+  if (apart.length) { g.font = `500 10px ${T.ui}`; g.fillStyle = T.mid; g.textBaseline = 'top'; g.fillText('Not joined', apart[0].x, apart[0].y - 13); g.textBaseline = 'middle'; }
   for (const t of tiles) {
-    const mine = t.id === id, lit = t.id === hot;
-    g.setLineDash(t.joined ? [] : [4, 3]); g.lineWidth = 1.5; g.strokeStyle = T.ink;
-    g.fillStyle = mine ? T.ink : lit ? T.mid : T.paper; g.fillRect(t.x, t.y, t.w, t.h); g.strokeRect(t.x, t.y, t.w, t.h); g.setLineDash([]);
-    g.fillStyle = mine || lit ? T.paper : T.ink;
-    const label = mine ? 'You' : `${t.name} · ${deviceKind(sizeOf(t.id))}`;
-    g.save(); g.beginPath(); g.rect(t.x, t.y, t.w, t.h); g.clip(); g.fillText(label, t.x + 4, t.y + 4); g.restore();
+    const mine = t.id === id, lit = t.id === hot, kind = deviceKind(sizeOf(t.id));
+    const H = drawDevice(g, t, kind, mine, lit);
+    // the name on a small label at the bottom of the screen
+    const label = mine ? 'You' : t.name; g.font = `700 ${t.w < 70 ? 9 : 11}px ${T.ui}`;
+    const lw = Math.min(t.w - 8, g.measureText(label).width + 12), lh = t.w < 70 ? 14 : 18, lx = t.x + t.w / 2 - lw / 2, ly = t.y + H - lh - Math.max(4, Math.min(t.w, H) * 0.09);
+    g.save(); g.beginPath(); rr(g, lx, ly, lw, lh, 5); g.fillStyle = mine ? T.paper : MAP_COL.label; g.fill(); g.clip();
+    g.fillStyle = T.ink; g.textAlign = 'center'; g.fillText(label, t.x + t.w / 2, ly + lh / 2 + 0.5); g.restore(); g.textAlign = 'left';
   }
   return tiles;
 }
@@ -2103,7 +2148,16 @@ function openMap() {
   $('maphint').textContent = !others().length ? '' : net.leader === id ? 'Drag a screen next to another to move it. Each person is asked first.' : 'Drag your screen next to another to move it.';
   openSheet('mapbox'); requestAnimationFrame(() => drawMap($('mapcv')));
 }
-$('mapbtn').onclick = openMap;
+// on a laptop Map switches the corner panel (remembered); on a phone it opens the map as before (heap2)
+let miniOn = (() => { try { return localStorage.getItem('heap-minimap') !== 'off'; } catch { return true; } })();
+function showMini() { const on = WIDE.matches && miniOn && !$('top').hidden; $('minimap').hidden = !on; $('mapbtn').setAttribute('aria-pressed', WIDE.matches ? String(miniOn) : 'false'); return on; }
+$('mapbtn').onclick = () => { if (!WIDE.matches) return openMap(); miniOn = !miniOn; try { localStorage.setItem('heap-minimap', miniOn ? 'on' : 'off'); } catch {} showMini(); };
+$('mmopen').onclick = openMap; $('minicv').onclick = openMap;
+WIDE.addEventListener('change', showMini);
+let miniT = 0;
+function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
+  if (!showMini()) return; const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
+requestAnimationFrame(miniLoop);
 // arrange screens (4.7): which screen, next to which, which side. Anyone can move their own; the host can move anyone's (they're asked first)
 let arr = {};
 function arrangeStep(title, items, note = '') {
