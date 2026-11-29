@@ -4,8 +4,8 @@
 import { addJoins, matchPushes, isValidJoins, removeJoin } from './layout.js';
 import { validPeerMeta, validPing, validPong, validJoined, validRetry, validNoMatch, validSignal, validLayoutAsk, inRoom, cleanName } from './check.js';
 
-const SUPABASE_URL = 'https://aimoujzdcaxkejraattw.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_D8DGNTiXWHRFaoE2ae3ACg_8G8Y_yDS'; // public by design
+const SUPABASE_URL = 'https://nyvutckalryqakntkluw.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_WWjUYI8jl1F4_yvW43gjmw_D85r44LV'; // public by design
 
 const WINDOW = 2000; // two pushes this close in time can pair (ms)
 const LAYOUT_GAP = 1000; // the time keeper answers layout asks at most once in this long (ms)
