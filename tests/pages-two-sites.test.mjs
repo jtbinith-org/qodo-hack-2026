@@ -1,4 +1,5 @@
-// #157: one Pages deploy, two apps. universal sharing stays at the root (frozen at a tag), heap is at /heap/.
+// #157: one Pages deploy, two apps. universal sharing stays at the root (frozen at a tag), heap's home page is at
+// /heap/ and the app at /heap/app/ (29 Nov).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,8 +22,8 @@ test("the root copy is the tag's, not main's", () => {
   assert.ok(!lines.includes('cp -R web/. _site/'), "main's web/ isn't copied to the root");
 });
 
-test("heap at /heap/ is main's web/", () => {
-  assert.ok(lines.includes('cp -R web/. _site/heap/'), "main's web/ is copied to /heap/");
+test("heap at /heap/app/ is main's web/", () => {
+  assert.ok(lines.includes('cp -R web/. _site/heap/app/'), "main's web/ is copied to /heap/app/");
 });
 
 test('the uploaded site is the combined folder, not web/ alone', () => {
@@ -30,8 +31,8 @@ test('the uploaded site is the combined folder, not web/ alone', () => {
   assert.doesNotMatch(wf, /upload-pages-artifact@v3[\s\S]*?path:\s*web\s*$/m);
 });
 
-test('an invite made at /heap/ opens /heap/, and one at the root opens the root', () => {
-  assert.equal(invite.inviteLink('https://jtbinith.github.io/qodo-hack-2026/heap/', 'ABCDEFGHJK'), 'https://jtbinith.github.io/qodo-hack-2026/heap/?room=ABCDEFGHJK&auto');
+test('an invite made at /heap/app/ opens /heap/app/, and one at the root opens the root', () => {
+  assert.equal(invite.inviteLink('https://jtbinith.github.io/qodo-hack-2026/heap/app/', 'ABCDEFGHJK'), 'https://jtbinith.github.io/qodo-hack-2026/heap/app/?room=ABCDEFGHJK&auto');
   assert.equal(invite.inviteLink('https://jtbinith.github.io/qodo-hack-2026/', 'ABCDEFGHJK'), 'https://jtbinith.github.io/qodo-hack-2026/?room=ABCDEFGHJK&auto');
 });
 

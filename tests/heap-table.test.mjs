@@ -68,12 +68,12 @@ test('decks on the table: a stack per person with a name and count pill, no loos
   assert.match(html, /m\.t === 'moves'[\s\S]{0,80}validMoves\(m\)/, 'checked when it arrives');
 });
 
-test('the deck sheet (2B.1, 2B.2): ‹ Table, whose deck and how many, the photos newest first', () => {
+test('the deck sheet (2B.1, 2B.2): ‹ Heap, whose deck and how many, the photos newest first', () => {
   const box = (html.match(/<div id="deckbox"[^>]*>([\s\S]*?)<\/div><!-- \/deckbox -->/) || [, ''])[1];
   assert.match(box, /<div class="sheet" role="dialog" aria-labelledby="decktitle">/);
-  assert.match(box, /<button type="button" id="deckback">‹ Table<\/button>\s*<h2 id="decktitle"><\/h2>/);
+  assert.match(box, /<button type="button" id="deckback">‹ Heap<\/button>\s*<h2 id="decktitle"><\/h2>/);
   assert.match(box, /<div id="decktiles" role="list"><\/div>/);
-  assert.match(box, /Tap photos to pick them\. Hold one to look closer\. Drag one out to put it on the table or send it\./, 'says how to pick, look and send');
+  assert.match(box, /Tap photos to pick them\. Hold one to look closer\. Drag one out to put it on the heap or send it\./, 'says how to pick, look and send');
   assert.match(html, /function openDeck\(/);
   assert.match(html, /\.reverse\(\)/, 'newest first');
   assert.match(html, /<button type="button" id="allphotos" hidden>/, 'an All photos chip on the table');
@@ -153,7 +153,7 @@ test('code not found (1.3): a typed code with nobody in that heap goes back to t
 });
 
 test('empty table (2D.1): says so and how to start', () => {
-  assert.match(html, /<div id="empty" aria-hidden="true" hidden><i><\/i><b>The table is empty<\/b><span>Tap \+ Add photos &amp; files to put yours down\. Others take only what they want\.<\/span><small id="emptytip"><\/small><\/div>/);
+  assert.match(html, /<div id="empty" aria-hidden="true" hidden><i><\/i><b>The heap is empty<\/b><span>Tap \+ Add photos &amp; files to put yours down\. Others take only what they want\.<\/span><small id="emptytip"><\/small><\/div>/);
   assert.match(html, /\$\('empty'\)\.hidden = !!prints\.size/);
 });
 

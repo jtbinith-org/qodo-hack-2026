@@ -25,7 +25,7 @@ test('you are the host now (2D.10)', () => {
 
 test('end the heap for everyone (2D.11, 2D.12): five minutes to save, then nothing is kept', () => {
   assert.match(html, /id="endheap"[^>]*><span><b>End the heap<\/b>/);
-  assert.match(box('endbox'), /<h2 id="endtitle"><\/h2>[\s\S]*Everyone’s table closes\. People get 5 minutes to save photos they haven’t saved yet\. Nothing is kept anywhere after that\.[\s\S]*id="endyes">End heap<\/button>[\s\S]*id="endno">Keep it open<\/button>/);
+  assert.match(box('endbox'), /<h2 id="endtitle"><\/h2>[\s\S]*The heap closes for everyone\. People get 5 minutes to save photos they haven’t saved yet\. Nothing is kept anywhere after that\.[\s\S]*id="endyes">End heap<\/button>[\s\S]*id="endno">Keep it open<\/button>/);
   assert.match(html, /<div id="endbanner" role="status" hidden><\/div>/);
   assert.match(html, /`\$\{by\} ended the heap\. It closes in \$\{countdown\(/);
   assert.match(box('unsavedbox'), /<h2 id="unsavedtitle"><\/h2>[\s\S]*They’re only in this tab\. Save them before the heap closes\.[\s\S]*id="unsavedsave"[\s\S]*id="unsavedleave">Leave without saving<\/button>/);
