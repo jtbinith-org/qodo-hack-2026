@@ -29,8 +29,9 @@ test("the invite note the monitor checks is still in Invite's .warn", () => {
   const note = spec.match(/const INVITE_NOTE = '([^']+)'/)?.[1];
   assert.ok(note, 'the monitor names its INVITE_NOTE');
   const box = pages['web/index.html'].match(/<div id="invitebox"[\s\S]*?<!-- \/invitebox -->/)?.[0] || '';
-  const warn = box.match(/class="warn">([^<]*)</)?.[1] || '';
-  assert.ok(warn.includes(note), `Invite's .warn says "${note}" (it says "${warn}")`);
+  // any element whose class list includes warn, with its text even if it's nested (Qodo on #214)
+  const warns = [...box.matchAll(/<(\w+)[^>]*\bclass="[^"]*\bwarn\b[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => m[2].replace(/<[^>]+>/g, '').replace(/\s+/g, ' '));
+  assert.ok(warns.some((w) => w.includes(note)), `an element with class warn in Invite says "${note}" (found ${JSON.stringify(warns)})`);
 });
 
 test('the monitor holds no email address or local path', () => {
