@@ -2,6 +2,7 @@
 // invite link, the address bar after joining and when a join counts as joined or failed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 // Imported this way so a missing module fails on an assertion, not on the import
 const m = await import('../web/invite.js').catch(() => ({}));
@@ -63,7 +64,8 @@ test('after joining the address bar loses room and auto and keeps the rest', () 
 // A fake room: `fire(status)` is what net.js emits as ('status', status)
 function fakeNet() {
   const listeners = new Set();
-  return { on: (f) => listeners.add(f), fire: (st) => listeners.forEach((f) => f('status', st)), other: (ev) => listeners.forEach((f) => f(ev, {})) };
+  const net = { left: 0, leave: () => { net.left++; }, on: (f) => listeners.add(f), fire: (st) => listeners.forEach((f) => f('status', st)), other: (ev) => listeners.forEach((f) => f(ev, {})) };
+  return net;
 }
 function fakeTimers() {
   const t = { next: 1, live: new Map(), set: (f, ms) => { const h = t.next++; t.live.set(h, { f, ms }); return h; }, clear: (h) => t.live.delete(h), run: () => { for (const [h, { f }] of [...t.live]) { t.live.delete(h); f(); } } };
@@ -127,4 +129,32 @@ test('stop() abandons the attempt: nothing more is reported', () => {
   net.fire('live'); timers.run();
   assert.deepEqual(log, []);
   assert.equal(timers.live.size, 0);
+});
+
+// #199: a failed join is shut down by watchJoin itself, exactly once, so no channel to the room server is left open
+test('a failed join is shut down exactly once, before the page hears about it', () => {
+  has('watchJoin');
+  for (const st of ['channel_error', 'timed_out', 'closed']) {
+    const order = [];
+    const { net } = watch({ failed: () => order.push('failed:' + net.left) });
+    net.fire(st); net.fire(st); net.fire('closed');
+    assert.equal(net.left, 1, `${st}: shut down once`);
+    assert.deepEqual(order, ['failed:1'], `${st}: shut down before failed runs`);
+  }
+  const { net, timers } = watch();
+  timers.run(); net.fire('channel_error');
+  assert.equal(net.left, 1, 'the time limit shuts it down once too');
+});
+
+test('a join that goes live is not shut down', () => {
+  has('watchJoin');
+  const { net, timers } = watch();
+  net.fire('live'); net.fire('closed'); timers.run();
+  assert.equal(net.left, 0);
+});
+
+test('the page no longer shuts a failed join down itself, so it cannot happen twice', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  const failed = html.slice(html.indexOf('watchJoin(attempt, {'), html.indexOf("toast('Couldn’t join the room. Try again');"));
+  assert.doesNotMatch(failed.slice(failed.indexOf('failed: () => {')), /attempt\.leave\(\)/);
 });
