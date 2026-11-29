@@ -838,7 +838,8 @@ const params = new URLSearchParams(location.search);
 // sessionStorage can throw (storage turned off): the tab then just doesn't remember the room
 const stored = { get: () => { try { return sessionStorage.getItem(ROOM_KEY); } catch { return null; } },
   set: (code) => { try { sessionStorage.setItem(ROOM_KEY, code); } catch {} } };
-const opening = pickRoom(location.search, stored.get());
+const opening = pickRoom(location.search, stored.get(), location.hash);
+if (location.hash === '#join') history.replaceState(null, '', location.pathname + location.search);   // used once: a reload doesn't reopen it
 $('code').value = opening.fill;
 
 // A room code people can't guess: 10 characters from a 32-letter alphabet (50 bits).
@@ -2608,8 +2609,7 @@ function openLink(code) {
   askName('join', code);
 }
 if (opening.join) opening.from === 'link' ? openLink(opening.join) : tryStart(opening.join);
-// the home page's Join with a code opens the code screen (/heap/app/#join); the #join goes, so a reload doesn't reopen it
-else if (location.hash === '#join') { history.replaceState(null, '', location.pathname + location.search); $('joinwith').click(); }
+else if (opening.from === 'join') $('joinwith').click();   // the home page's Join with a code (/heap/app/#join)
 
 // ---------- drawing ----------
 // the table's colours are heap's tokens, read once from the page (rebrand, issue 158)
