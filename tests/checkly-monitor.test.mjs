@@ -38,3 +38,10 @@ test('the monitor holds no email address or local path', () => {
   assert.doesNotMatch(spec, /[\w.+-]+@[\w-]+\.[\w.]+/, 'no email address');
   assert.doesNotMatch(spec, /\/home\/|\/Users\/|[A-Z]:\\/, 'no local path');
 });
+
+test("the monitor checks the QR code holds this heap's link, module by module (Qodo on #214)", () => {
+  assert.match(spec, /const want = window\.qrcode\(0, 'M'\); want\.addData\(link\); want\.make\(\);/, 'builds the expected code from #link with the same settings drawQr uses');
+  assert.match(pages['web/index.html'], /const qr = window\.qrcode\(0, 'M'\); qr\.addData\(text\); qr\.make\(\);/, "drawQr still uses those settings");
+  assert.match(spec, /want\.isDark\(r, k\) !== dark\(r, k\)/, 'compares every module');
+  assert.match(spec, /expect\(qr\.mismatched, [^)]*\)\.toBe\(0\);/, 'fails on any mismatch');
+});
