@@ -32,7 +32,7 @@
   #top .title b { font: 700 18px/1.2 var(--ui); }
   #top .title small { font-size: 13px; color: var(--text-mid); }
   #top button { background: none; border: 0; color: var(--ink); padding: 0; }
-  #top #joinbtn { font: 500 14px var(--ui); padding: 7px 12px; border-radius: 999px; border: 1.5px solid var(--ink); }
+  #top #joinbtn { font: 500 14px var(--ui); padding: 7px 12px; border-radius: 14px; border: 1.5px solid var(--ink); }
   #people { display: flex; padding: 4px; }
   #people i { font: normal 700 11px/30px var(--ui); width: 30px; height: 30px; border-radius: 50%; text-align: center; background: var(--ink); color: var(--paper);
     border: 2px solid var(--paper); margin-left: -10px; }
@@ -85,7 +85,7 @@
   #setup .step { min-height: 0; max-width: none; border-top: 2px solid var(--ink); padding: 18px 24px calc(24px + env(safe-area-inset-bottom)); }
   #setup .step h2 { margin-top: 4px; }
   #setup #s-wait { min-height: 0; padding-top: 32px; }
-  #waitagain, #waithome { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #waitagain, #waithome { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #waitagain { margin-top: 20px; background: var(--ink); color: var(--paper); } #waithome { border-color: transparent; }
   #s-wait.result .waitdot { animation: none; border-style: solid; font: 700 24px/52px var(--ui); }
   #setuptabs button:focus-visible, #setupclose:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
@@ -121,7 +121,7 @@
   #invitebox.out { animation: scrim-out .24s ease-in forwards; }
   #invitebox.out .sheet { animation: sheet-down .24s ease-in forwards; }
   @media (prefers-reduced-motion: reduce) { #invitebox, #invitebox .sheet, #invitebox.out, #invitebox.out .sheet { animation: none; } }
-  #allphotos { position: fixed; left: 16px; top: calc(78px + env(safe-area-inset-top)); z-index: 2; font: 500 14px var(--ui); padding: 7px 14px; border-radius: 999px;
+  #allphotos { position: fixed; left: 16px; top: calc(78px + env(safe-area-inset-top)); z-index: 2; font: 500 14px var(--ui); padding: 7px 14px; border-radius: 14px;
     border: 1.5px solid var(--ink); background: var(--paper); color: var(--ink); }
   /* the deck sheet (2B.1, 2B.2): one person's photos, or everyone's, newest first */
   #deckbox { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); z-index: 4; }
@@ -155,7 +155,7 @@
   #reviewtiles { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
   #reviewtiles button { position: relative; aspect-ratio: 1; padding: 0; border: 1.5px solid var(--ink); border-radius: 8px; overflow: hidden; background: var(--ink); color: var(--paper); font: 12px var(--ui); }
   #reviewtiles img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  #getall, #closereview { font-size: 16px; font-weight: 500; padding: 14px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #getall, #closereview { font-size: 16px; font-weight: 500; padding: 14px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #getall { background: var(--ink); color: var(--paper); }
   #getall:disabled { opacity: .45; }
   #closereview { border-color: transparent; }
@@ -193,7 +193,7 @@
   #jointitle { font: 700 17px/1.25 var(--ui); }
   #jointitle.count { font: 400 56px/1 var(--display); }
   #joinsub { margin: 0; font-size: 13px; color: var(--text-mid); }
-  #jointry, #joincancel { font: 500 15px var(--ui); padding: 10px; border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
+  #jointry, #joincancel { font: 500 15px var(--ui); padding: 10px; border-radius: 14px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
   #joincancel { background: none; color: var(--ink); border-color: transparent; }
   /* the map (2C): the chip in the header, the sheet, and the map that comes up while dragging */
   #top #mapbtn { display: flex; align-items: center; gap: 6px; font: 500 14px var(--ui); padding: 6px 10px; border-radius: 10px; border: 1.5px solid var(--ink); }
@@ -206,7 +206,7 @@
   #maptitle { margin: 0; font: 700 17px var(--ui); text-align: center; }
   #mapcv { width: 100%; height: 190px; border-radius: 12px; background: var(--line); }
   #mapkey { margin: 0; font-size: 13px; color: var(--text-mid); }
-  #mapjoin, #mapclose { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
+  #mapjoin, #mapclose { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
   #mapclose { background: none; color: var(--ink); border-color: transparent; }
   #mapbox:not([hidden]) { animation: scrim-in .28s ease-out; }
   #mapbox:not([hidden]) .sheet { animation: sheet-up .36s cubic-bezier(.2, .9, .3, 1); }
@@ -224,7 +224,7 @@
   #s-wait .waitdot { margin: 0 auto 18px; justify-self: center; width: 56px; height: 56px; border-radius: 14px; border: 2.5px dashed var(--ink); margin-bottom: 18px; }
   @media (prefers-reduced-motion: no-preference) { #s-wait .waitdot { animation: spin 4s linear infinite; } }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #waitcancel { margin-top: 28px; font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #waitcancel { margin-top: 28px; font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #askbox { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); z-index: 6; }
   #askbox .sheet { width: min(100%, 460px); box-sizing: border-box; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-bottom: 0;
     border-radius: 28px 28px 0 0; padding: 12px 22px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 12px; }
@@ -257,7 +257,7 @@
   #checkwords span { font: 700 26px var(--ui); }
   .warnmark { width: 52px; height: 52px; border-radius: 12px; background: var(--ink); color: var(--paper); font: 700 24px/52px var(--ui); text-align: center; }
   #warntitle { margin: 0; font: 700 24px/1.2 var(--ui); }
-  #checkyes, #checkno, #warnleave, #warnstay, #blockyes, #blockno, #leaveclear, #leavestay, #losttry, #lostleave, #clearednew, #clearedhome { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #checkyes, #checkno, #warnleave, #warnstay, #blockyes, #blockno, #leaveclear, #leavestay, #losttry, #lostleave, #clearednew, #clearedhome { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #checkyes, #warnleave, #blockyes, #leaveclear, #losttry, #clearednew { background: var(--ink); color: var(--paper); }
   #blockno, #leavestay, #lostleave, #clearedhome { border-color: transparent; }
   #leaveunsaved { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--line); }
@@ -301,7 +301,7 @@
   #sharebox .item b, #sharebox .item small { display: block; } #sharebox .item b { font-size: 17px; font-weight: 500; } #sharebox .item small { font-size: 13px; color: var(--text-mid); }
   #textcancel { justify-self: start; background: none; border: 0; color: var(--text-mid); font: 500 15px var(--ui); }
   #textfield { font: 16px/1.4 var(--ui); padding: 12px; border-radius: 12px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); resize: vertical; }
-  #textshare, #shareclose { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
+  #textshare, #shareclose { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
   #shareclose { background: none; color: var(--ink); border-color: transparent; }
   #sharebox:not([hidden]) .sheet, #textbox:not([hidden]) .sheet { animation: sheet-up .36s cubic-bezier(.2, .9, .3, 1); }
   #sharebox.out .sheet, #textbox.out .sheet { animation: sheet-down .24s ease-in forwards; }
@@ -330,7 +330,7 @@
   #decktiles .msub { margin: -4px 0 8px; font-size: 13px; color: var(--text-mid); }
   #kindrow { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: var(--line); font-size: 13px; }
   #kindrow[hidden] { display: none; }
-  #kindrow #kindbtn { font: 500 14px var(--ui); padding: 6px 12px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #kindrow #kindbtn { font: 500 14px var(--ui); padding: 6px 12px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #kindrow.on #kindbtn { background: var(--ink); color: var(--paper); }
   #kindnote { flex: 1; color: var(--text-mid); }
   #kindall { background: none; border: 0; font: 500 14px var(--ui); color: var(--ink); } #kindrow:not(.on) #kindall, #kindrow:not(.on) #kindnote { visibility: hidden; }
@@ -344,7 +344,7 @@
   #kindlist button::before { content: '○'; margin-right: 12px; } #kindlist button[aria-checked="true"]::before { content: '●'; }
   #kindlist button span { margin-left: auto; color: var(--text-mid); }
   /* arrange screens (4.7, 4.8, 4.11, 4.12) */
-  #mapmove, #maparrange { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #mapmove, #maparrange { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #maparrange[hidden] { display: none; }
   #arrangebox, #movebox { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); z-index: 6; }
   #arrangebox .sheet, #movebox .sheet { width: min(100%, 480px); box-sizing: border-box; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-bottom: 0;
@@ -365,9 +365,9 @@
   .pairsub, #rejoinsub { margin: 0; font-size: 14px; color: var(--text-mid); line-height: 1.45; }
   #pairqr { justify-self: center; width: min(260px, 70vw); height: auto; image-rendering: pixelated; }
   #pairlink { font: 13px var(--ui); width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--paper); color: var(--text-mid); }
-  #paircopy { font: 500 14px var(--ui); padding: 8px 11px; border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
+  #paircopy { font: 500 14px var(--ui); padding: 8px 11px; border-radius: 14px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
   #pairbox:not([hidden]) .sheet { animation: sheet-up .36s cubic-bezier(.2, .9, .3, 1); } #pairbox.out .sheet { animation: sheet-down .24s ease-in forwards; }
-  #rejoinkeep, #rejoinnew { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #rejoinkeep, #rejoinnew { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #rejoinnew { background: var(--ink); color: var(--paper); }
   #joinpair { background: none; border: 0; color: var(--text-mid); font: 13px var(--ui); text-decoration: underline; }
   #joinmode .strip.joined { background: var(--ink); color: var(--paper); border: 2.5px solid var(--paper); }
@@ -375,7 +375,7 @@
   #maphint { margin: 0; font-size: 13px; color: var(--text-mid); text-align: center; }
   #mapask { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--line); font-size: 14px; }
   #mapask[hidden] { display: none; } #mapasktext { flex: 1; }
-  #mapaskgo { font: 500 15px var(--ui); padding: 9px 16px; border-radius: 999px; border: 0; background: var(--ink); color: var(--paper); }
+  #mapaskgo { font: 500 15px var(--ui); padding: 9px 16px; border-radius: 14px; border: 0; background: var(--ink); color: var(--paper); }
   #movecv { width: 100%; height: 150px; border-radius: 12px; background: var(--line); }
   /* the host (2D.9–2D.12) */
   #hostbox, #endbox, #unsavedbox { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center; background: var(--scrim); z-index: 6; }
@@ -387,7 +387,7 @@
   #hostbox h2, #endbox h2, #unsavedbox h2 { margin: 4px 0; font: 700 18px var(--ui); text-align: center; }
   #hostsub, #endbox p, #unsavedbox p { margin: 0; font-size: 14px; color: var(--text-mid); line-height: 1.45; }
   .hostrow { padding: 8px 0; border-bottom: 1.5px solid var(--line); } .hostrow b, .hostrow small { display: block; } .hostrow small { color: var(--text-mid); font-size: 13px; }
-  #hostok, #endyes, #endno, #unsavedsave, #unsavedleave, #endednew, #endedhome { font: 500 16px var(--ui); padding: 13px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  #hostok, #endyes, #endno, #unsavedsave, #unsavedleave, #endednew, #endedhome { font: 500 16px var(--ui); padding: 13px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   #hostok, #endyes, #unsavedsave, #endednew { background: var(--ink); color: var(--paper); }
   #endno, #unsavedleave, #endedhome { border-color: transparent; }
   #endbanner { position: fixed; left: 0; right: 0; top: calc(66px + env(safe-area-inset-top)); z-index: 3; padding: 10px 16px; background: var(--ink); color: var(--paper); font-size: 14px; }
@@ -403,7 +403,7 @@
   /* a tab that is nearly full (2D.13): new photos wait until some are saved */
   #membox { position: fixed; left: 12px; right: 12px; bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 3; display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--ink); color: var(--paper); font: 14px/1.4 var(--ui); }
   #membox[hidden] { display: none; } #membox small { font-size: 13px; opacity: .85; }
-  #memsave { justify-self: start; margin-top: 6px; font: 500 15px var(--ui); padding: 8px 16px; border-radius: 999px; border: 0; background: var(--paper); color: var(--ink); }   /* a status line: presses go through to the table, except on its button */
+  #memsave { justify-self: start; margin-top: 6px; font: 500 15px var(--ui); padding: 8px 16px; border-radius: 14px; border: 0; background: var(--paper); color: var(--ink); }   /* a status line: presses go through to the table, except on its button */
   #snacktext { flex: 1; }
   #snackact { font: 500 15px var(--ui); padding: 8px 14px; border-radius: 10px; border: 0; background: var(--paper); color: var(--ink); }
   @media (prefers-reduced-motion: no-preference) { #snack:not([hidden]) { animation: sheet-up .3s cubic-bezier(.2, .9, .3, 1); } }
@@ -451,11 +451,11 @@
   .tiles span { flex: 1; max-width: 44px; aspect-ratio: 3 / 4; display: grid; place-items: center; border-radius: 8px; background: var(--ink); color: var(--paper); font: 400 clamp(18px, 6vw, 28px)/1 var(--display); }
   .copyrow { display: flex; gap: 8px; align-items: center; }
   .copyrow .tiles, .copyrow #link { flex: 1; min-width: 0; }
-  .copyrow button { flex: none; font: 500 14px var(--ui); padding: 8px 11px; border-radius: 999px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
+  .copyrow button { flex: none; font: 500 14px var(--ui); padding: 8px 11px; border-radius: 14px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
   #invitebox .warn { color: var(--text-mid); font-size: 13px; margin-top: -6px; }
   #invitebox .who { margin: 4px 0 -6px; font: 700 13px var(--ui); letter-spacing: .08em; text-transform: uppercase; }
   #inroom { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-  #inroom li { font-size: 14px; padding: 5px 12px; border-radius: 999px; border: 1.5px solid var(--ink); }
+  #inroom li { font-size: 14px; padding: 5px 12px; border-radius: 14px; border: 1.5px solid var(--ink); }
   #inroom li.empty { border: 0; padding: 5px 0; color: var(--text-mid); flex-basis: 100%; }
   .qrrow { display: grid; justify-items: center; gap: 10px; text-align: center; }
   #qr { width: min(320px, 82vw); height: auto; image-rendering: pixelated; }
@@ -464,7 +464,7 @@
   #link { font: 13px var(--ui); width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--line);
     background: var(--paper); color: var(--text-mid); -webkit-user-select: text; user-select: text; }
   .pills { display: flex; gap: 10px; }
-  .pills button { flex: 1; font-size: 16px; font-weight: 500; padding: 13px 16px; border-radius: 999px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+  .pills button { flex: 1; font-size: 16px; font-weight: 500; padding: 13px 16px; border-radius: 14px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
   .pills .pri { background: var(--ink); color: var(--paper); }
   /* toasts: a charcoal pill that lands with a small squash and settles (component lab, "Boing, subtle") */
   #toast { position: fixed; left: 50%; top: calc(124px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box;
@@ -499,6 +499,35 @@
     #deckbox #pickfoot[hidden] { display: none; }
     #decktiles .mgrid { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
   }
+
+  /* heap2 (owner, 29 Nov): the website's look carried into the app. Rounded-rectangle buttons, Anton capitals on the bar,
+     softer cards, see-through bars; the empty heap shows the website's picture; pop-ups are centred from 700px up */
+  #top #joinbtn, #allphotos, #getall, #closereview, #jointry, #joincancel, #mapjoin, #mapclose, #waitcancel, #checkyes, #checkno, #warnleave, #warnstay, #blockyes, #blockno, #leaveclear, #leavestay, #losttry, #lostleave, #clearednew, #clearedhome, #textshare, #shareclose, #kindrow #kindbtn, #mapmove, #maparrange, #paircopy, #rejoinkeep, #rejoinnew, #mapaskgo, #hostok, #endyes, #endno, #unsavedsave, #unsavedleave, #endednew, #endedhome, #memsave, .copyrow button, .pills button { font-family: var(--display) !important; font-weight: 400 !important; text-transform: uppercase; letter-spacing: .02em; font-size: 19px !important; line-height: 1 !important; border-radius: 14px; }
+  .copyrow button, #paircopy, #kindrow #kindbtn, #top #joinbtn, #allphotos, #mapaskgo, #memsave { font-size: 16px !important; border-radius: 11px; }
+  #bar label, #bar button { font: 400 21px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; border-radius: 14px; padding: 15px 18px 14px; }
+  #bar label, #bar button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* they shrink to fit a narrow phone (Qodo) */
+  @media (max-width: 380px) { #bar label, #bar button { font-size: 17px; padding: 13px 12px 12px; } }
+  #f button, #nf button { border-radius: 16px; }
+  #top #mapbtn { font: 400 16px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; padding: 7px 11px 6px; border-width: 2px; }
+  @media (min-width: 1000px) { #top #topacts button { font: 400 18px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; padding: 10px 16px 9px; } }
+  .card { border-radius: 16px; }
+  #top { background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #bar { background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #inroom li { border-radius: 10px; }
+  #people i { border-radius: 9px; }
+  #decktiles button, #reviewtiles button { border-radius: 10px; border-width: 2px; }
+  #invitebox .sheet, #deckbox .sheet, #reviewbox .sheet { border-radius: 24px 24px 0 0; }
+  #empty i { width: 190px; height: 150px; border: 0; border-radius: 0; background: url(img/tile-drag.png) center / contain no-repeat; margin-bottom: 10px; }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes pop-out { to { opacity: 0; transform: translateY(6px) scale(.98); } }
+  @media (min-width: 700px) {
+    .pop { align-items: center !important; padding: 24px; box-sizing: border-box; }
+    .pop .sheet { border-radius: 22px !important; border-bottom: 2px solid var(--ink) !important; max-height: calc(100dvh - 48px); overflow-y: auto; padding-bottom: 20px !important; }
+    .pop .handle { display: none !important; }
+    .pop:not([hidden]) .sheet { animation: pop-in .22s cubic-bezier(.2, .9, .3, 1) !important; }
+    .pop.out .sheet { animation: pop-out .16s ease-in forwards !important; }
+  }
+  @media (min-width: 700px) and (prefers-reduced-motion: reduce) { .pop:not([hidden]) .sheet, .pop.out .sheet { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -531,7 +560,7 @@
     <button type="button" id="joincancel">Cancel</button>
   </div>
 </div><!-- /joinmode -->
-<div id="mapbox" hidden><div class="sheet" role="dialog" aria-labelledby="maptitle">
+<div id="mapbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="maptitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="maptitle"></h2>
   <canvas id="mapcv" aria-hidden="true"></canvas>
@@ -543,7 +572,7 @@
   <button type="button" id="mapclose">Close</button>
 </div></div><!-- /mapbox -->
 <div id="dropmap" hidden><small>Or drop on the map</small><canvas id="dropcv"></canvas></div>
-<div id="askbox" hidden><div class="sheet" role="dialog" aria-labelledby="asktitle">
+<div id="askbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="asktitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="asktitle"></h2>
   <p class="asksub">New device · first time in this heap<br>Only let in people who are here with you.</p>
@@ -554,7 +583,7 @@
 <div id="decklayer" role="list" aria-label="Decks on your screen"></div>
 <div id="decklist" role="list" aria-label="Decks" hidden></div>
 <div id="say" class="sr" aria-live="polite"></div>
-<div id="deckacts" hidden><div class="sheet" role="dialog" aria-labelledby="datitle">
+<div id="deckacts" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="datitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="datitle"></h2>
   <button type="button" class="item" id="daopen"><span><b>Open</b><small id="daopensub"></small></span></button>
@@ -564,19 +593,19 @@
   <button type="button" class="item" id="dahide"></button>
   <div class="pills"><button type="button" id="daclose">Close</button></div>
 </div></div><!-- /deckacts -->
-<div id="keysbox" hidden><div class="sheet" role="dialog" aria-labelledby="keystitle">
+<div id="keysbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="keystitle">
   <h2 id="keystitle">Keyboard shortcuts</h2>
   <ul id="keyslist"></ul>
   <div class="pills"><button type="button" id="keysclose">Close</button></div>
 </div></div><!-- /keysbox -->
-<div id="peoplebox" hidden><div class="sheet" role="dialog" aria-labelledby="peopletitle">
+<div id="peoplebox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="peopletitle">
   <span class="handle" aria-hidden="true"></span>
   <button type="button" id="peopleback">‹ Back</button>
   <h2 id="peopletitle"></h2>
   <div id="peoplelist" role="list"></div>
   <p class="deckhint">Tap a person to check or block them.</p>
 </div></div><!-- /peoplebox -->
-<div id="personbox" hidden><div class="sheet" role="dialog" aria-labelledby="persontitle">
+<div id="personbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="persontitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="persontitle"></h2>
   <button type="button" class="item" id="pcheck"><span><b>Check this device</b><small>Make sure nobody is in the middle</small></span></button>
@@ -585,7 +614,7 @@
   <button type="button" class="item quiet" id="premove"><span><b>Remove from heap</b><small>Host only</small></span></button>
   <div class="pills"><button type="button" id="personclose">Close</button></div>
 </div></div><!-- /personbox -->
-<div id="checkbox" hidden><div class="sheet" role="dialog" aria-labelledby="checktitle">
+<div id="checkbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="checktitle">
   <button type="button" id="checkcancel" class="quiet">Cancel</button>
   <h2 id="checktitle"></h2>
   <p id="checksub"></p>
@@ -594,20 +623,20 @@
   <button type="button" class="pri" id="checkyes">Yes, they match</button>
   <button type="button" id="checkno">No, they’re different</button>
 </div></div><!-- /checkbox -->
-<div id="warnbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="warntitle">
+<div id="warnbox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="warntitle">
   <b class="warnmark" aria-hidden="true">!</b>
   <h2 id="warntitle">This connection may not be private</h2>
   <p id="warnsub"></p>
   <button type="button" class="pri" id="warnleave">Leave the heap</button>
   <button type="button" id="warnstay"></button>
 </div></div><!-- /warnbox -->
-<div id="blockbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="blocktitle">
+<div id="blockbox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="blocktitle">
   <h2 id="blocktitle"></h2>
   <p>For the rest of this heap, their photos disappear from your screen and they can’t send you anything. They aren’t told. Unblock any time in People.</p>
   <button type="button" id="blockyes" class="pri">Block</button>
   <button type="button" id="blockno">Cancel</button>
 </div></div><!-- /blockbox -->
-<div id="leavebox" hidden><div class="sheet" role="dialog" aria-labelledby="leavetitle">
+<div id="leavebox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="leavetitle">
   <span class="handle" aria-hidden="true"></span>
   <h2>Leave and clear?</h2>
   <p>Removes the heap, every photo you received and your keys from this browser. Save anything you want to keep first.</p>
@@ -615,7 +644,7 @@
   <button type="button" class="pri" id="leaveclear">Leave and clear</button>
   <button type="button" id="leavestay">Stay</button>
 </div></div><!-- /leavebox -->
-<div id="lostbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="losttitle">
+<div id="lostbox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="losttitle">
   <h2 id="losttitle">Can’t reach the heap</h2>
   <p>Check your Wi-Fi or mobile data. Photos you already have are safe here.</p>
   <button type="button" class="pri" id="losttry">Try again</button>
@@ -623,7 +652,7 @@
 </div></div><!-- /lostbox -->
 <input id="pick" type="file" accept="image/*,video/*" multiple hidden>
 <input id="pickfile" type="file" multiple hidden>
-<div id="sharebox" hidden><div class="sheet" role="dialog" aria-labelledby="sharetitle">
+<div id="sharebox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="sharetitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="sharetitle">Add to the heap</h2>
   <label class="item" for="pick"><span><b>Photos and videos</b><small>From your camera roll</small></span></label>
@@ -631,32 +660,32 @@
   <button type="button" class="item" id="sharelink"><span><b>Paste a link</b><small>Shown as plain text</small></span></button>
   <div class="pills"><button type="button" id="shareclose">Close</button></div>
 </div></div><!-- /sharebox -->
-<div id="textbox" hidden><div class="sheet" role="dialog" aria-labelledby="texttitle">
+<div id="textbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="texttitle">
   <button type="button" id="textcancel" class="quiet">Cancel</button>
   <h2 id="texttitle"></h2>
   <textarea id="textfield" maxlength="500" rows="4" aria-labelledby="texttitle"></textarea>
   <p class="deckhint">Everyone sees it as plain text. Nothing opens until they tap it.</p>
   <button type="button" class="pri" id="textshare">Share</button>
 </div></div><!-- /textbox -->
-<div id="previewbox" hidden><div class="sheet" role="dialog" aria-label="Photo">
+<div id="previewbox" class="pop" hidden><div class="sheet" role="dialog" aria-label="Photo">
   <div class="prevtop"><button type="button" id="previewback">‹ Back</button></div>
   <div class="prevstage"><button type="button" id="previewprev" aria-label="Previous">‹</button><img id="previewimg" alt=""><button type="button" id="previewnext" aria-label="Next">›</button></div>
   <p id="previewinfo"></p>
   <div class="pills"><button type="button" id="previewget" class="pri">Get</button><button type="button" id="previewpick">Pick</button><button type="button" id="previewsend">Send to…</button></div>
 </div></div><!-- /previewbox -->
-<div id="kindbox" hidden><div class="sheet" role="dialog" aria-labelledby="kindtitle">
+<div id="kindbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="kindtitle">
   <span class="handle" aria-hidden="true"></span>
   <h2>Show</h2>
   <div id="kindlist" role="radiogroup"></div>
   <p class="deckhint">Only kinds in this heap are listed</p>
 </div></div><!-- /kindbox -->
-<div id="arrangebox" hidden><div class="sheet" role="dialog" aria-labelledby="arrangetitle">
+<div id="arrangebox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="arrangetitle">
   <button type="button" id="arrangecancel" class="quiet">Cancel</button>
   <h2 id="arrangetitle"></h2>
   <div id="arrangelist" role="list"></div>
   <p class="deckhint" id="arrangenote"></p>
 </div></div><!-- /arrangebox -->
-<div id="movebox" hidden><div class="sheet" role="alertdialog" aria-labelledby="movetitle">
+<div id="movebox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="movetitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="movetitle"></h2>
   <p id="movesub"></p>
@@ -664,7 +693,7 @@
   <div class="pills"><button type="button" id="moveno"></button><button type="button" class="pri" id="moveyes"></button></div>
   <p class="deckhint" id="movenote"></p>
 </div></div><!-- /movebox -->
-<div id="pairbox" hidden><div class="sheet" role="dialog" aria-label="Add your other device">
+<div id="pairbox" class="pop" hidden><div class="sheet" role="dialog" aria-label="Add your other device">
   <span class="handle" aria-hidden="true"></span>
   <h2>Add your other device</h2>
   <p class="pairsub">Scan this with your other device’s camera. It joins this heap as you, without asking the host, and lines up next to this screen. Only for your own devices.</p>
@@ -672,14 +701,14 @@
   <div class="copyrow"><input id="pairlink" readonly aria-label="Link for your other device"><button type="button" id="paircopy">Copy</button></div>
   <div class="pills"><button type="button" id="pairclose">Close</button></div>
 </div></div><!-- /pairbox -->
-<div id="rejoinbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="rejointitle">
+<div id="rejoinbox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="rejointitle">
   <h2 id="rejointitle"></h2>
   <p id="rejoinsub"></p>
   <button type="button" id="rejoinkeep"></button>
   <button type="button" class="pri" id="rejoinnew">Join a new screen</button>
 </div></div><!-- /rejoinbox -->
 <div id="endbanner" role="status" hidden></div>
-<div id="hostbox" hidden><div class="sheet" role="dialog" aria-label="You’re the host now">
+<div id="hostbox" class="pop" hidden><div class="sheet" role="dialog" aria-label="You’re the host now">
   <span class="handle" aria-hidden="true"></span>
   <h2>You’re the host now</h2>
   <p id="hostsub"></p>
@@ -688,14 +717,14 @@
   <div class="hostrow"><b>End the heap</b><small>For everyone, when you’re done</small></div>
   <button type="button" class="pri" id="hostok">Got it</button>
 </div></div><!-- /hostbox -->
-<div id="endbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="endtitle">
+<div id="endbox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="endtitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="endtitle"></h2>
   <p>The heap closes for everyone. People get 5 minutes to save photos they haven’t saved yet. Nothing is kept anywhere after that.</p>
   <button type="button" class="pri" id="endyes">End heap</button>
   <button type="button" id="endno">Keep it open</button>
 </div></div><!-- /endbox -->
-<div id="unsavedbox" hidden><div class="sheet" role="alertdialog" aria-labelledby="unsavedtitle">
+<div id="unsavedbox" class="pop" hidden><div class="sheet" role="alertdialog" aria-labelledby="unsavedtitle">
   <h2 id="unsavedtitle"></h2>
   <p>They’re only in this tab. Save them before the heap closes.</p>
   <button type="button" class="pri" id="unsavedsave"></button>
@@ -703,7 +732,7 @@
 </div></div><!-- /unsavedbox -->
 <div id="snack" role="status" hidden><span id="snacktext"></span><button type="button" id="snackact">Undo</button></div>
 <div id="membox" role="status" hidden><b id="memtitle"></b><small id="memsub"></small><small id="memnote"></small><button type="button" id="memsave">Save</button></div>
-<div id="sendbox" hidden><div class="sheet" role="dialog" aria-labelledby="sendtitle">
+<div id="sendbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="sendtitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="sendtitle">Nothing joined on that side. Send to…</h2>
   <div id="sendlist" role="list"></div>
@@ -725,7 +754,7 @@
   </aside>
   <div class="pills" id="pickfoot" hidden><button type="button" id="reviewpick"></button><button type="button" id="getpick" class="pri"></button><button type="button" id="removepick" hidden></button></div>
 </div></div><!-- /deckbox -->
-<div id="reviewbox" hidden><div class="sheet" role="dialog" aria-labelledby="reviewtitle">
+<div id="reviewbox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="reviewtitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="reviewtitle"></h2>
   <p id="reviewline"></p>
@@ -734,7 +763,7 @@
   <button type="button" id="getall" class="pri"></button>
   <button type="button" id="closereview">Close</button>
 </div></div><!-- /reviewbox -->
-<div id="menubox" hidden><div class="sheet" role="dialog" aria-labelledby="menutitle">
+<div id="menubox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="menutitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="menutitle">This heap</h2>
   <button type="button" class="item" id="joinhow"><span><b>Join a screen</b><small>Tap the edges that face each other</small></span></button>
@@ -818,7 +847,7 @@
     <button type="button" id="endedhome">Home</button>
   </div><!-- /s-ended -->
 </div><!-- /lobby -->
-<div id="invitebox" hidden><div class="sheet" role="dialog" aria-labelledby="invtitle">
+<div id="invitebox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="invtitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="invtitle">Invite</h2>
   <div class="qrrow"><canvas id="qr" aria-label="QR code for the invite link"></canvas><p id="qrline">Scan to join this heap, or share the code or link.</p></div>
@@ -2709,7 +2738,7 @@ function frame() {
   // a name pill: outlined, or filled when there's something to do (save it)
   function pill(text, x, y, filled) {
     ctx.font = `500 12px ${T.ui}`; const w = ctx.measureText(text).width + 22, h = 22;
-    ctx.beginPath(); rr(ctx, x - w / 2, y - h / 2, w, h, h / 2);
+    ctx.beginPath(); rr(ctx, x - w / 2, y - h / 2, w, h, 7);
     ctx.fillStyle = filled ? T.ink : T.paper; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = T.ink; ctx.stroke();
     ctx.fillStyle = filled ? T.paper : T.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y + 0.5); ctx.textBaseline = 'alphabetic';
   }
