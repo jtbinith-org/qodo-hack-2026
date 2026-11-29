@@ -841,7 +841,7 @@ try {
   check(leaveSheet && /^Nothing from “.+’s heap” is left on this device\.$/.test(cleared), `Leave opens "Leave and clear?" (${leaveSheet}), then "All cleared" says "${cleared}"`);
   await L.click('#clearedhome', { timeout: 3000 }).catch(() => {});
   const leftHome = await until(L, () => document.getElementById("lobby")?.hidden === false, null, 10000).then(() => true, () => false);
-  const l1 = await L.evaluate(() => ({ room: sessionStorage.getItem('room'), url: location.href, cards: document.getElementById('choose')?.hidden === false }));
+  const l1 = await L.evaluate(() => ({ room: sessionStorage.getItem('room'), url: location.href, cards: document.getElementById('s-home')?.hidden === false && !!document.getElementById('heapsite')?.shadowRoot?.getElementById('herostart') }));
   check(leaveShown && leftHome && l1.room === null && !l1.url.includes('room=') && l1.cards,
     `Leave shows in a heap (${leaveShown}), goes back to the home screen (${leftHome}) with the two cards (${l1.cards}), forgets the heap (${l1.room === null}) and leaves no code in the address bar (${!l1.url.includes('room=')})`);
   await L.context().close();
@@ -865,7 +865,7 @@ try {
   const S = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await S.addInitScript(() => { try { localStorage.setItem('heap-name', 'Host'); } catch {} });
   await S.goto(BASE); await new Promise((r) => setTimeout(r, 800));
-  await S.click('#new', { timeout: 3000 }).catch(() => {});
+  await S.click('#herostart', { timeout: 3000 }).catch(() => {});
   const named0 = await S.evaluate(() => document.getElementById('s-name')?.hidden === false && document.getElementById('yourname')?.value);
   await S.click('#go', { timeout: 3000 }).catch(() => {});
   const invOpen = await until(S, () => document.getElementById('invitebox')?.hidden === false && window.__t?.net.status === 'live', null, 20000).then(() => true, () => false);
@@ -1101,7 +1101,7 @@ try {
   await GL.goto(`${BASE}?room=ABCDEFGHJK&auto`);
   await until(GL, () => document.getElementById('s-name')?.hidden === false, null, 10000);
   await GL.click('#s-name .back');
-  const sharp = await until(GL, () => !!document.getElementById('heapsite')?.shadowRoot?.getElementById('herostart'), null, 10000).then(() => true, () => false);   // the home page is up
+  const sharp = await until(GL, () => document.getElementById('s-home')?.hidden === false && !!document.getElementById('heapsite')?.shadowRoot?.getElementById('herostart'), null, 10000).then(() => true, () => false);   // the home page is up
   check(sharp, `after an invite link and Back, the home page is back (${sharp})`);
   await GL.context().close();
   await S.context().close();

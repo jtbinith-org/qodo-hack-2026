@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>qodo-hack-2026 · universal sharing</title>
+<title>heap · share side by side</title>
+<meta name="description" content="Put phones, tablets and laptops next to each other. Drag a photo across, it lands on theirs.">
 <style>
   @font-face { font-family: 'Schibsted Grotesk'; font-weight: 400; font-display: swap; src: url(vendor/fonts/schibsted-grotesk-latin-400-normal.woff2) format('woff2'); }
   @font-face { font-family: 'Schibsted Grotesk'; font-weight: 500; font-display: swap; src: url(vendor/fonts/schibsted-grotesk-latin-500-normal.woff2) format('woff2'); }
@@ -48,6 +49,7 @@
   @media (prefers-reduced-motion: reduce) { button:active, #bar label:active { transform: none; } }
   /* home: a big glyph off the top, the wordmark, two tall card buttons (Figma "02 · Home") */
   #lobby .site { min-height: 100%; }   /* the website, in its own shadow root (site.js) */
+  #lobby #choose:not([hidden]) { max-width: 460px; margin: 0 auto; padding: 48px 24px; display: grid; gap: 12px; }   /* only if the website couldn't load */
   #lobby { position: fixed; inset: 0; z-index: 5; background: var(--paper); overflow: hidden auto; touch-action: pan-y; }
   /* the wordmark: he[a]p, only the a is a glyph, and it reaches for the pointer (component lab, section 28) */
   .card { display: block; text-align: left; width: 100%; min-height: 92px; padding: 14px 22px 14px 26px;
@@ -720,9 +722,9 @@
 </div></div><!-- /menubox -->
 <div id="lobby">
   <div id="s-home" class="site"><div id="heapsite"></div>
-    <div id="choose" hidden>   <!-- what the home page's Start a heap and Join with a code run (site.js) -->
-      <button type="button" id="new">Start a heap</button>
-      <button type="button" id="joinwith">Join with a code</button>
+    <div id="choose" hidden>   <!-- what the home page's Start a heap and Join with a code run (site.js); shown if it can't load -->
+      <button type="button" id="new" class="card solid"><span><b>Start a heap</b><small>You get a code to share</small></span></button>
+      <button type="button" id="joinwith" class="card join"><span><b>Join with a code</b><small>Someone nearby has one</small></span></button>
     </div>
   </div><!-- /s-home -->
   <div class="step" id="s-code" hidden>
@@ -838,7 +840,7 @@ function newCode() {
 }
 // Start a heap makes a code and starts at once; Join with a code shows the code form (heap home, issue 158)
 // the home screen is heap's website (one site, 29 Nov): its buttons run Start a heap and Join with a code here
-import('./site.js').then(({ mountSite }) => mountSite({ host: $('heapsite'), scroller: $('lobby'), start: () => $('new').click(), join: () => $('joinwith').click() })).catch((e) => console.warn('heap: the home page did not load', e));
+import('./site.js').then(({ mountSite }) => mountSite({ host: $('heapsite'), scroller: $('lobby'), start: () => $('new').click(), join: () => $('joinwith').click() })).catch((e) => { console.warn('heap: the home page did not load', e); $('choose').hidden = false; });
 // the status box (heap code, devices, connections) stays hidden until the i button opens it
 $('info').onclick = () => { closeMenu(); $('hud').hidden = !$('hud').hidden; $('info').setAttribute('aria-expanded', String(!$('hud').hidden)); };
 // Leave: forget this tab's heap and start again on the home screen (a fresh load drops every connection)

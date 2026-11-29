@@ -19,7 +19,7 @@ test('2, 6: the device check uses the home page’s own buttons and checks the h
 test('3: the 3D scenes are let go while you are in a heap, and come back on the home screen', () => {
   assert.match(js, /function sleep\(\) \{[\s\S]*?f\.src = 'about:blank'/, 'their WebGL goes with the frame');
   assert.match(js, /function wake\(\) \{[\s\S]*?f\.src = f\.dataset\.src/);
-  assert.match(js, /new MutationObserver\(\(\) => \(away\(\) \? sleep\(\) : wake\(\)\)\)\.observe\(scroller, \{ attributes: true, attributeFilter: \['hidden'\] \}\)/);
+  assert.match(js, /new MutationObserver\(\(\) => \(away\(\) \? sleep\(\) : wake\(\)\)\)\.observe\(scroller, \{ attributes: true, attributeFilter: \['hidden'\], subtree: true \}\)/);
   assert.match(js, /if \(g !== gen\) return;   \/\/ put to sleep: this loop ends/);
 });
 

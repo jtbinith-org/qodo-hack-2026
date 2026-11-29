@@ -33,7 +33,7 @@ test('it is the app’s home screen, in a shadow root that the page scrolls', ()
   assert.match(app, /<div id="s-home" class="site"><div id="heapsite"><\/div>/);
   assert.match(app, /import\('\.\/site\.js'\)\.then\(\(\{ mountSite \}\) => mountSite\(\{ host: \$\('heapsite'\), scroller: \$\('lobby'\), start: \(\) => \$\('new'\)\.click\(\), join: \(\) => \$\('joinwith'\)\.click\(\) \}\)\)/);
   assert.match(js, /host\.attachShadow\(\{ mode: 'open' \}\)/);
-  assert.match(js, /await \(await fetch\('site\.html'\)\)\.text\(\)/);
+  assert.match(js, /const res = await fetch\('site\.html'\);/);
   assert.match(js, /scroller\.addEventListener\('scroll'/);
   assert.doesNotMatch(site, /:root \{|^\s*html \{|^\s*body \{/m, 'its styles are for its own root');
   assert.match(site, /:host \{ display: block; --ink: #382A2B;/);
