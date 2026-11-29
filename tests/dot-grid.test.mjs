@@ -21,5 +21,10 @@ test('the heap is drawn on the same grid, in the shared space, instead of the fa
   assert.doesNotMatch(frame, /Math\.sin\(y\) \* 4/, 'no wavy lines');
   assert.match(frame, /ctx\.fillStyle = dotGrid\(\); ctx\.fillRect\(mx, my, W, H\);   \/\/ in world space: the dots line up across joined screens/);
   assert.match(html, /const DOT_GAP = 24, DOT_R = 1\.3;   \/\/ as the website's grid/);
-  assert.match(html, /function dotGrid\(\) \{[\s\S]*?createPattern\([\s\S]*?setTransform\(new DOMMatrix\(\)\.scale\(1 \/ dpr\)\)/);
+  assert.match(html, /function dotGrid\(\) \{[\s\S]*?createPattern\(/);
+});
+
+test('the heap’s grid repeats every 24 CSS px exactly, at any zoom, so it never drifts from the website’s (Qodo on #185)', () => {
+  assert.match(html, /const k = c\.width \/ DOT_GAP;   \/\/ tile pixels per CSS px, after rounding/);
+  assert.match(html, /dotTile\.setTransform\(new DOMMatrix\(\)\.scale\(1 \/ k\)\);/);
 });
