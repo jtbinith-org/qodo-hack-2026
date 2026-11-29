@@ -31,7 +31,7 @@ test('its buttons run the app in place, not a link to another page', () => {
 
 test('it is the app’s home screen, in a shadow root that the page scrolls', () => {
   assert.match(app, /<div id="s-home" class="site"><div id="heapsite"><\/div>/);
-  assert.match(app, /import\('\.\/site\.js'\)\.then\(\(\{ mountSite \}\) => mountSite\(\{ host: \$\('heapsite'\), scroller: \$\('lobby'\), start: \(\) => \$\('new'\)\.click\(\), join: \(\) => \$\('joinwith'\)\.click\(\) \}\)\)/);
+  assert.match(app, /import\('\.\/site\.js'\)\.then\(\(\{ mountSite \}\) => mountSite\(\{ host: \$\('heapsite'\), scroller: \$\('lobby'\), start: \(\) => \$\('new'\)\.click\(\), join: \(\) => \$\('joinwith'\)\.click\(\), demo: \(\) => location\.assign\(location\.pathname \+ '\?demo'\) \}\)\)/);
   assert.match(js, /host\.attachShadow\(\{ mode: 'open' \}\)/);
   assert.match(js, /const res = await fetch\('site\.html'\);/);
   assert.match(js, /scroller\.addEventListener\('scroll'/);

@@ -1,10 +1,10 @@
 // heap's website is the app's home screen (owner, 29 Nov): one address, /heap/. The approved home page design
 // (site.html) goes into a shadow root, so its styles and the app's can't touch each other, and the lobby
 // (the app's scrolling layer) is what scrolls it. Its Start a heap and Join with a code run the app's own
-// Start and Join in place. The 3D scenes live in frames; each exposes renderAt(t) once it's ready.
+// Start and Join in place. Try a demo opens demo mode. The 3D scenes live in frames; each exposes renderAt(t) once it's ready.
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 
-export async function mountSite({ host, scroller, start, join }) {
+export async function mountSite({ host, scroller, start, join, demo }) {
   const res = await fetch('site.html');
   if (!res.ok) throw new Error('site.html ' + res.status);
   const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
@@ -20,6 +20,7 @@ export async function mountSite({ host, scroller, start, join }) {
     e.preventDefault();
     const act = a.dataset.act;
     if (act === 'start') start(); else if (act === 'join') join();
+    else if (act === 'demo') demo();
     else { const id = a.getAttribute('href').slice(1), to = id === 'top' ? null : $(id); if (to) to.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); else scroller.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); if (id === 'main') { const m = $('main'); m.setAttribute('tabindex', '-1'); m.focus({ preventScroll: true }); } }
   });
 

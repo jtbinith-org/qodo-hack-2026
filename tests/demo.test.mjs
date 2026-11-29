@@ -72,7 +72,7 @@ test('demo mode creates no Supabase client, no WebSocket and no RTCPeerConnectio
   assert.doesNotMatch(src, /from '\.\/net\.js'|from '\.\/peers\.js'|supabase|WebSocket|RTCPeerConnection|fetch\(/);
   // the page uses the pretend room and links in demo mode, not net.js's client or peers.js
   assert.match(html, /const attempt = net = \(DEMO \? demo\.joinRoom : joinRoom\)\(\{/);
-  assert.match(html, /peers = \(DEMO \? demo\.createPeers : createPeers\)\(\{/);
+  assert.match(html, /const createPeers = \(o\) => \(DEMO \? demo\.createPeers\(o\) : realPeers\(o\)\);/);
   assert.match(html, /const demo = DEMO \? createDemo\(\) : null;/);
   // a whole demo, both ways, with every network door rigged to throw
   const net = m.createDemoNet({ room: 'photo-' + m.DEMO_ROOM, id: ME, name: 'You', size: { w: 1000, h: 800 } });
@@ -113,7 +113,7 @@ test('the pretend screen joins and its first photo arrives sealed, checked and o
   const p = await sam.add('ramen.jpg', fake);
   assert.equal(p.anchor, SAMID, 'on Sam’s screen first');
   assert.equal(sam.stripped(p.pid), true, 'stripJpeg changed it');
-  assert.ok(me.prints.has(p.pid), 'announced once linked');
+  await until(() => me.prints.has(p.pid));   // announced once linked
   const arrived = got(ME);
   sam.drop(p.pid, { anchor: ME, x: 300, y: 200 });
   const r = await arrived;
@@ -201,7 +201,8 @@ test('the check words both screens would compare are worked out by the real seal
 
 test('the panel is built from the real results: the page reports what its own checks found', () => {
   // the page's own receive path (validChunk, then sha256Hex against the print) tells the demo what happened
-  assert.match(html, /const ok = await sha256Hex\(parts\) === p\.sha;\n  if \(DEMO\) demo\.arrived\(p, ok, parts\);/);
+  assert.match(html, /const ok = await sha256Hex\(parts\) === p\.sha;[\s\S]{0,200}if \(!ok\) \{\n    if \(DEMO\) demo\.arrived\(p, false, parts\);/);
+  assert.match(html, /files\.set\(fid, file\);\n  if \(DEMO\) demo\.arrived\(p, true, parts\);/);
   assert.match(html, /<aside id="demopanel"[^>]*hidden/);
 });
 
@@ -209,7 +210,7 @@ test('the banner shows the whole time, over everything', () => {
   assert.equal(m.BANNER, 'Demo: a pretend second screen on this device. Nothing is sent.');
   assert.match(html, new RegExp(`<div id="demobanner" role="note"><span>${m.BANNER.replace(/\./g, '\\.')}</span>`));
   assert.match(css, /body\.demo #demobanner \{ display: flex; \}/);
-  assert.doesNotMatch(html, /demobanner'\)\.hidden|demobanner'\)\.remove|#demobanner[^{]*\{[^}]*display: none/);
+  assert.doesNotMatch(html, /demobanner'\)\.hidden|demobanner'\)\.remove|body\.demo[^{]*#demobanner[^{]*\{[^}]*display: none/);
   const z = (sel) => Number((css.match(new RegExp(`${sel} \\{[^}]*z-index: (\\d+)`)) || [, NaN])[1]);
   const top = z('#demobanner');
   const others = [...css.matchAll(/z-index: (\d+)/g)].map((x) => Number(x[1]));

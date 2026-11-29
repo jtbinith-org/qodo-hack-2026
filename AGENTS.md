@@ -15,6 +15,7 @@ Every device in a room is a stranger: anyone with the room code can send anythin
 | `web/seal.js` | End-to-end encryption: ECDH P-256, HKDF, AES-256-GCM |
 | `web/check.js` | Checks for everything received from another device |
 | `web/strip.js` | Removes location and camera details from JPEG photos before sending (S6) |
+| `web/demo.js` | Demo mode (`?demo`, #210): a pretend second screen on the same page, with pretend room and links that pass sealed boxes inside the page. Nothing is sent |
 | `tests/` | Unit tests and the two-browser test |
 | `docs/` | Requirements, architecture, threat model and test plan |
 | `scripts/runner-lib.mjs` | The runner's pure helpers (finding test names, red checks, `/agent` commands), unit tested in `tests/runner-lib.test.mjs` |
