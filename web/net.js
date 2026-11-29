@@ -48,8 +48,17 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     listeners: new Set(),
     now: () => wall() + s.offset,   // shared clock (ms)
   };
-  const emit = (ev, data) => s.listeners.forEach((f) => f(ev, data));
-  const send = (event, payload) => ch.send({ type: 'broadcast', event, payload });
+  // Set by the first leave(), before its cleanup, and never cleared: a room is never joined again,
+  // a new join makes a new net (#204). Once left, nothing comes in or goes out: every handler, call,
+  // timer, send and event does nothing. `status` stays what it was, so only this says the room is left
+  let left = false;
+  const emit = (ev, data) => { if (!left) s.listeners.forEach((f) => f(ev, data)); };
+  const send = (event, payload) => { if (!left) ch.send({ type: 'broadcast', event, payload }); };
+  // every handler this room adds to its own channel does nothing once the room is left
+  const listen = ch.on.bind(ch);
+  ch.on = (type, filter, h) => listen(type, filter, (...a) => { if (!left) h(...a); });
+  const whileIn = (f) => (...a) => (left ? undefined : f(...a));
+  const gone = (e) => console.warn('heap: a room that was left reported an error', e);
   const earlyLayouts = new Map();   // device id -> the latest layout it sent while it wasn't this device's time keeper (#61)
   const earlySigs = new Map();      // id not yet in the room -> { list: setup it sent, bytes, timer } (S1.6)
   const away = new Set();           // linked ids not in the room whose relay frames were passed on marked away
@@ -181,6 +190,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     burstTimer = setTimeout(resolve, wait);
   }
   function resolve() {
+    if (left) return;   // leave() clears the timer too (#204)
     burstStart = 0;
     const batch = pushes; pushes = [];
     const sizes = Object.fromEntries(Object.entries(s.peers).map(([k, p]) => [k, { w: p.w, h: p.h }]));
@@ -348,15 +358,25 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     held.list.push(data); held.bytes += size;
   }
   s.signal = (to, data) => send('sig', { from: id, to, data });
-  s.on = (f) => s.listeners.add(f);
-  s.leave = () => { clearInterval(pingTimer); clearTimeout(answerTimer); stopAsking(); stopAskingAdmits(); waits.forEach(clearTimeout); waits.clear();
+  // every call that changes the room or sends on its channel does nothing once it is left (#204)
+  for (const k of ['push', 'resize', 'signal', 'unjoin', 'setAdmits', 'pairHello', 'unmove', 'askMove', 'answerMove']) s[k] = whileIn(s[k]);
+  s.on = (f) => s.listeners.add(f);   // still adds after leaving, but nothing is emitted then
+  // Safe to call twice: only the first call does anything. It always returns normally (#204)
+  s.leave = () => {
+    if (left) return;
+    left = true;
+    clearInterval(pingTimer); clearTimeout(answerTimer); clearTimeout(burstTimer); stopAsking(); stopAskingAdmits(); waits.forEach(clearTimeout); waits.clear();
     earlySigs.forEach((h) => clearTimeout(h.timer)); earlySigs.clear(); away.clear();
-    client.removeChannel(ch); };
+    try { Promise.resolve(client.removeChannel(ch)).catch(gone); } catch (e) { gone(e); }
+  };
 
   ch.subscribe(async (st) => {
+    if (left) return;   // a late status from a left room changes nothing (#204)
     if (st === 'SUBSCRIBED') {
       s.status = 'live';
-      await ch.track({ name, w: size.w, h: size.h, joinedAt });
+      // a track that fails while still in the room is left as it was before #204; after a leave it's only logged
+      try { await ch.track({ name, w: size.w, h: size.h, joinedAt }); } catch (e) { if (!left) throw e; gone(e); return; }
+      if (left) return;   // left while track was under way
     } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') s.status = st.toLowerCase();
     emit('status', s.status);
   });
