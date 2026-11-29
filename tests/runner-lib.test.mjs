@@ -634,6 +634,35 @@ test('it is never accepted without that exact reason on this head, with CI red o
   assert.equal(acc({ read: fx('pr-87'), head: h, review: reviewOf(h), ciOk: true }).ok, false, 'a complete review needs no exception');
 });
 
+// #202 (Day 19 replay): an incomplete review said only that, even when High or Medium findings were
+// open. PR #116's head d264fe6 had 2 open Mediums (saved in evidence/day-19/ on day19-evidence).
+test('#202: an incomplete review with High or Medium open names both, and is still red', () => {
+  const r = fx('pr-116-at-d264fe6'), g = gate(r, HEAD(r)), s = status(g);
+  assert.equal(g.state, 'incomplete');
+  assert.equal(s.state, 'failure');
+  assert.equal(s.description, "NOT DONE: 2 High or Medium open; Qodo's review of d264fe6 is also not complete");
+  assert.deepEqual((g.blocking || []).map((f) => f.title), ['Presence gaps drop relay file chunks', 'A dropped offer can leave peers on relay']);
+  const failed = { ...r, review_session: { ...r.review_session, status: 'failed' } };
+  assert.equal(status(gate(failed, HEAD(r))).description, "NOT DONE: 2 High or Medium open; Qodo's review of d264fe6 was also failed");
+});
+test('#202: an incomplete review with nothing High or Medium open says the same as before', () => {
+  const r = fx('pr-116-at-d264fe6'), closed = { ...r, findings: r.findings.map((f) => ({ ...f, attribution_status: 'implemented' })) };
+  const s = status(gate(closed, HEAD(r)));
+  assert.equal(s.state, 'failure');
+  assert.equal(s.description, "NOT DONE: Qodo's review of d264fe6 is not complete");
+});
+test('#202: a review still running is pending, as before', () => {
+  const r = fx('pr-116-at-d264fe6'), running = { ...r, review_session: { ...r.review_session, status: 'started' } };
+  assert.deepEqual(status(gate(running, HEAD(r))), { state: 'pending', description: "Waiting: Qodo hasn't finished a review of d264fe6 yet" });
+});
+test("#202: qodo-gate.mjs prints the open High or Medium findings' titles under the verdict", () => {
+  const r = fx('pr-116-at-d264fe6'), g = gate(r, HEAD(r));
+  const line = lib.gateLine?.({ pr: 116, head: HEAD(r), status: status(g), g }) ?? '';
+  assert.equal(line, "PR #116 at d264fe6: failure. NOT DONE: 2 High or Medium open; Qodo's review of d264fe6 is also not complete\n" +
+    'Open High or Medium: Presence gaps drop relay file chunks; A dropped offer can leave peers on relay');
+  assert.match(readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8'), /console\.log\(gateLine\(/);
+});
+
 // Day 10: the owner's own merge into main during an agent run stopped #96 ("Something changed on GitHub").
 test("the GitHub footprint watches the run's own branch and the branch names, not every branch's commit", () => {
   const fp = runnerSrc().match(/const footprint = \(s\) => JSON\.stringify\(\{[\s\S]*?\}\);/)?.[0] || '';
