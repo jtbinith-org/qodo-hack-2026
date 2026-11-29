@@ -27,3 +27,9 @@ test('the bump, the flash and the slide; reduced motion skips the movement', () 
 test('no design-check hook is left in', () => {
   assert.doesNotMatch(html, /snaptest|__snapTest/);
 });
+
+test('while a screen snaps in, the maps redraw every frame so the slide shows', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /function miniLoop\(now\) \{ requestAnimationFrame\(miniLoop\); const snapping = !!snap && snapK\(\) < 1;\n  if \(snapping && !\$\('mapbox'\)\.hidden\) drawMap\(\$\('mapcv'\)\);\n  if \(!net \|\| \(!snapping && now - miniT < 250\)\) return; miniT = now;/);
+  assert.match(html, /if \(sig === miniSig && !snapping\) return; miniSig = sig;/);
+});
