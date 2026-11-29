@@ -528,6 +528,72 @@
     .pop.out .sheet { animation: pop-out .16s ease-in forwards !important; }
   }
   @media (min-width: 700px) and (prefers-reduced-motion: reduce) { .pop:not([hidden]) .sheet, .pop.out .sheet { animation: none !important; } }
+  /* heap2 part 2 (owner, 29 Nov): the top bar, with line icons, and the menu grouped into cards */
+  .ic { display: inline-block; width: 20px; height: 20px; flex: none; background: currentColor; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+  .topmark { display: none; }
+  #top { gap: 10px; }
+  #top #joinbtn, #top #mapbtn, #top #people, #top #menu { height: 42px; box-sizing: border-box; }
+  #top #joinbtn { display: inline-flex; align-items: center; gap: 8px; padding: 0 12px; border-width: 2px; }
+  #top #joinbtn .long { display: none; }
+  #top #mapbtn { padding: 0 12px; height: 42px; }
+  #top #people { padding: 0 6px; border-radius: 12px; }
+  #top #people:hover { background: var(--line); }
+  #people i { border-radius: 10px; width: 32px; height: 32px; line-height: 28px; border-width: 2px; }
+  #top #menu { width: 42px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 12px; padding: 0; }
+  #top #menu .ic { width: 22px; height: 22px; }
+  #allphotos { font: 400 16px/1 var(--display) !important; text-transform: uppercase; letter-spacing: .02em; padding: 9px 13px 8px; border-width: 2px; border-radius: 11px; }
+  @media (min-width: 1000px) {
+    #top { padding: 12px 20px; gap: 12px; }
+    .topmark { display: inline-flex; align-items: baseline; font: 700 30px/.8 var(--ui); letter-spacing: -.065em; color: var(--ink); padding-right: 16px; margin-right: 4px; border-right: 1.5px solid var(--line); transform: translateY(-3px); }
+    .topmark i { display: inline-block; width: 1.02em; height: 1.02em; margin: 0 -.27em 0 -.25em; transform: translateY(.175em); background: currentColor;
+      -webkit-mask: url(img/a.svg) center / contain no-repeat; mask: url(img/a.svg) center / contain no-repeat; }
+    #top .title b { font-size: 19px; } #top .title small { font-size: 13px; }
+    #top #joinbtn .long { display: inline; } #top #joinbtn .short { display: none; }
+    #topacts { padding-left: 14px; margin-left: 4px; border-left: 1.5px solid var(--line); gap: 10px !important; }
+    #top #topacts button { height: 42px; padding: 0 16px; }
+  }
+  /* ---------- heap2: the heap menu ---------- */
+  #menubox .sheet { gap: 0; padding-left: 18px; padding-right: 18px; }
+  #menubox h2 { font: 400 34px/1 var(--display); text-transform: uppercase; letter-spacing: .01em; text-align: left; margin: 10px 2px 6px; }
+  #menubox .mgroup { margin: 14px 4px 8px; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--text-mid); }
+  #menubox .mcard { border: 2px solid var(--ink); border-radius: 16px; overflow: hidden; background: var(--paper); }
+  #menubox .mcard .item { padding: 13px 14px; gap: 14px; justify-content: flex-start; border-bottom: 1.5px solid var(--line); cursor: pointer; }
+  #menubox .mcard .item:last-child, #menubox .mcard .item:has(+ .item[hidden]) { border-bottom: 0; }
+  #menubox .mcard .item[hidden] { display: none; }
+  #menubox .mcard .item > span { flex: 1; min-width: 0; }
+  #menubox .mcard label.item { box-sizing: border-box; }
+  #menubox #keep { flex: 0 0 50px; }
+  #menubox .mcard .item:hover { background: var(--line); }
+  #menubox .item .ic { width: 38px; height: 38px; border-radius: 10px; background: var(--ink); -webkit-mask: none; mask: none; position: relative; }
+  #menubox .item .ic::after { content: ''; position: absolute; inset: 8px; background: var(--paper); -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+  #menubox .mcard.danger { margin-top: 14px; border-color: var(--line); }
+  #menubox .mcard.danger .ic { background: var(--paper); border: 2px solid var(--ink); box-sizing: border-box; }
+  #menubox .mcard.danger .ic::after { background: var(--ink); inset: 7px; }
+  #menubox .item.quiet { justify-content: center; padding: 14px 2px 4px; }
+  #menubox .item.quiet b { font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+  #menubox button.item.quiet::after { content: none; }
+  /* the switch: a rounded track with a knob, ink when on */
+  #menubox #keep { appearance: none; -webkit-appearance: none; width: 50px; height: 30px; border-radius: 10px; border: 2px solid var(--ink); background: var(--paper); position: relative; cursor: pointer; margin: 0; transition: background .15s; }
+  #menubox #keep::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 6px; background: var(--ink); transition: transform .18s cubic-bezier(.3, 1.4, .5, 1), background .15s; }
+  #menubox #keep:checked { background: var(--ink); } #menubox #keep:checked::after { transform: translateX(20px); background: var(--paper); }
+  #menubox #keep:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { #menubox #keep, #menubox #keep::after { transition: none; } }
+
+  /* top bar order: people + Invite | Join a screen, Map | Add, Picked | menu */
+  #invitetop, .tsep { display: none; }
+  @media (min-width: 1000px) {
+    #top .title { flex: 0 1 auto; margin-right: auto; }
+    #top #invitetop { display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper); color: var(--ink);
+      font: 400 18px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
+    .tsep { display: block; width: 1.5px; height: 28px; background: var(--line); margin: 0 4px; }
+    #menubox #invite { display: none; }   /* on a laptop Invite lives in the top bar */
+    #menubox #peoplebtn { border-bottom: 0; }
+  }
+
+  /* just above 1000px there's less room: no wordmark and the short Join, and the title gives way first (Qodo) */
+  #top .title { min-width: 0; overflow: hidden; } #top .title b, #top .title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (min-width: 1000px) and (max-width: 1199px) { .topmark { display: none !important; } #top #joinbtn .long { display: none !important; } #top #joinbtn .short { display: inline !important; } }
+  #menubox .sheet { max-height: calc(100dvh - 12px); overflow-y: auto; overscroll-behavior: contain; }   /* the grouped menu scrolls on a short phone */
   /* heap2 part 4 (owner, 29 Nov): the map. A corner panel on laptops, switched by the Map button; a bigger full map */
   #minimap { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: 380px; box-sizing: border-box; padding: 12px 12px 10px; border: 2px solid var(--ink); border-radius: 16px;
     background: var(--paper); display: grid; gap: 8px; }
@@ -548,13 +614,16 @@
 <div id="hud" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <header id="top" hidden>
+  <span class="topmark" aria-hidden="true">he<i></i>p</span>
   <div class="title"><b id="heapname"></b>
     <small id="heapsub"></small></div>
-  <button id="joinbtn" type="button" aria-label="Join a screen">Join</button>
   <button id="people" type="button" aria-label="People in this heap"></button>
+  <button id="invitetop" type="button"><i class="ic" style="--ic:url(img/ic/invite.svg)" aria-hidden="true"></i>Invite</button>
+  <span class="tsep" aria-hidden="true"></span>
+  <button id="joinbtn" type="button" aria-label="Join a screen"><i class="ic" style="--ic:url(img/ic/join.svg)" aria-hidden="true"></i><span class="long">Join a screen</span><span class="short">Join</span></button>
   <button id="mapbtn" type="button" aria-label="Map of the screens in this heap" aria-controls="mapbox"><i aria-hidden="true"></i>Map</button>
   <span id="topacts"></span>
-  <button id="menu" type="button" aria-label="Menu" aria-controls="menubox" aria-expanded="false"><span aria-hidden="true">≡</span></button>
+  <button id="menu" type="button" aria-label="Menu" aria-controls="menubox" aria-expanded="false"><i class="ic" style="--ic:url(img/ic/menu.svg)" aria-hidden="true"></i></button>
 </header>
 <div id="bar"><button type="button" id="share">+ Add photos &amp; files</button><button id="pickedbtn" type="button">Picked · 0</button></div>
 <button type="button" id="allphotos" hidden></button>
@@ -780,13 +849,27 @@
 <div id="menubox" class="pop" hidden><div class="sheet" role="dialog" aria-labelledby="menutitle">
   <span class="handle" aria-hidden="true"></span>
   <h2 id="menutitle">This heap</h2>
-  <button type="button" class="item" id="joinhow"><span><b>Join a screen</b><small>Tap the edges that face each other</small></span></button>
-  <button type="button" class="item" id="peoplebtn"><span><b>People</b><small>Who is in this heap</small></span></button>
-  <button type="button" class="item" id="listview"><span><b>Decks as a list</b><small>Easier with large text or a screen reader</small></span></button>
-  <button type="button" class="item" id="invite"><span><b>Invite</b><small>QR code and link, also for your own other device</small></span></button>
-  <label class="item"><span><b>Keep photo details</b><small>Off: place and camera are removed before sharing</small></span><input id="keep" type="checkbox"></label>
-  <button type="button" class="item" id="leave"><span><b>Leave and clear</b><small>Remove everything from this device</small></span></button>
-  <button type="button" class="item" id="endheap" hidden><span><b>End the heap</b><small>For everyone, when you’re done</small></span></button>
+  <p class="mgroup">Screens</p>
+  <div class="mcard">
+    <button type="button" class="item" id="joinhow"><i class="ic" style="--ic:url(img/ic/join.svg)" aria-hidden="true"></i><span><b>Join a screen</b><small>Tap the edges that face each other</small></span></button>
+  </div>
+  <p class="mgroup">People</p>
+  <div class="mcard">
+    <button type="button" class="item" id="peoplebtn"><i class="ic" style="--ic:url(img/ic/people.svg)" aria-hidden="true"></i><span><b>People</b><small>Who is in this heap</small></span></button>
+    <button type="button" class="item" id="invite"><i class="ic" style="--ic:url(img/ic/invite.svg)" aria-hidden="true"></i><span><b>Invite</b><small>QR code and link, also for your own other device</small></span></button>
+  </div>
+  <p class="mgroup">View</p>
+  <div class="mcard">
+    <button type="button" class="item" id="listview"><i class="ic" style="--ic:url(img/ic/list.svg)" aria-hidden="true"></i><span><b>Decks as a list</b><small>Easier with large text or a screen reader</small></span></button>
+  </div>
+  <p class="mgroup">Photos</p>
+  <div class="mcard">
+    <label class="item"><i class="ic" style="--ic:url(img/ic/details.svg)" aria-hidden="true"></i><span><b>Keep photo details</b><small>Off: place and camera are removed before sharing</small></span><input id="keep" type="checkbox" role="switch"></label>
+  </div>
+  <div class="mcard danger">
+    <button type="button" class="item" id="leave"><i class="ic" style="--ic:url(img/ic/leave.svg)" aria-hidden="true"></i><span><b>Leave and clear</b><small>Remove everything from this device</small></span></button>
+    <button type="button" class="item" id="endheap" hidden><i class="ic" style="--ic:url(img/ic/end.svg)" aria-hidden="true"></i><span><b>End the heap</b><small>For everyone, when you’re done</small></span></button>
+  </div>
   <button id="info" type="button" aria-controls="hud" aria-expanded="false" class="item quiet"><b>Connection details</b></button>
   <div class="pills"><button type="button" id="closemenu">Close</button></div>
 </div></div><!-- /menubox -->
@@ -1762,6 +1845,7 @@ function drawQr(text, c = $('qr')) {
   g.fillStyle = T.ink;   // charcoal on soft white is 12:1, plenty for a scanner
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) g.fillRect((k + QUIET) * CELL, (r + QUIET) * CELL, CELL, CELL);
 }
+$('invitetop').onclick = () => $('invite').click();   // the top bar's Invite on a laptop opens the same sheet
 $('invite').onclick = () => {
   if (!invite.room) return;
   if (!$('menubox').hidden) closeMenu();
@@ -2811,8 +2895,9 @@ function frame() {
   const [mx, my] = meWorld(), gid = layout.group[id] || id;
   ctx.save(); ctx.translate(-mx, -my);
   ctx.fillStyle = dotGrid(); ctx.fillRect(mx, my, W, H);   // in world space: the dots line up across joined screens
-  ctx.strokeStyle = T.mid; ctx.setLineDash([6, 6]);
-  for (const k of Object.keys(sizes)) if (k !== id && layout.group[k] === gid) ctx.strokeRect(layout.pos[k][0] + 1, layout.pos[k][1] + 1, sizes[k].w - 2, sizes[k].h - 2);
+  // the other joined screens: a soft rounded outline where they sit (heap2)
+  ctx.strokeStyle = T.mid; ctx.lineWidth = 2; ctx.setLineDash([7, 7]);
+  for (const k of Object.keys(sizes)) if (k !== id && layout.group[k] === gid) { ctx.beginPath(); rr(ctx, layout.pos[k][0] + 2, layout.pos[k][1] + 2, sizes[k].w - 4, sizes[k].h - 4, 18); ctx.stroke(); }
   ctx.setLineDash([]);
   for (const deck of groupDecks(visiblePrints())) {
     const p = deck.top;
@@ -2827,10 +2912,11 @@ function frame() {
     ctx.fillStyle = T.paper; ctx.strokeStyle = T.ink; ctx.lineWidth = 2;
     // a deck: up to two more cards peek out underneath
     for (let i = Math.min(2, deck.pids.length - 1); i > 0; i--) {
-      ctx.save(); ctx.rotate(i * 0.07); ctx.translate(i * 5, i * 4);
-      ctx.beginPath(); rr(ctx, -p.w / 2 - 8, -p.h / 2 - 8, p.w + 16, p.h + 16, 6); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.translate(i * p.w * 0.075, -i * p.h * 0.05); ctx.rotate(i * 0.11);   // a wider fan, the cards behind tinted (heap2)
+      ctx.beginPath(); rr(ctx, -p.w / 2 - 8, -p.h / 2 - 8, p.w + 16, p.h + 16, 6); ctx.fillStyle = T.line; ctx.fill(); ctx.stroke();
       ctx.restore();
     }
+    ctx.fillStyle = T.paper;
     ctx.beginPath(); rr(ctx, -p.w / 2 - 8, -p.h / 2 - 8, p.w + 16, p.h + 16, 6); ctx.fill(); ctx.stroke();
     if (p.img) {
       // the photo fills the card (cropped to fit), inside a thin outline
@@ -2851,8 +2937,13 @@ function frame() {
       ctx.fillStyle = T.ink; ctx.fillRect(-p.w / 2 + 8, p.h / 2 - 16, (p.w - 16) * Math.min(1, coming.n ? coming.got / coming.n : 0), 8);
       ctx.lineWidth = 1.5; ctx.strokeStyle = T.ink; ctx.strokeRect(-p.w / 2 + 8, p.h / 2 - 16, p.w - 16, 8);
     }
+    if (deck.pids.length > 1) {   // the count tab, inside the top card's corner so a screen edge never cuts it
+      const tw = 44, th = 34, tx = p.w / 2 - tw / 2 - 6, ty = -p.h / 2 + th / 2 + 6;
+      ctx.beginPath(); rr(ctx, tx - tw / 2, ty - th / 2, tw, th, 9); ctx.fillStyle = T.paper; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = T.ink; ctx.stroke();
+      ctx.fillStyle = T.ink; ctx.font = `700 19px ${T.ui}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(deck.pids.length), tx, ty + 1); ctx.textBaseline = 'alphabetic';
+    }
     const mine = p.owner === id, have = files.has(p.pid), who = mine ? 'You' : net.peers[p.owner]?.name || '?';
-    const label = deck.pids.length > 1 ? `${who} ${deck.pids.length}` : mine ? 'You' : have ? '✓ yours, tap to save' : (net.peers[p.owner]?.name || '?');
+    const label = deck.pids.length > 1 ? who : mine ? 'You' : have ? '✓ yours, tap to save' : (net.peers[p.owner]?.name || '?');
     pill(label, 0, p.h / 2 + 26, have && !mine);
     ctx.restore();
   }
