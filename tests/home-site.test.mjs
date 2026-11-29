@@ -29,10 +29,6 @@ test('an invite link or QR code made before the move (/heap/?room=…) still ope
   assert.match(head, /if \(new URLSearchParams\(location\.search\)\.has\('room'\)\) location\.replace\('app\/' \+ location\.search \+ location\.hash\);/);
 });
 
-test('the app opens the code screen for #join', () => {
-  assert.match(app, /else if \(location\.hash === '#join'\) \{ history\.replaceState\(null, '', location\.pathname \+ location\.search\); \$\('joinwith'\)\.click\(\); \}/);
-});
-
 test('Pages publishes the page at /heap/ and the app at /heap/app/', () => {
   const lines = wf.split('\n').map((l) => l.trim());
   assert.ok(lines.includes('mkdir -p _site/heap/app'));
@@ -51,4 +47,15 @@ test('what the page says about where photos go is true even when two screens can
   assert.doesNotMatch(page, /go straight from one screen/);
   assert.match(page, /<strong>Device to device<\/strong><span>Photos go from screen to screen\. Nothing is stored on a server\.<\/span>/);
   assert.match(page, /<details><summary>Can anyone else see my photos\?<\/summary><p>No\. If two screens can’t reach each other directly, the photos pass through our room server encrypted, so it can’t see them\.<\/p><\/details>/);
+});
+
+test('Join with a code opens the code screen even for a tab that was in a heap before; an invite link still wins', async () => {
+  const { pickRoom } = await import('../web/invite.js');
+  assert.deepEqual(pickRoom('', 'ABCDEFGHJK', '#join'), { fill: '', join: null, from: 'join' }, 'not back into the remembered heap');
+  assert.deepEqual(pickRoom('', null, '#join'), { fill: '', join: null, from: 'join' });
+  assert.equal(pickRoom('?room=ABCDEFGHJK&auto', 'BCDEFGHJKM', '#join').join, 'ABCDEFGHJK', 'an invite link is the newest choice');
+  assert.equal(pickRoom('', 'ABCDEFGHJK').join, 'ABCDEFGHJK', 'without #join, the tab goes back in as before');
+  assert.match(app, /const opening = pickRoom\(location\.search, stored\.get\(\), location\.hash\);/);
+  assert.match(app, /if \(location\.hash === '#join'\) history\.replaceState\(null, '', location\.pathname \+ location\.search\);   \/\/ used once/);
+  assert.match(app, /else if \(opening\.from === 'join'\) \$\('joinwith'\)\.click\(\);/);
 });
