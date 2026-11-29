@@ -28,6 +28,11 @@ jobs:
         with:
           ref: 4e58f6f80f007e37235af59af21c2a670d4ac203   # universal-sharing-final, pinned so moving the tag changes nothing
           path: frozen
+      # the frozen app keeps its code, but talks to the room server main uses (the old project is paused, 29 Nov)
+      - run: |
+          url=$(grep -o "SUPABASE_URL = '[^']*'" web/net.js); key=$(grep -o "SUPABASE_KEY = '[^']*'" web/net.js)
+          sed -i "s|SUPABASE_URL = '[^']*'|$url|; s|SUPABASE_KEY = '[^']*'|$key|" frozen/web/net.js
+          grep -q "$url" frozen/web/net.js && grep -q "$key" frozen/web/net.js
       - run: |
           mkdir -p _site/heap
           cp -R frozen/web/. _site/
