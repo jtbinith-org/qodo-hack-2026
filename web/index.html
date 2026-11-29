@@ -1792,7 +1792,7 @@ function start(room, again = false) {
     else if (ev === 'joined' && (d.a === id || d.b === id) && (d.latest || !said)) {
       const mine = d.a === id, other = net.peers[mine ? d.b : d.a]?.name || 'a device';
       if (d.latest) { said = 'joined'; unstick(); }
-      toast(`Joined with ${other}, ${SIDE[mine ? d.edgeA : d.edgeB]}`);
+      toast(`Joined with ${other}, ${SIDE[mine ? d.edgeA : d.edgeB]}`); snapJoin(mine ? d.edgeA : d.edgeB, mine ? d.b : d.a);
       if (d.latest) joinResult('joined', `Joined with ${other}, ${SIDE[mine ? d.edgeA : d.edgeB]}`, mine ? d.b : d.a);
     } else if (ev === 'retry' && d.latest && said !== 'joined') {
       said = 'retry';
@@ -2171,7 +2171,9 @@ const sizeOf = (k) => (k === id ? { w: W, h: H } : sizes[k] || (net.peers[k] && 
 const mapSizes = () => Object.fromEntries([id, ...others()].map((k) => [k, sizeOf(k)]).filter(([, v]) => v));
 // the layout if a move went ahead: what the time keeper would make of it (4.7, 4.11)
 function previewLayout(j) { const sz = mapSizes(); return solveLayout(Object.keys(sz), addJoins(net.joins, [j], sz), sz); }
-function tilesFor(cv, lay = layout) {
+// where each screen shows on a map; a screen that just joined is where it is mid-slide, so taps and drops match what's drawn (Qodo on #196)
+function tilesFor(cv, lay = layout) { const ts = tilesAt(cv, lay); for (const t of ts) snapTile(t); return ts; }
+function tilesAt(cv, lay) {
   const r = cv.getBoundingClientRect(), sz = mapSizes();
   if (MAP3D.render) {   // the 3D devices: room above for laptop lids, a name under each screen, centred
     const pad = 34, ts = rowTiles(Object.keys(sz), lay, sz, id, { w: r.width - pad * 2, h: r.height - 28 });
@@ -2268,10 +2270,12 @@ $('mmopen').onclick = openMap; $('minicv').onclick = openMap;
 WIDE.addEventListener('change', showMini);
 addEventListener('resize', () => { if (!$('mapbox').hidden) drawMap($('mapcv')); });   // the open map keeps sharp when the window changes size (Qodo on #194)
 let miniT = 0, miniSig = '';
-function miniLoop(now) { requestAnimationFrame(miniLoop); if (!net || now - miniT < 250) return; miniT = now;
+function miniLoop(now) { requestAnimationFrame(miniLoop); const snapping = !!snap && snapK() < 1;
+  if (snapping && !$('mapbox').hidden && !mapDrag && !mapPlan) drawMap($('mapcv'));   // the screen that joined slides in on the open map
+  if (!net || (!snapping && now - miniT < 250)) return; miniT = now;
   if (!showMini()) return;
   const sig = JSON.stringify([mapSizes(), layout.pos, layout.group, $('minicv').clientWidth, $('minicv').clientHeight, devicePixelRatio, !!MAP_A.path, !!MAP3D.render]);
-  if (sig === miniSig) return; miniSig = sig;   // nothing on it changed: no need to draw it again
+  if (sig === miniSig && !snapping) return; miniSig = sig;   // nothing on it changed: no need to draw it again
   const n = Object.keys(mapSizes()).length; $('mmcount').textContent = `${n} screen${n === 1 ? '' : 's'}`; drawMap($('minicv')); }
 requestAnimationFrame(miniLoop);
 // arrange screens (4.7): which screen, next to which, which side. Anyone can move their own; the host can move anyone's (they're asked first)
@@ -2365,6 +2369,7 @@ function movedNote(d) {
   const j = d.j; if (j.a !== id && j.b !== id) return;
   if (j.a === id) snackSay(`Moved ${sideWords(sideOf(j))} ${deviceName(j.b)}`, () => { net.unmove(); toast('Moving back…'); }, 10000);   // said once the time keeper has done it   // back to the joins it had
   else toast(`${deviceName(j.a)} joined ${sideWords(sideOf(j))} you`);
+  snapJoin(j.a === id ? j.edgeA : j.edgeB, j.a === id ? j.b : j.a);
 }
 $('mapjoin').onclick = () => closeSheet('mapbox', openJoin);
 $('mapclose').onclick = () => closeSheet('mapbox');
@@ -2891,6 +2896,41 @@ function rr(ctx, x, y, w, h, r) {
   if (ctx.roundRect) return ctx.roundRect(x, y, w, h, r);
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
+// heap2 part 6 (owner, 29 Nov): the snap when screens join. A bump toward the other screen that settles, the edge
+// flashes with two rings, two short clicks and a buzz; on the map the other screen slides the last bit in
+let snap = null;   // { side: 'R'|'L'|'T'|'B', other, t0 }
+const SNAP_MS = 750, reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// some browsers (iPhones) only play sound once a tap has unlocked it, and a join arrives over the network, so the
+// first taps unlock it (Qodo on #196)
+const snapAudio = () => snapJoin.ac || (snapJoin.ac = new (window.AudioContext || window.webkitAudioContext)());
+function unlockSnap() { try { const ac = snapAudio(); if (ac.state === 'suspended') ac.resume(); else if (ac.state === 'running') removeEventListener('pointerdown', unlockSnap, true); } catch {} }
+addEventListener('pointerdown', unlockSnap, true);
+function snapJoin(side, other) {
+  if (!side) return; snap = { side, other, t0: performance.now() };
+  try { navigator.vibrate?.([14, 50, 22]); } catch {}
+  try {   // two short clicks, like a part clicking home (silent if the browser hasn't allowed sound yet)
+    const ac = snapAudio(), t = ac.currentTime; if (ac.state === 'suspended') ac.resume();
+    for (const [dt, f, v] of [[0, 2200, 0.16], [0.07, 1500, 0.22]]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f, t + dt); o.frequency.exponentialRampToValueAtTime(f * 0.45, t + dt + 0.05);
+      g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(v, t + dt + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.06); o.connect(g).connect(ac.destination); o.start(t + dt); o.stop(t + dt + 0.08); }
+  } catch {}
+}
+const snapK = () => (snap ? (performance.now() - snap.t0) / SNAP_MS : 1);
+const SNAP_DIR = { R: [1, 0], L: [-1, 0], T: [0, -1], B: [0, 1] };
+// the bump: a quick push toward the joined edge that overshoots and settles (a damped spring)
+function snapBump() { const k = snapK(); if (k >= 1 || reduceMotion.matches) return [0, 0];
+  const tt = k * SNAP_MS / 1000, a = Math.exp(-9 * tt) * Math.sin(26 * tt) * 9, dir = SNAP_DIR[snap.side]; return [dir[0] * a, dir[1] * a]; }
+function drawSnap(ctx) { const k = snapK(); if (k >= 1) { snap = null; return; }
+  const sd = snap.side, e = 1 - k, x0 = sd === 'R' ? W - 4 : 4, y0 = sd === 'B' ? H - 4 : 4;
+  ctx.save(); ctx.strokeStyle = T.ink; ctx.lineCap = 'round';
+  ctx.globalAlpha = Math.min(1, e * 1.6); ctx.lineWidth = 8 * e + 2; ctx.beginPath();
+  if (sd === 'R' || sd === 'L') { ctx.moveTo(x0, 0); ctx.lineTo(x0, H); } else { ctx.moveTo(0, y0); ctx.lineTo(W, y0); } ctx.stroke();
+  const cx = sd === 'R' ? W : sd === 'L' ? 0 : W / 2, cy = sd === 'B' ? H : sd === 'T' ? 0 : H / 2, ring = (1 - (1 - k) ** 3) * Math.min(W, H) * 0.55;
+  ctx.globalAlpha = e * 0.9; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, ring, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = e * 0.5; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, ring * 0.62, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore(); }
+// on the map: the screen that just joined slides the last bit in and overshoots a touch
+function snapTile(t) { const k = snapK(); if (!snap || k >= 1 || t.id !== snap.other || reduceMotion.matches) return;
+  const tt = k * SNAP_MS / 1000, a = Math.exp(-8 * tt) * Math.cos(20 * tt) * 14, dir = SNAP_DIR[snap.side]; t.x += dir[0] * a; t.y += dir[1] * a; }
 // the website's dot grid for the heap (owner, 29 Nov): one tile, drawn sharp at this screen's pixel ratio
 const DOT_GAP = 24, DOT_R = 1.3;   // as the website's grid
 let dotTile = null, dotDpr = 0;
@@ -2920,8 +2960,8 @@ function frame() {
   layout = solveLayout(Object.keys(sizes), net.joins, sizes);
   rehome();
   glide();
-  const [mx, my] = meWorld(), gid = layout.group[id] || id;
-  ctx.save(); ctx.translate(-mx, -my);
+  const [mx, my] = meWorld(), gid = layout.group[id] || id, [bx, by] = snapBump();
+  ctx.save(); ctx.translate(-mx + bx, -my + by);
   ctx.fillStyle = dotGrid(); ctx.fillRect(mx, my, W, H);   // in world space: the dots line up across joined screens
   // the other joined screens: a soft rounded outline where they sit (heap2)
   ctx.strokeStyle = T.mid; ctx.lineWidth = 2; ctx.setLineDash([7, 7]);
@@ -2992,6 +3032,7 @@ function frame() {
     const y = l.side === 'T' ? 84 : l.side === 'B' ? H - 96 : Math.min(Math.max(l.along, 90), H - 100);
     pill(text, x, y, true);
   }
+  drawSnap(ctx);
   showHeader(); updateLanding(); showDeckLayer(); if (!$('decklist').hidden) showDeckList();
   const n = Object.keys(net.peers).length;
   $('hud').textContent = `table ${net.room.slice(6)} · ${name}${net.leader === id ? ' (time keeper)' : ''} · ${net.status}\n` +

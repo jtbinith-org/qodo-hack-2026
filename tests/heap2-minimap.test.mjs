@@ -23,7 +23,7 @@ test('Map switches the panel on a laptop and remembers; on a phone it opens the 
 });
 
 test('the panel draws only while it shows, a few times a second', () => {
-  assert.match(html, /function miniLoop\(now\) \{ requestAnimationFrame\(miniLoop\); if \(!net \|\| now - miniT < 250\) return; miniT = now;\s*if \(!showMini\(\)\) return;/);
+  assert.match(html, /function miniLoop\(now\) \{ requestAnimationFrame\(miniLoop\);[\s\S]{0,200}?if \(!net \|\| \(!snapping && now - miniT < 250\)\) return; miniT = now;\s*if \(!showMini\(\)\) return;/);
 });
 
 test('screens on the map are drawn like the website’s devices; the full map is bigger on wider screens', () => {
@@ -38,5 +38,5 @@ test('the map leaves room round each device and centres the arrangement', () => 
 });
 
 test('the corner panel redraws only when its screens, their places or its size have changed', () => {
-  assert.match(html, /const sig = JSON\.stringify\(\[mapSizes\(\), layout\.pos, layout\.group, \$\('minicv'\)\.clientWidth, \$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path, !!MAP3D\.render\]\);\s*if \(sig === miniSig\) return; miniSig = sig;/);
+  assert.match(html, /const sig = JSON\.stringify\(\[mapSizes\(\), layout\.pos, layout\.group, \$\('minicv'\)\.clientWidth, \$\('minicv'\)\.clientHeight, devicePixelRatio, !!MAP_A\.path, !!MAP3D\.render\]\);\s*if \(sig === miniSig && !snapping\) return; miniSig = sig;/);
 });
