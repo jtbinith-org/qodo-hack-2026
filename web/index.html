@@ -2694,8 +2694,9 @@ function dotGrid() {
   const dpr = devicePixelRatio || 1;
   if (dotTile && dotDpr === dpr) return dotTile;
   const c = document.createElement('canvas'); c.width = c.height = Math.round(DOT_GAP * dpr);
-  const g = c.getContext('2d'); g.fillStyle = T.line; g.beginPath(); g.arc(c.width / 2, c.height / 2, DOT_R * dpr, 0, 7); g.fill();
-  dotTile = ctx.createPattern(c, 'repeat'); dotTile.setTransform(new DOMMatrix().scale(1 / dpr)); dotDpr = dpr;
+  const k = c.width / DOT_GAP;   // tile pixels per CSS px, after rounding
+  const g = c.getContext('2d'); g.fillStyle = T.line; g.beginPath(); g.arc(c.width / 2, c.height / 2, DOT_R * k, 0, 7); g.fill();
+  dotTile = ctx.createPattern(c, 'repeat'); dotTile.setTransform(new DOMMatrix().scale(1 / k)); dotDpr = dpr;   // one tile is 24 CSS px exactly (Qodo on #185)
   return dotTile;
 }
 function frame() {
