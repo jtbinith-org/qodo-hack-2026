@@ -36,3 +36,9 @@ test('three.js loads only when needed, and the 2D map stays if it can’t', () =
   assert.match(html, /try \{[\s\S]{0,400}MAP3D\.render\(tiles\.map/, 'a WebGL failure drops back to 2D');
   assert.match(html, /\} catch \(e\) \{ MAP3D\.render = null; console\.warn\('heap: 3D map failed, drawing in 2D', e\); \}/);
 });
+
+test('the maps redraw in 3D as soon as the 3D devices have loaded', () => {
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /devicePixelRatio, !!MAP_A\.path, !!MAP3D\.render\]\)/, 'the corner panel notices 3D arriving');
+  assert.match(html, /MAP3D\.render = m\.render3d; if \(!\$\('mapbox'\)\.hidden\) drawMap\(\$\('mapcv'\)\);/, 'an open full map redraws');
+});
