@@ -1,0 +1,40 @@
+// The Checkly monitor (monitoring/checkly/heap-invite-qr.spec.js) runs every hour against the live
+// heap, in Checkly, not in CI. This test keeps it honest in CI: every element it finds by ID must
+// still be on heap's pages, so a redesign that renames one fails here before the monitor goes red.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// Read this way so a missing file fails on an assertion, not on the read
+const read = (path) => { try { return readFileSync(new URL(path, import.meta.url), 'utf8'); } catch { return ''; } };
+const spec = read('../monitoring/checkly/heap-invite-qr.spec.js');
+const pages = { 'web/index.html': read('../web/index.html'), 'web/site.html': read('../web/site.html') };
+const ids = [...new Set([...spec.matchAll(/locator\('#([\w-]+)/g)].map((m) => m[1]))];
+const idIn = (html, id) => new RegExp(`\\sid="${id}"`).test(html);
+
+test('the Checkly monitor is in the repo and finds the heap by element IDs', () => {
+  assert.ok(spec.length > 0, 'monitoring/checkly/heap-invite-qr.spec.js exists');
+  for (const id of ['herostart', 's-name', 'yourname', 'go', 'invitebox', 'link', 'invcode', 'qr']) assert.ok(ids.includes(id), `the monitor uses #${id}`);
+});
+
+test("every ID the Checkly monitor uses is on heap's pages", () => {
+  assert.ok(ids.length > 0, 'the monitor uses some IDs');
+  for (const id of ids) {
+    const where = Object.keys(pages).filter((f) => idIn(pages[f], id));
+    assert.ok(where.length > 0, `#${id} (used by the Checkly monitor) is in web/index.html or web/site.html`);
+  }
+});
+
+test("the invite note the monitor checks is still in Invite's .warn", () => {
+  const note = spec.match(/const INVITE_NOTE = '([^']+)'/)?.[1];
+  assert.ok(note, 'the monitor names its INVITE_NOTE');
+  const box = pages['web/index.html'].match(/<div id="invitebox"[\s\S]*?<!-- \/invitebox -->/)?.[0] || '';
+  const warn = box.match(/class="warn">([^<]*)</)?.[1] || '';
+  assert.ok(warn.includes(note), `Invite's .warn says "${note}" (it says "${warn}")`);
+});
+
+test('the monitor holds no email address or local path', () => {
+  assert.ok(spec.length > 0, 'the monitor exists');
+  assert.doesNotMatch(spec, /[\w.+-]+@[\w-]+\.[\w.]+/, 'no email address');
+  assert.doesNotMatch(spec, /\/home\/|\/Users\/|[A-Z]:\\/, 'no local path');
+});
