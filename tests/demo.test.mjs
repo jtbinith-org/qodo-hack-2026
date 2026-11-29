@@ -262,8 +262,8 @@ test('bundled photos have a licence file entry each', () => {
   const jpgs = readdirSync(web('img/demo')).filter((f) => f.endsWith('.jpg'));
   assert.ok(jpgs.length >= 3 && jpgs.length <= 4);
   for (const f of jpgs) assert.match(lic, new RegExp(`^- \`${f.replace('.', '\\.')}\`: `, 'm'), f);
-  assert.match(lic, /owner’s own photos/i);
-  assert.match(lic, /permission/);
+  assert.match(lic, /my own photos, used here for heap's demo only/i);
+  assert.match(lic, /all rights reserved/i);
   assert.match(lic, /no people/i);
   assert.ok(m.PHOTOS, 'web/demo.js exports PHOTOS');
   for (const f of [...m.PHOTOS.mine, ...m.PHOTOS.sam]) assert.ok(jpgs.includes(f), f);
