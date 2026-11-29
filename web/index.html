@@ -2753,8 +2753,9 @@ function frame() {
   const [mx, my] = meWorld(), gid = layout.group[id] || id;
   ctx.save(); ctx.translate(-mx, -my);
   ctx.fillStyle = dotGrid(); ctx.fillRect(mx, my, W, H);   // in world space: the dots line up across joined screens
-  ctx.strokeStyle = T.mid; ctx.setLineDash([6, 6]);
-  for (const k of Object.keys(sizes)) if (k !== id && layout.group[k] === gid) ctx.strokeRect(layout.pos[k][0] + 1, layout.pos[k][1] + 1, sizes[k].w - 2, sizes[k].h - 2);
+  // the other joined screens: a soft rounded outline where they sit (heap2)
+  ctx.strokeStyle = T.mid; ctx.lineWidth = 2; ctx.setLineDash([7, 7]);
+  for (const k of Object.keys(sizes)) if (k !== id && layout.group[k] === gid) { ctx.beginPath(); rr(ctx, layout.pos[k][0] + 2, layout.pos[k][1] + 2, sizes[k].w - 4, sizes[k].h - 4, 18); ctx.stroke(); }
   ctx.setLineDash([]);
   for (const deck of groupDecks(visiblePrints())) {
     const p = deck.top;
@@ -2769,10 +2770,11 @@ function frame() {
     ctx.fillStyle = T.paper; ctx.strokeStyle = T.ink; ctx.lineWidth = 2;
     // a deck: up to two more cards peek out underneath
     for (let i = Math.min(2, deck.pids.length - 1); i > 0; i--) {
-      ctx.save(); ctx.rotate(i * 0.07); ctx.translate(i * 5, i * 4);
-      ctx.beginPath(); rr(ctx, -p.w / 2 - 8, -p.h / 2 - 8, p.w + 16, p.h + 16, 6); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.translate(i * p.w * 0.075, -i * p.h * 0.05); ctx.rotate(i * 0.11);   // a wider fan, the cards behind tinted (heap2)
+      ctx.beginPath(); rr(ctx, -p.w / 2 - 8, -p.h / 2 - 8, p.w + 16, p.h + 16, 6); ctx.fillStyle = T.line; ctx.fill(); ctx.stroke();
       ctx.restore();
     }
+    ctx.fillStyle = T.paper;
     ctx.beginPath(); rr(ctx, -p.w / 2 - 8, -p.h / 2 - 8, p.w + 16, p.h + 16, 6); ctx.fill(); ctx.stroke();
     if (p.img) {
       // the photo fills the card (cropped to fit), inside a thin outline
@@ -2793,8 +2795,13 @@ function frame() {
       ctx.fillStyle = T.ink; ctx.fillRect(-p.w / 2 + 8, p.h / 2 - 16, (p.w - 16) * Math.min(1, coming.n ? coming.got / coming.n : 0), 8);
       ctx.lineWidth = 1.5; ctx.strokeStyle = T.ink; ctx.strokeRect(-p.w / 2 + 8, p.h / 2 - 16, p.w - 16, 8);
     }
+    if (deck.pids.length > 1) {   // the count tab, inside the top card's corner so a screen edge never cuts it
+      const tw = 44, th = 34, tx = p.w / 2 - tw / 2 - 6, ty = -p.h / 2 + th / 2 + 6;
+      ctx.beginPath(); rr(ctx, tx - tw / 2, ty - th / 2, tw, th, 9); ctx.fillStyle = T.paper; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = T.ink; ctx.stroke();
+      ctx.fillStyle = T.ink; ctx.font = `700 19px ${T.ui}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(deck.pids.length), tx, ty + 1); ctx.textBaseline = 'alphabetic';
+    }
     const mine = p.owner === id, have = files.has(p.pid), who = mine ? 'You' : net.peers[p.owner]?.name || '?';
-    const label = deck.pids.length > 1 ? `${who} ${deck.pids.length}` : mine ? 'You' : have ? '✓ yours, tap to save' : (net.peers[p.owner]?.name || '?');
+    const label = deck.pids.length > 1 ? who : mine ? 'You' : have ? '✓ yours, tap to save' : (net.peers[p.owner]?.name || '?');
     pill(label, 0, p.h / 2 + 26, have && !mine);
     ctx.restore();
   }
