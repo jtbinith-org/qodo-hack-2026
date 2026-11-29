@@ -53,9 +53,9 @@ test('7: a send line does not throw away photos still arriving here', () => {
 });
 
 test('9: a photo still being checked counts against the cap', () => {
-  assert.match(html, /const verifying = new Map\(\);/);
-  assert.match(html, /\[\.\.\.verifying\.values\(\)\]\.reduce/);
-  assert.match(html, /verifying\.set\(m\.fid, inc\.size \|\| 0\); Promise\.resolve\(done\(m\.fid, inc\.parts\)\)\.finally\(\(\) => verifying\.delete\(m\.fid\)\)/);
+  assert.match(html, /const verifying = new Set\(\);/);
+  assert.match(html, /\[\.\.\.verifying\]\.reduce\(\(a, j\) => a \+ j\.size, 0\)/);
+  assert.match(html, /const job = \{ fid: m\.fid, size: inc\.size \|\| 0, cancelled: false \}; verifying\.add\(job\); Promise\.resolve\(done\(m\.fid, inc\.parts, job\)\)\.finally\(\(\) => verifying\.delete\(job\)\)/, 'each transfer is its own record, so a retry is not mixed up with the first copy');
 });
 
 test('10: a give that arrives after its take back is ignored', () => {
@@ -73,8 +73,9 @@ test('12: a waiting photo whose holder left keeps waiting', () => {
   assert.match(html, /if \(!sourceOf\(p\)\) continue;   \/\/ nobody to ask now: it keeps waiting/);
 });
 
-test('re-review 1: a photo taken back while it is still being checked is thrown away, not kept', () => {
-  assert.match(block("if (m.t === 'takeback')"), /if \(verifying\.has\(p\.pid\)\) cancelled\.add\(p\.pid\);/);
-  assert.match(html, /const cancelled = new Set\(\);/);
-  assert.match(html, /const ok = await sha256Hex\(parts\) === p\.sha;\n  if \(cancelled\.delete\(fid\)\) return;[^\n]*\n  if \(!ok\) \{/, 'checked before it is kept, or asked for again');
+test('re-review 1, 2: a copy taken back while it is still being checked is thrown away; a retry has its own record', () => {
+  assert.match(block("if (m.t === 'takeback')"), /for \(const j of verifying\) if \(j\.fid === p\.pid\) j\.cancelled = true;/);
+  assert.doesNotMatch(html, /const cancelled = new Set/);
+  assert.match(html, /async function done\(fid, parts, job = null\)/);
+  assert.match(html, /const ok = await sha256Hex\(parts\) === p\.sha;\n  if \(job\?\.cancelled\) return;[^\n]*\n  if \(!ok\) \{/, 'checked before it is kept, or asked for again');
 });
