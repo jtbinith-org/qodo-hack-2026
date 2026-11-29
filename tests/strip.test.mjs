@@ -116,7 +116,7 @@ test('a JPEG that can\'t be read is sent with the same warning', async () => {
   assert.equal(file, f); assert.equal(warn, 'details not removed');
 });
 
-test('videos, PNGs and other files are sent unchanged with the same warning', async () => {
+test('videos, WebPs and PNGs that can’t be read are sent unchanged with the same warning', async () => {
   const enc = (t) => new TextEncoder().encode(t);
   const files = [
     new File([concat(Uint8Array.of(0, 0, 0, 20), enc('ftypqt  '), new Uint8Array(1000))], 'IMG_0005.MOV', { type: 'video/quicktime' }),
@@ -127,5 +127,30 @@ test('videos, PNGs and other files are sent unchanged with the same warning', as
   for (const f of files) {
     const { file, warn } = await prepareFile(f, false);
     assert.equal(file, f); assert.equal(warn, 'details not removed', f.name);
+  }
+});
+
+// Only files that can carry where or how a photo was taken get the warning (owner, 29 Nov: a screenshot PNG
+// said "Details not removed", which worried more than it told)
+const pngOf = (...chunks) => {
+  const enc = (t) => new TextEncoder().encode(t);
+  const chunk = (type, data = new Uint8Array(0)) => { const n = new Uint8Array(4); new DataView(n.buffer).setUint32(0, data.length); return concat(n, enc(type), data, new Uint8Array(4)); };
+  return concat(Uint8Array.of(0x89), enc('PNG\r\n\x1a\n'), chunk('IHDR', new Uint8Array(13)), ...chunks.map(([t, d]) => chunk(t, d)), chunk('IDAT', new Uint8Array(20)), chunk('IEND'));
+};
+test('a PNG with no text or EXIF in it is sent without a warning: there is nothing to remove', async () => {
+  const f = new File([pngOf()], 'screenshot.png', { type: 'image/png' });
+  const { file, warn } = await prepareFile(f, false);
+  assert.equal(file, f); assert.equal(warn, undefined);
+});
+test('a PNG carrying EXIF or text still gets the warning', async () => {
+  for (const t of ['eXIf', 'tEXt', 'iTXt', 'zTXt']) {
+    const f = new File([pngOf([t, new Uint8Array(10)])], 'shot.png', { type: 'image/png' });
+    assert.equal((await prepareFile(f, false)).warn, 'details not removed', t);
+  }
+});
+test('a file that is not a photo or video (a link, a PDF) is sent without a warning', async () => {
+  for (const f of [new File(['https://example.com'], 'link.txt', { type: 'text/plain' }), new File(['%PDF-1.7'], 'notes.pdf', { type: 'application/pdf' })]) {
+    const { file, warn } = await prepareFile(f, false);
+    assert.equal(file, f); assert.equal(warn, undefined, f.name);
   }
 });
