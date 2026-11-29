@@ -672,7 +672,7 @@
   @keyframes demo-nudge { 50% { transform: translateX(8px); } }
   /* my stack open (issue 215): it leaves Sam's phone in sight and the hint shows over it, beside the phone */
   body.demo #deckbox { right: var(--demo-side); }
-  @media (min-width: 1000px) { body.demo #deckbox { top: calc(66px + var(--demo-top)); } }   /* below the top bar, as on any table */
+  @media (min-width: 1000px) { body.demo #deckbox { top: calc(66px + var(--demo-top)); } #demohint.open { top: calc(var(--demo-top) + 280px); } }   /* below the top bar, as on any table */
   #demohint.open { z-index: 6; max-width: min(300px, calc(100vw - var(--demo-side) - 40px)); }
   @media (max-width: 699px) { #demohint { left: 8px; right: calc(var(--demo-side) + 8px); top: calc(var(--demo-top) + 162px); max-width: none; font-size: 13px; padding: 8px 10px; } }
   /* the ending: Start a real heap, with the QR code */
