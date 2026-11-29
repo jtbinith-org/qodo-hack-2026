@@ -758,3 +758,13 @@ test('after leaving, nothing that comes in is used (#204)', async () => {
   assert.deepEqual([L.got, A.got, L.back, A.back], [[], [], [], []], 'setup passed on after leaving');
   assert.deepEqual(bus.tracks, [], 'tracked after leaving');
 });
+
+test('a listener that leaves during an event: listeners after it don’t hear that event (#204)', async () => {
+  const { A } = await room();
+  const later = [];
+  A.on((ev) => { if (ev === 'status') A.leave(); });
+  A.on((ev, d) => later.push(ev + ' ' + d));
+  chOf('A').report('CLOSED');
+  await settle();
+  assert.deepEqual(later, [], 'a listener after the leave heard the event');
+});
