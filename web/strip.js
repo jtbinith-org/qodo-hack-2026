@@ -103,12 +103,35 @@ export function stripJpeg(b) {
   return clean;
 }
 
+// A PNG carries details in its text and EXIF chunks, and could in a private chunk or after its end. It has
+// none only if every chunk is one of the usual picture, colour and size ones and nothing follows IEND. Read a
+// chunk header at a time, so a big file isn't held in memory to check it (Qodo on #183). Unreadable: details
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const PNG_PLAIN = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'sBIT', 'bKGD', 'pHYs', 'sPLT', 'hIST', 'acTL', 'fcTL', 'fdAT']);
+export const isPng = (b) => b.length >= 8 && PNG_SIG.every((x, i) => b[i] === x);
+export async function pngHasDetails(file) {
+  const at = async (from, to) => new Uint8Array(await file.slice(from, to).arrayBuffer());
+  if (!isPng(await at(0, 8))) return true;
+  for (let o = 8, n = 0; o + 12 <= file.size && n < 100000; n++) {
+    const h = await at(o, o + 8), len = new DataView(h.buffer).getUint32(0), type = ascii(h, 4, 8);
+    if (!PNG_PLAIN.has(type) || o + 12 + len > file.size) return true;
+    o += 12 + len;
+    if (type === 'IEND') return o !== file.size;   // anything after the end could be anything
+  }
+  return true;
+}
+
 // What to send for a picked file. keep: the sender ticked "Keep details".
-// warn is set when the file still carries whatever details it had.
+// warn is set when the file still carries whatever details it had. A plain-text link and a PNG with nothing
+// but its picture in it have none, so they get no warning (owner, 29 Nov)
 export async function prepareFile(file, keep) {
   if (keep) return { file };
-  const head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-  if (!isJpeg(head)) return { file, warn: 'details not removed' };   // HEIC, PNG, WebP, video: not cleaned yet (S17)
+  try {
+    const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    if (isPng(head)) return (await pngHasDetails(file)) ? { file, warn: 'details not removed' } : { file };
+    if (file.type === 'text/plain' && !isJpeg(head)) return { file };   // plain text, like a shared link: nothing hidden in it
+    if (!isJpeg(head)) return { file, warn: 'details not removed' };   // HEIC, WebP, video, PDF and the rest: not cleaned yet (S17)
+  } catch { return { file, warn: 'details not removed' }; }   // couldn't be read: sent as it is, with the warning, and the rest carry on
   const clean = stripJpeg(new Uint8Array(await file.arrayBuffer()));
   if (!clean) return { file, warn: 'details not removed' };
   return { file: new File([clean], file.name, { type: file.type || 'image/jpeg', lastModified: file.lastModified }) };
