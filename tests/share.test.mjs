@@ -19,7 +19,7 @@ test('a link or note carries its text, plain and short', () => {
   assert.ok(validPrint({ ...base, text: 'hello' }));
   assert.ok(validPrint(base), 'photos have none');
   assert.equal(validPrint({ ...base, text: 'x'.repeat(501) }), false);
-  assert.equal(cleanText('  hi\u0000 there‮  '), 'hi there');
+  assert.equal(cleanText('  hi\u0000 there\u202E  '), 'hi there');
   assert.equal(cleanText('a\n\n\n\nb'), 'a\n\nb', 'no walls of blank lines');
   assert.ok(isWebLink('https://maps.example.com/place/1')); assert.ok(isWebLink('http://x.org'));
   assert.ok(!isWebLink('javascript:alert(1)')); assert.ok(!isWebLink('data:text/html,hi')); assert.ok(!isWebLink('maps'));
