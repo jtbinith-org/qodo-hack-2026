@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>// an invite link or QR code from before the app moved to /heap/app/ (29 Nov) still opens it
+if (new URLSearchParams(location.search).has('room')) location.replace('app/' + location.search + location.hash);</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>heap · share side by side</title>
+<meta name="description" content="Put phones, tablets and laptops next to each other. Drag a photo across, it lands on theirs.">
+<style>
+  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 400; font-display: swap; src: url(fonts/schibsted-grotesk-latin-400-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 500; font-display: swap; src: url(fonts/schibsted-grotesk-latin-500-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Schibsted Grotesk'; font-weight: 700; font-display: swap; src: url(fonts/schibsted-grotesk-latin-700-normal.woff2) format('woff2'); }
+  @font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url(fonts/anton-latin-400-normal.woff2) format('woff2'); }
+  :root { --ink: #382A2B; --paper: #F6F3F2; --text-mid: #6E5E5F; --line: #E4DEDC; --band: #EDE6E3;
+    --ui: 'Schibsted Grotesk', system-ui, sans-serif; --display: 'Anton', 'Schibsted Grotesk', sans-serif;
+    --wrap: min(1180px, calc(100vw - 48px)); --nav-h: 72px; --r: 16px; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: var(--nav-h); }
+  /* soft white with a quiet dot grid (from the app's home) */
+  body { margin: 0; background: var(--paper) radial-gradient(var(--line) 1.3px, transparent 1.4px) 0 0 / 24px 24px; color: var(--ink); font: 400 17px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  img { display: block; max-width: 100%; }
+  .wrap { width: var(--wrap); margin: 0 auto; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+
+  /* wordmark: he[a]p, the a is the heap glyph at the size of a real letter */
+  .mark { display: inline-flex; align-items: baseline; font: 700 1em/.8 var(--ui); letter-spacing: -.065em; text-decoration: none; color: var(--ink); white-space: nowrap; }
+  /* the glyph sits in a 164 box (bowl x 42–122, y 48–136): size it so the bowl matches the x-height and its foot sits on the baseline */
+  .mark i { display: inline-block; width: 1.02em; height: 1.02em; margin: 0 -.27em 0 -.25em; transform: translateY(.175em);
+    background: currentColor; -webkit-mask: url(img/a.svg) center / contain no-repeat; mask: url(img/a.svg) center / contain no-repeat; }
+
+  /* buttons: one family everywhere. Rounded rectangles, Anton capitals, an optional small line under */
+  .btn { display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 14px 24px 15px; border-radius: var(--r);
+    border: 2px solid var(--ink); background: var(--paper); color: var(--ink); text-decoration: none; text-align: left;
+    transition: transform .12s cubic-bezier(.3, 1.6, .5, 1), background .15s; }
+  .btn b { font: 400 30px/1 var(--display); text-transform: uppercase; letter-spacing: .01em; }
+  .btn small { font-size: 14px; line-height: 1.2; }
+  .btn.solid { background: var(--ink); color: var(--paper); }
+  .btn:hover { background: var(--band); } .btn.solid:hover { background: #4A3A3B; }
+  .btn:active { transform: translateY(2px) scale(.98); }
+  .btn.sm { padding: 11px 18px 10px; border-radius: 13px; } .btn.sm b { font-size: 21px; }
+
+  /* navigation bar */
+  .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1.5px solid transparent; transition: border-color .2s; }
+  .nav.scrolled { border-bottom-color: var(--line); }
+  .nav .wrap { height: var(--nav-h); display: flex; align-items: center; gap: 28px; }
+  .nav .mark { font-size: 36px; transform: translateY(-.15em); }
+  .nav ul { list-style: none; display: flex; gap: 4px; margin: 0 auto 0 8px; padding: 0; }
+  .nav ul a { display: block; padding: 8px 12px; border-radius: 10px; text-decoration: none; font-weight: 500; font-size: 15px; }
+  .nav ul a:hover, .nav ul a[aria-current="true"] { background: var(--line); }
+  .nav .ctas { display: flex; gap: 10px; }
+  .menu { display: none; margin-left: auto; width: 44px; height: 44px; border: 0; background: none; color: var(--ink); cursor: pointer; padding: 10px; }
+  .menu span { display: block; height: 2.5px; background: currentColor; border-radius: 2px; margin: 5px 0; transition: transform .2s, opacity .2s; }
+  .nav.open .menu span:nth-child(1) { transform: translateY(7.5px) rotate(45deg); }
+  .nav.open .menu span:nth-child(2) { opacity: 0; }
+  .nav.open .menu span:nth-child(3) { transform: translateY(-7.5px) rotate(-45deg); }
+  @media (max-width: 880px) {
+    .menu { display: block; } .nav ul, .nav .ctas { display: none; }
+    .nav.open .wrap { flex-wrap: wrap; height: auto; padding: 14px 0 18px; }
+    .nav.open ul { display: flex; flex-direction: column; width: 100%; margin: 4px 0 0; order: 3; }
+    .nav.open ul a { padding: 12px 4px; font-size: 18px; border-radius: 0; border-bottom: 1.5px solid var(--line); }
+    .nav.open .ctas { display: flex; width: 100%; order: 4; } .nav.open .ctas .btn { flex: 1; align-items: center; }
+  }
+
+  /* hero */
+  .hero .wrap { display: grid; grid-template-columns: minmax(540px, 1fr) 1.4fr; align-items: center; gap: 32px; min-height: calc(100svh - var(--nav-h)); padding: 28px 0 48px; }
+  .tag { margin: 0 0 14px; font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  h1, h2 { font-family: var(--display); font-weight: 400; text-transform: uppercase; line-height: .95; letter-spacing: .005em; margin: 0; }
+  h1 { font-size: clamp(56px, 7.4vw, 108px); }
+  h2 { font-size: clamp(40px, 5vw, 72px); line-height: 1.04; }
+  .lede { font-size: clamp(18px, 1.6vw, 21px); max-width: 30ch; margin: 22px 0 28px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .hero .small { margin: 18px 0 0; font-size: 14px; color: var(--text-mid); }
+  .scene { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; background: transparent; pointer-events: none; }
+  .hero .scene { margin: 0 -16vw 0 -6vw; width: calc(100% + 22vw); max-width: none; }
+  body { overflow-x: clip; }
+  @media (max-width: 880px) { .hero .wrap { grid-template-columns: 1fr; min-height: 0; padding-top: 12px; } .hero .scene { order: -1; margin: 0; width: 100%; } }
+
+  section { padding: 96px 0; }
+  .eyebrow { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  .eyebrow b { font: 400 15px/26px var(--display); width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: var(--paper); text-align: center; letter-spacing: 0; }
+
+  /* how it works: a sticky stage; scrolling plays the story and lights the step */
+  #how { padding: 0; }
+  .how-track { height: 420vh; position: relative; }
+  .how-stage { position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h)); display: grid; align-items: center; }
+  .how-stage .wrap { display: grid; grid-template-columns: .8fr 1.4fr; gap: 40px; align-items: center; }
+  .how-stage .scene { transform: scale(1.4); transform-origin: 55% 50%; }
+  .steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 6px; }
+  .steps li { display: grid; grid-template-columns: 34px 1fr; gap: 14px; align-items: start; padding: 14px 0; border-top: 1.5px solid var(--line); color: var(--text-mid); transition: color .25s; }
+  .steps li:last-child { border-bottom: 1.5px solid var(--line); }
+  .steps li b { font: 400 22px/1 var(--display); }
+  .steps li strong { display: block; font-size: 20px; font-weight: 700; }
+  .steps li span { display: block; font-size: 15px; max-height: 0; overflow: hidden; opacity: 0; transition: max-height .35s, opacity .25s; }
+  .steps li.on { color: var(--ink); } .steps li.on span { max-height: 80px; opacity: 1; margin-top: 4px; }
+  .progress { height: 3px; background: var(--line); margin-top: 22px; border-radius: 3px; overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--ink); }
+  @media (max-width: 880px) { .how-stage .wrap { grid-template-columns: 1fr; gap: 8px; } .how-stage .scene { order: -1; transform: scale(1.25); transform-origin: 50% 60%; } .steps li { padding: 9px 0; } .steps li strong { font-size: 17px; } }
+
+  /* what you can do: three still pictures, no motion */
+  #features { padding: 120px 0 128px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 48px; }
+  .card { border: 2px solid var(--ink); border-radius: 22px; overflow: hidden; background: var(--paper); display: flex; flex-direction: column; }
+  .card .pic { aspect-ratio: 5 / 4; display: grid; place-items: center; padding: 26px 30px 10px; }
+  .card .pic { position: relative; overflow: hidden; }
+  .card .pic.crop img { object-fit: cover; object-position: 50% 0; left: 40px; right: 40px; width: calc(100% - 80px); } .card .pic img { position: absolute; left: 26px; right: 26px; top: 22px; bottom: 8px; width: calc(100% - 52px); height: calc(100% - 30px); object-fit: contain; }
+  .card .body { padding: 6px 24px 24px; }
+  .card .num { font: 400 15px/26px var(--display); display: inline-block; width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: var(--paper); text-align: center; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 6px; font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .card p { margin: 0; font-size: 16px; color: var(--text-mid); }
+  .pill { font: 700 11px/1 var(--ui); letter-spacing: .1em; text-transform: uppercase; padding: 6px 9px; border-radius: 8px; border: 1.5px solid var(--ink); }
+  @media (max-width: 980px) { .cards { grid-template-columns: 1fr 1fr; } } @media (max-width: 620px) { .cards { grid-template-columns: 1fr; } }
+
+  /* privacy: charcoal band, three different small glyphs as markers */
+  #privacy { background: var(--ink); color: var(--paper); }
+  #privacy .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: start; }
+  #privacy .eyebrow b { background: var(--paper); color: var(--ink); }
+  #privacy .about { font-size: clamp(19px, 1.7vw, 23px); line-height: 1.45; margin: 22px 0 0; max-width: 34ch; }
+  .facts { list-style: none; margin: 0; padding: 0; }
+  .facts li { padding: 20px 0; border-top: 1.5px solid #5A4A4B; display: grid; grid-template-columns: 30px 1fr; gap: 16px; }
+  .facts li:last-child { border-bottom: 1.5px solid #5A4A4B; }
+  .facts i { width: 16px; height: 16px; margin-top: 6px; background: var(--paper); border-radius: 5px; }
+  .facts li:nth-child(1) i { transform: rotate(12deg); } .facts li:nth-child(2) i { transform: rotate(-9deg); border-radius: 6px 3px; width: 17px; } .facts li:nth-child(3) i { transform: rotate(24deg); border-radius: 3px 6px; height: 15px; }
+  .facts strong { display: block; font-size: 19px; }
+  .facts span { color: #CFC5C6; font-size: 16px; }
+  @media (max-width: 880px) { #privacy .wrap { grid-template-columns: 1fr; gap: 28px; } }
+
+  /* faq */
+  .faq { max-width: 760px; margin-top: 32px; }
+  details { border-top: 1.5px solid var(--line); background: color-mix(in srgb, var(--paper) 80%, transparent); }
+  details:last-child { border-bottom: 1.5px solid var(--line); }
+  summary { list-style: none; cursor: pointer; padding: 20px 40px 20px 0; position: relative; font-size: 19px; font-weight: 700; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ''; position: absolute; right: 8px; top: 50%; width: 12px; height: 12px; border-right: 2.5px solid var(--ink); border-bottom: 2.5px solid var(--ink); transform: translateY(-70%) rotate(45deg); transition: transform .2s; }
+  details[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
+  details p { margin: 0 0 22px; color: var(--text-mid); max-width: 60ch; }
+
+  /* sign-off: scrolling spells the word */
+  .end { padding: 0; }
+  .end-track { height: 220vh; position: relative; }
+  .end-stage { position: sticky; top: var(--nav-h); height: calc(100svh - var(--nav-h)); display: grid; align-content: center; justify-items: center; text-align: center; }
+  .end .scene { width: min(980px, 100%); margin-top: -4vh; }
+  .end h2 { margin-top: -2vh; }
+  .end .btn { margin-top: 26px; align-items: center; }
+  footer { border-top: 1.5px solid var(--line); background: var(--paper); padding: 48px 0 calc(28px + env(safe-area-inset-bottom)); font-size: 15px; color: var(--text-mid); }
+  footer .wrap { display: grid; grid-template-columns: 1.1fr 1.6fr; gap: 40px; }
+  footer .mark { font-size: 34px; }
+  .fbrand p { margin: 14px 0 0; max-width: 32ch; }
+  .fcols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .fcols b { display: block; color: var(--ink); font-size: 14px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 12px; }
+  .fcols a { display: block; padding: 4px 0; color: var(--ink); }
+  footer .fsmall { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 36px; padding-top: 18px; border-top: 1.5px solid var(--line); font-size: 13px; }
+  @media (max-width: 880px) { footer .wrap { grid-template-columns: 1fr; } .fcols { grid-template-columns: 1fr 1fr; } }
+  footer a { text-decoration: none; } footer a:hover { text-decoration: underline; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .how-track, .end-track { height: auto; } .how-stage, .end-stage { position: static; height: auto; padding: 96px 0; }
+    .steps li { color: var(--ink); } .steps li span { max-height: none; opacity: 1; margin-top: 4px; } .progress { display: none; }
+    .btn { transition: none; } .btn:active { transform: none; }
+  }
+</style>
+</head>
+<body>
+<a class="btn sm" href="#main" style="position:absolute;left:-999px;top:8px;z-index:20" onfocus="this.style.left='8px'" onblur="this.style.left='-999px'"><b>Skip to content</b></a>
+
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="mark" href="#top" aria-label="heap home">he<i aria-hidden="true"></i>p</a>
+    <ul id="navlinks">
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#features">What you can do</a></li>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="#faq">FAQ</a></li>
+    </ul>
+    <div class="ctas">
+      <a class="btn sm" href="APP_URL#join"><b>Join with a code</b></a>
+      <a class="btn sm solid" href="APP_URL"><b>Start a heap</b></a>
+    </div>
+    <button class="menu" id="menu" aria-label="Menu" aria-expanded="false" aria-controls="navlinks"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" style="padding:0">
+    <div class="wrap">
+      <div>
+        <p class="tag">Share side by side</p>
+        <h1>Put your screens together.</h1>
+        <p class="lede">Drag a photo off your screen and it lands on theirs. No group chat, no cable, no app to install.</p>
+        <div class="row">
+          <a class="btn solid" href="APP_URL"><b>Start a heap</b><small>You get a code to share</small></a>
+          <a class="btn" href="APP_URL#join"><b>Join with a code</b><small>Someone nearby has one</small></a>
+        </div>
+        <p class="small">Phones, tablets and laptops. Any mix.</p>
+      </div>
+      <iframe class="scene" id="hero" title="A stack of phones, tablets and laptops spreads out into one joined heap" tabindex="-1" aria-hidden="true"
+        src="scenes/hp-hero.html?ar=169&still&clear&half=2.7&tx=0.75&tz=-0.75&t=0"></iframe>
+    </div>
+  </section>
+
+  <section id="how" aria-labelledby="how-h">
+    <div class="how-track" id="howtrack">
+      <div class="how-stage">
+        <div class="wrap">
+          <div>
+            <div class="eyebrow"><b>1</b>How it works</div>
+            <h2 id="how-h">One heap, every screen.</h2>
+            <ol class="steps" id="steps">
+              <li data-at="0"><b>01</b><div><strong>Open the same link</strong><span>One person starts a heap. Everyone else scans the QR code or types in the heap code.</span></div></li>
+              <li data-at="0.2"><b>02</b><div><strong>Put screens side by side</strong><span>Tap the edges that face each other and the screens join into one heap.</span></div></li>
+              <li data-at="0.4"><b>03</b><div><strong>Drag photos across</strong><span>Drag a photo over the seam and it lands on the next screen.</span></div></li>
+              <li data-at="0.8"><b>04</b><div><strong>Close it when you're done</strong><span>When the heap ends, nothing is kept.</span></div></li>
+            </ol>
+            <div class="progress" aria-hidden="true"><i id="prog"></i></div>
+          </div>
+          <iframe class="scene" id="howscene" title="Devices drop in, join into one heap, share photos, then close" tabindex="-1" aria-hidden="true"
+            src="scenes/hp-scroll.html?ar=169&still&clear&nocap&t=0"></iframe>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" aria-labelledby="feat-h">
+    <div class="wrap">
+      <div class="eyebrow"><b>2</b>What you can do</div>
+      <h2 id="feat-h">Everyone can add. Anyone can take.</h2>
+      <div class="cards">
+        <article class="card">
+          <div class="pic"><img src="img/tile-drag.png" alt="A photo being dragged across the join between two phones" loading="lazy"></div>
+          <div class="body"><span class="num">1</span><h3>Drag photos across</h3><p>Drag a photo over the seam and it lands on the next screen.</p></div>
+        </article>
+        <article class="card">
+          <div class="pic"><img src="img/tile-saveall.png" alt="A phone full of photos with a tick" loading="lazy"></div>
+          <div class="body"><span class="num">2</span><h3>Save all</h3><p>One tap and every photo in the heap lands on your phone.</p></div>
+        </article>
+        <article class="card">
+          <div class="pic crop"><img src="img/tile-invite.png" alt="A phone showing a QR code and a heap code" loading="lazy"></div>
+          <div class="body"><span class="num">3</span><h3>Join with a QR or a code</h3><p>Scan the QR code or type in the heap code. No account.</p></div>
+        </article>
+        <article class="card">
+          <div class="pic"><img src="img/tile-gate.png" alt="A tablet asking whether to let someone join" loading="lazy"></div>
+          <div class="body"><span class="num">4</span><h3>You choose who joins</h3><p>The host can let people in one by one, or let everyone in.</p></div>
+        </article>
+        <article class="card">
+          <div class="pic"><img src="img/tile-everyone.png" alt="Copies of one photo flying out from a phone" loading="lazy"></div>
+          <div class="body"><span class="num">5</span><h3>Share with everyone <span class="pill">Coming soon</span></h3><p>Send one photo to every screen in the heap at once.</p></div>
+        </article>
+        <article class="card">
+          <div class="pic"><img src="img/tile-anydevice.png" alt="A phone, a tablet and a laptop side by side" loading="lazy"></div>
+          <div class="body"><span class="num">6</span><h3>Any screen with a browser</h3><p>Phones, tablets and laptops, whatever they run.</p></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy" aria-labelledby="priv-h">
+    <div class="wrap">
+      <div>
+        <div class="eyebrow"><b>3</b>Privacy</div>
+        <h2 id="priv-h">Freed when you're done.</h2>
+        <p class="about">A heap is a pile of things. To programmers it's also a shared pool you can add to and take from any time. Every get-together becomes a heap of photos: everyone adds, anyone takes, and it's freed when you're done.</p>
+      </div>
+      <ul class="facts">
+        <li><i aria-hidden="true"></i><div><strong>Device to device</strong><span>Photos go straight from one screen to the next.</span></div></li>
+        <li><i aria-hidden="true"></i><div><strong>Nothing kept</strong><span>When the heap ends, people get 5 minutes to save what they want. Nothing is kept anywhere after that.</span></div></li>
+        <li><i aria-hidden="true"></i><div><strong>You choose who joins</strong><span>The host can let people in one by one.</span></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="eyebrow"><b>4</b>FAQ</div>
+      <h2 id="faq-h">Questions</h2>
+      <div class="faq">
+        <details><summary>Do I need to install anything?</summary><p>No. heap runs in the browser on phones, tablets and laptops.</p></details>
+        <details><summary>Does everyone need the same kind of phone?</summary><p>No. Any device with a modern browser can join the same heap.</p></details>
+        <details><summary>Do we have to be in the same room?</summary><p>heap is built for screens side by side. The link also works from somewhere else.</p></details>
+        <details><summary>What happens to the photos afterwards?</summary><p>When the heap ends, everyone gets 5 minutes to save photos they haven't saved yet. Nothing is kept anywhere after that.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="end" aria-labelledby="end-h">
+    <div class="end-track" id="endtrack">
+      <div class="end-stage">
+        <iframe class="scene" id="endscene" title="Four screens spell he, a, p" tabindex="-1" aria-hidden="true" src="scenes/hp-wordmark.html?ar=169&still&clear&t=0"></iframe>
+        <h2 id="end-h">Make the memories.<br>Share them right here.</h2>
+        <a class="btn solid" href="APP_URL"><b>Start a heap</b><small>You get a code to share</small></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="fbrand">
+      <a class="mark" href="#top" aria-label="heap home">he<i aria-hidden="true"></i>p</a>
+      <p>Share side by side. Everyone's photos in one heap, freed when you're done.</p>
+    </div>
+    <nav aria-label="Footer" class="fcols">
+      <div><b>heap</b><a href="#features">What you can do</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a></div>
+      <div><b>Project</b><a href="https://github.com/jtbinith/qodo-hack-2026">Source code</a><a href="https://github.com/jtbinith/qodo-hack-2026/blob/main/LICENSE">Licence</a></div>
+      <div><b>Contact</b><a href="https://github.com/jtbinith/qodo-hack-2026/issues">Report a problem</a><a href="https://github.com/jtbinith">Made by @jtbinith</a></div>
+    </nav>
+  </div>
+  <div class="wrap fsmall"><span>© 2026 heap</span><span>No accounts. No photos kept after a heap ends.</span></div>
+</footer>
+
+<script>
+// app link: one place to change it
+const APP_URL = new URL('app/', location.href).href;   // the app sits next to this page (/heap/app/)
+document.querySelectorAll('a[href^="APP_URL"]').forEach((a) => { a.href = a.getAttribute('href').replace('APP_URL', APP_URL); });
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+// nav: line under it once scrolled; phone menu; highlight the section on screen
+const nav = document.getElementById('nav'), menu = document.getElementById('menu');
+const onScrollNav = () => nav.classList.toggle('scrolled', scrollY > 4); addEventListener('scroll', onScrollNav, { passive: true }); onScrollNav();
+menu.addEventListener('click', () => { const open = nav.classList.toggle('open'); menu.setAttribute('aria-expanded', open); });
+nav.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => { nav.classList.remove('open'); menu.setAttribute('aria-expanded', false); }));
+const links = [...nav.querySelectorAll('ul a')], secs = links.map((a) => document.querySelector(a.getAttribute('href')));
+const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) links.forEach((a, i) => a.setAttribute('aria-current', secs[i] === e.target)); }), { rootMargin: '-45% 0px -50% 0px' });
+secs.forEach((s) => io.observe(s));
+
+// the 3D scenes live in frames; each exposes renderAt(t) once ready
+function scene(id) { const f = document.getElementById(id); return new Promise((res) => { const check = () => { const w = f.contentWindow; if (w && w.ready && w.renderAt) res(w); else setTimeout(check, 50); }; f.addEventListener('load', check); check(); }); }
+// how far through a tall track the page has scrolled (0..1)
+function progress(track) { const r = track.getBoundingClientRect(), span = r.height - innerHeight; return span > 0 ? clamp01(-r.top / span) : 0; }
+
+// hero: the stack spreads into a joined heap once, then photos keep moving between the screens (paused while off screen)
+const HERO_REST = 8.0, heroEl = document.getElementById('hero'); let heroOn = true;
+new IntersectionObserver(([e]) => { heroOn = e.isIntersecting; }).observe(heroEl);
+scene('hero').then((w) => { if (reduce) return w.renderAt(HERO_REST); let t = 0, last = performance.now() + 250;
+  (function tick(now) { const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = Math.max(last, now); if (heroOn) { t += dt; w.renderAt(t); } requestAnimationFrame(tick); })(last); });
+
+// how it works: scroll plays the story, gently smoothed; the matching step lights up
+const howTrack = document.getElementById('howtrack'), steps = [...document.querySelectorAll('#steps li')], prog = document.getElementById('prog');
+// sign-off: scroll spells the word (drop in, join, letters, the a gets a tap), stopping before it takes itself apart
+const endTrack = document.getElementById('endtrack'), END_T = 5.3;
+Promise.all([scene('howscene'), scene('endscene')]).then(([how, end]) => {
+  if (reduce) { how.renderAt(5); end.renderAt(END_T); steps.forEach((li) => li.classList.add('on')); return; }
+  let ch = 0, ce = 0, last = performance.now(), lh = -1, le = -1;
+  (function tick(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; const k = 1 - Math.exp(-dt * 5);
+    ch += (progress(howTrack) - ch) * k; ce += (progress(endTrack) - ce) * k;
+    if (Math.abs(ch - lh) > 1e-4) { lh = ch; how.renderAt(ch * (how.LOOP - 0.05)); let on = 0; steps.forEach((li, i) => { if (ch >= +li.dataset.at) on = i; }); steps.forEach((li, i) => li.classList.toggle('on', i === on)); prog.style.width = (ch * 100).toFixed(1) + '%'; }
+    if (Math.abs(ce - le) > 1e-4) { le = ce; end.renderAt(ce * END_T); }
+    requestAnimationFrame(tick); })(last);
+});
+</script>
+</body>
+</html>

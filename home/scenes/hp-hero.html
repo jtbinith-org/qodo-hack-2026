@@ -1,0 +1,248 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>heap · hero</title>
+<style>html,body{margin:0;background:#F6F3F2}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+</head><body>
+<script type="module">
+// Home page hero: the pile v2 intro (a stack of devices fans out into one joined table), then it never restacks.
+// One pointer stays on screen and keeps moving photos and photo stacks: dragging them across seams, flicking them
+// up onto the laptops and back down again. Not a loop: renderAt(t) works for any t >= 0.
+import * as THREE from 'three';
+import { INK, PAPER, SCREEN_OFF, toon, rbox, tickOutlines, slab, laptop, PHOTOS, drawPhoto, clamp01, ease, easeOutBack, spring, rand, lerp } from './hp-look.js';
+
+const params = new URLSearchParams(location.search);
+if (!params.has('photos')) { const SOLID = { bonfire: '#E4572E', dog: '#F3A712', snow: '#669BBC', city: '#29335C', beach: '#A8C686', cake: '#E9AFA3', hills: '#3E7C59', flowers: '#C2549D' };
+  for (const [k, c] of Object.entries(PHOTOS)) { const g = c.getContext('2d'); g.fillStyle = SOLID[k] || '#E4572E'; g.fillRect(0, 0, c.width, c.height); } }
+const AR = params.get('ar') || '916';
+const [W, H] = { 916: [720, 1280], 169: [1280, 720], 11: [960, 960] }[AR];
+const LOOP = 12;
+
+// ---- stage ----
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+renderer.setSize(W, H); renderer.setPixelRatio(1); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(PAPER);
+// CLEAR_MODE (?clear): transparent background and a canvas that fills its frame, for embedding on the home page
+if (params.has('clear')) { scene.background = null; renderer.setClearColor(0x000000, 0); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setSize(W, H, false);
+  Object.assign(renderer.domElement.style, { width: '100%', height: '100%' }); document.documentElement.style.background = document.body.style.background = 'transparent'; document.body.style.overflow = 'hidden'; }
+const VIEW = { 916: 9.6, 169: 6.8, 11: 8.0 }[AR];
+const aspect = W / H, vw = aspect < 1 ? VIEW : VIEW * aspect, vh = aspect < 1 ? VIEW / aspect : VIEW;
+const camera = new THREE.PerspectiveCamera(11, aspect, 0.1, 400);
+{ const dir = new THREE.Vector3(10, 8.6, 10).normalize(), tgt = new THREE.Vector3(+(params.get('tx') ?? 0.2), 0.75, +(params.get('tz') ?? 0.1)), half = +(params.get('half') || { 916: 7.2, 169: 3.0, 11: 3.7 }[AR]);
+  camera.position.copy(tgt).addScaledVector(dir, half / Math.tan(THREE.MathUtils.degToRad(11 / 2))); camera.lookAt(tgt); }
+scene.add(new THREE.HemisphereLight('#ffffff', '#b3a6a7', 1.5));
+const key = new THREE.DirectionalLight('#ffffff', 2.0); key.position.set(-3, 9, 4); key.castShadow = true;
+Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7 }); key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0015; scene.add(key);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ color: INK, opacity: 0.16 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const lapL = laptop(0), lapR = laptop(0); const LAPS = [lapL, lapR]; LAPS.forEach((l) => scene.add(l.group));
+const A = slab('phone'), B = slab('tablet'), C = slab('phone'), D = slab('tablet'), E = slab('phone');
+const FLAT = [A, B, C, D, E]; FLAT.forEach((d) => scene.add(d.group));
+const ROWZ = 0.75;
+const H90 = Math.PI / 2;
+const FINAL = [ // device, centre x, z, ry (0 portrait, H90 landscape), drop time
+  [lapL, -1.6, -1.6, 0, 0.15], [lapR, 1.95, -0.95, -0.35, 0.3],
+  [B, -1.9, 0.37, 0, 0.5], [A, -0.655, 0.75, 0, 0.66], [D, 0.89, 1.0, H90, 0.82], [C, -2.0, 1.915, H90, 0.98], [E, 2.435, 1.35, 0, 1.14],
+];
+const LAY = new Map(); for (const [d, x, z, ry] of FINAL) LAY.set(d, { x, z, ry });
+// footprint on the table (half sizes), and the edges that touch once joined
+const half = (d) => { const L = LAY.get(d), sw = Math.abs(Math.sin(L.ry)) > 0.5; return sw ? [d.size[1] / 2, d.size[0] / 2] : [d.size[0] / 2, d.size[1] / 2]; };
+const SEAMS = []; for (let i = 0; i < FLAT.length; i++) for (let j = i + 1; j < FLAT.length; j++) { const a = FLAT[i], b = FLAT[j], A_ = LAY.get(a), B_ = LAY.get(b), [aw, ad] = half(a), [bw, bd] = half(b);
+  const dx = B_.x - A_.x, dz = B_.z - A_.z;
+  if (Math.abs(Math.abs(dx) - aw - bw) < 0.06) { const z0 = Math.max(A_.z - ad, B_.z - bd), z1 = Math.min(A_.z + ad, B_.z + bd); if (z1 - z0 > 0.2) SEAMS.push({ x0: A_.x + Math.sign(dx) * aw, z0, x1: A_.x + Math.sign(dx) * aw, z1 }); }
+  if (Math.abs(Math.abs(dz) - ad - bd) < 0.06) { const x0 = Math.max(A_.x - aw, B_.x - bw), x1 = Math.min(A_.x + aw, B_.x + bw); if (x1 - x0 > 0.2) SEAMS.push({ x0, z0: A_.z + Math.sign(dz) * ad, x1, z1: A_.z + Math.sign(dz) * ad }); } }
+const at = (d, dx, dz) => [LAY.get(d).x + dx, LAY.get(d).z + dz];
+
+// ---- the stack: bottom to top, with a little twist each ----
+const STACK = [lapL, lapR, B, D, A, C, E], SX = -1.6, SZ = -1.6;   // the stack is built where the left laptop ends up, so nothing is dealt across it
+const thick = (d) => (d.kind === 'laptop' ? 0.2 : d.size[2]);
+{ let y = 0; const r = rand(8); STACK.forEach((d, i) => { const L = LAY.get(d); L.si = i; L.sy = y; L.sry = (d.kind === 'laptop' ? 0 : L.ry) + (r() - 0.5) * 0.45; L.drop = 0.25 + i * 0.3; y += thick(d) + 0.005; }); }
+const T = { spread: 2.6, deal: 0.4, dealDur: 0.46, landed: 5.5, lidOpen: 5.55, wake: 5.8, join: 6.3, blocks: 6.65,
+  blocksOut: 8.9, lidClose: 8.95, up: 9.35, gather: 9.8, stacked: 10.55, down: 10.95, leave: 11.15, gone: 11.8 };
+const airY = (i) => 1.1 + i * 0.42;
+function pose(d, t) { // position, yaw, squash for a device at time t
+  const L = LAY.get(d), i = L.si, base = d.kind === 'laptop' ? 0 : d.size[2] / 2;
+  const sx = SX, sz = SZ, sy = L.sy + base, ay = airY(i) + base;
+  let x = sx, z = sz, y = sy, ry = L.sry, sq = 0;
+  if (t < T.spread) { const k = clamp01((t - L.drop) / 0.36); y = sy + (1 - k * k) * 7; sq = spring(t - L.drop - 0.36, 22, 8) * 0.22; }
+  else if (t < T.up) { // dealt out one at a time from the top of the stack, each lifting just clear of what's left
+    const t0 = T.spread + (6 - i) * T.deal, k = clamp01((t - t0) / T.dealDur), u = ease(k), clear = (L.sy + 0.55) - sy;
+    x = lerp(sx, L.x, u); z = lerp(sz, L.z, u); ry = lerp(L.sry, L.ry, u); y = lerp(sy, base, u) + Math.sin(k * Math.PI) * (0.35 + clear);
+    sq = spring(t - t0 - T.dealDur, 22, 8) * 0.18; }
+  else if (t < T.leave) { const st = (6 - i) * 0.04, up = ease((t - T.up - st) / (T.gather - T.up)), mv = ease((t - T.gather - st) / (T.stacked - T.gather)), dn = ease((t - T.stacked - i * 0.04) / (T.down - T.stacked));
+    x = lerp(L.x, sx, mv); z = lerp(L.z, sz, mv); ry = lerp(L.ry, L.sry, mv); y = lerp(lerp(base, ay, up), sy, dn); sq = spring(t - T.down - i * 0.04, 22, 8) * 0.12; }
+  else { const k = clamp01((t - T.leave - (6 - i) * 0.015) / (T.gone - T.leave)); y = sy + k * k * 14; }
+  return { x, y, z, ry, sq };
+}
+// ---- the heap a on screens ----
+const aPath = await (async () => { const txt = await (await fetch('icons/a.svg')).text(); return new Path2D([...txt.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); })();
+function drawA(g, cx, cy, size, k) { if (k <= 0) return; g.save(); g.translate(cx, cy); const s = (size / 164) * easeOutBack(k); g.scale(s, s); g.translate(-82, -82); g.fillStyle = PAPER; g.fill(aPath, 'evenodd'); g.restore(); }
+
+
+
+// ---- where things can sit: slots on the flat screens (world x,z) and on the laptop screens (screen-local u,v) ----
+const PW = 0.6, PH = 0.72, LSW = 2.44, LSH = 1.49;
+const SLOTS = [];
+for (const [d, ss] of [[A, [[0, -0.4], [0, 0.45]]], [B, [[-0.36, -0.5], [0.36, 0.5], [0.36, -0.5], [-0.36, 0.5]]], [C, [[0.45, 0], [-0.45, 0]]],
+  [D, [[-0.52, -0.38], [0.52, 0.38], [0.52, -0.38], [-0.52, 0.38]]], [E, [[0, 0.35], [0, -0.4]]]]) for (const [dx, dz] of ss) { const [x, z] = at(d, dx, dz); SLOTS.push({ d, x, z }); }
+for (const l of LAPS) for (const u of [-0.8, 0, 0.8]) SLOTS.push({ d: l, u, v: 0.02 });
+const isLap = (loc) => loc.d.kind === 'laptop';
+const sid = (loc) => SLOTS.findIndex((s) => s.d === loc.d && (isLap(s) ? Math.abs(s.u - loc.u) < 0.01 : Math.hypot(s.x - loc.x, s.z - loc.z) < 0.05));
+
+// ---- photos and photo stacks (n = how many in the stack) ----
+const ITEMS = [
+  { col: '#E4572E', n: 1, s: 0 }, { col: '#F3A712', n: 3, s: 2 }, { col: '#669BBC', n: 1, s: 3 }, { col: '#29335C', n: 2, s: 6 },
+  { col: '#A8C686', n: 1, s: 8 }, { col: '#E9AFA3', n: 4, s: 9 }, { col: '#3E7C59', n: 1, s: 12 },
+].map((o, i) => ({ ...o, loc: { ...SLOTS[o.s] }, a: [0.06, -0.08, 0.1, -0.05, 0.05, -0.1, -0.05][i], t: T.blocks + i * 0.06 }));
+
+// ---- the moves: one pointer, one move every few seconds, for ever ----
+// drag: flat → flat (across a seam). up: flat → laptop (a flick, the photo flies). down: laptop → flat.
+const DRAG = 1.0, PRESS = 0.12, FLICK = 0.12, FLY = 1.0, GAP = 2.5, START = 7.4;
+const MOVES = [];
+{ const r = rand(91), occ = new Map(ITEMS.map((it, i) => [it.s, i])), seq = ['drag', 'up', 'drag', 'drag', 'down', 'up', 'drag', 'down'];
+  const lapCount = () => [...occ.keys()].filter((s) => isLap(SLOTS[s])).length;
+  const near = (a, b) => { const A_ = LAY.get(a), B_ = LAY.get(b); return Math.hypot(A_.x - B_.x, A_.z - B_.z) < 2.4; };
+  let lastItem = -1, k = 0;
+  for (let t = START; t < 1500; t += GAP, k++) {
+    let kind = seq[k % seq.length]; if (kind === 'down' && !lapCount()) kind = 'up'; if (kind === 'up' && lapCount() >= 4) kind = 'down';
+    const free = SLOTS.map((s, i) => i).filter((i) => !occ.has(i));
+    const cands = [...occ].filter(([s, i]) => i !== lastItem && (kind === 'down' ? isLap(SLOTS[s]) : !isLap(SLOTS[s])));
+    let pick = null;
+    for (let tries = 0; tries < 30 && !pick && cands.length; tries++) { const [s, i] = cands[Math.floor(r() * cands.length)], from = SLOTS[s];
+      const dest = free.filter((f) => { const to = SLOTS[f]; return kind === 'drag' ? !isLap(to) && to.d !== from.d && near(to.d, from.d) : kind === 'up' ? isLap(to) : !isLap(to); });
+      if (dest.length) pick = { s, i, f: dest[Math.floor(r() * dest.length)] }; }
+    if (!pick) continue;
+    const dur = kind === 'drag' ? DRAG : PRESS + FLICK + FLY;
+    MOVES.push({ kind, i: pick.i, from: { ...SLOTS[pick.s] }, to: { ...SLOTS[pick.f] }, a1: (r() - 0.5) * 0.2, t, dur });
+    occ.delete(pick.s); occ.set(pick.f, pick.i); lastItem = pick.i; } }
+const flatQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), Yax = new THREE.Vector3(0, 1, 0);
+const ys = () => A.screen.getWorldPosition(new THREE.Vector3()).y;
+function worldOf(loc, lift = 0.03) { if (isLap(loc)) { loc.d.group.updateMatrixWorld(true); return loc.d.screen.localToWorld(new THREE.Vector3(loc.u, loc.v, lift)); } return new THREE.Vector3(loc.x, ys() + lift, loc.z); }
+function quatOf(loc) { return isLap(loc) ? loc.d.screen.getWorldQuaternion(new THREE.Quaternion()) : flatQ.clone(); }
+// a flick nudges the photo a little toward where it's going before it leaves the screen
+function nudge(m) { const a = worldOf(m.from), b = worldOf(m.to), d = b.sub(a); d.y = 0; d.setLength(0.35);
+  d.setLength(0.12); if (isLap(m.from)) return { ...m.from, v: m.from.v - 0.12 }; return { ...m.from, x: m.from.x + d.x, z: m.from.z + d.z }; }
+MOVES.forEach((m) => { if (m.kind !== 'drag') m.mid = nudge(m); });
+
+// where an item is at time t: on a screen (loc + lift), or in the air (fly 0..1 for a move)
+function itemState(i, t) {
+  const it = ITEMS[i]; let loc = it.loc, a = it.a, lift = 0, fly = null;
+  for (const m of MOVES) { if (m.t > t) break; if (m.i !== i) continue; const s = t - m.t;
+    if (s >= m.dur) { loc = m.to; a = m.a1; continue; }
+    if (m.kind === 'drag') { const e = ease(s / m.dur); loc = { d: m.from.d, x: lerp(m.from.x, m.to.x, e), z: lerp(m.from.z, m.to.z, e) }; lift = 0.6 + Math.sin((s / m.dur) * Math.PI) * 0.2; a = lerp(a, m.a1, e); }
+    else if (s < PRESS) { loc = m.from; lift = 0.6; }
+    else if (s < PRESS + FLICK) { const e = ease((s - PRESS) / FLICK); loc = isLap(m.from) ? { ...m.from, v: lerp(m.from.v, m.mid.v, e) } : { d: m.from.d, x: lerp(m.from.x, m.mid.x, e), z: lerp(m.from.z, m.mid.z, e) }; lift = 0.6; }
+    else { fly = { m, k: (s - PRESS - FLICK) / FLY }; } }
+  return { loc, a, lift, fly, pop: easeOutBack(clamp01((t - it.t) / 0.22)) };
+}
+function deviceAt(x, z) { for (const d of FLAT) { const [w, h] = half(d); if (Math.abs(x - d.group.position.x) < w && Math.abs(z - d.group.position.z) < h) return d; } return null; }
+
+// draw one photo or a stack: back cards fan out a little, and a stack shows its count on a tab
+function drawItem(g, it, px, py, ang, ppu, sc, glitch, seed) {
+  const pw = PW * ppu * sc, ph = PH * ppu * sc, b = 7 * sc;
+  g.save(); g.translate(px, py); g.rotate(ang);
+  for (let k = Math.min(it.n, 3) - 1; k >= 1; k--) { g.save(); g.translate(k * 0.075 * ppu * sc, -k * 0.06 * ppu * sc); g.rotate(k * 0.13);
+    g.fillStyle = PAPER; g.fillRect(-pw / 2, -ph / 2, pw, ph); g.fillStyle = it.col; g.fillRect(-pw / 2 + b, -ph / 2 + b, pw - 2 * b, ph - 2 * b);
+    g.fillStyle = 'rgba(46,35,36,.28)'; g.fillRect(-pw / 2 + b, -ph / 2 + b, pw - 2 * b, ph - 2 * b); g.strokeStyle = INK; g.lineWidth = Math.max(2, 3 * sc); g.strokeRect(-pw / 2, -ph / 2, pw, ph); g.restore(); }
+  if (it.n > 1) { g.strokeStyle = INK; g.lineWidth = Math.max(2, 3 * sc); }
+  g.fillStyle = PAPER; g.fillRect(-pw / 2, -ph / 2, pw, ph); g.fillStyle = it.col; g.fillRect(-pw / 2 + b, -ph / 2 + b, pw - 2 * b, ph - 2 * b);
+  if (glitch) { const r = rand(seed); g.save(); g.beginPath(); g.rect(-pw / 2, -ph / 2, pw, ph); g.clip(); for (let q = 0; q < 3; q++) { const by = -ph / 2 + r() * ph * 0.9, bh = ph * (0.05 + r() * 0.08); g.fillStyle = it.col; g.fillRect(-pw / 2 + (r() - 0.5) * pw * 0.3, by, pw, bh); g.fillStyle = PAPER; g.fillRect(-pw / 2 + (r() - 0.5) * pw * 0.4, by + bh, pw * 0.4, 3); } g.restore(); }
+  if (it.n > 1) { g.strokeRect(-pw / 2, -ph / 2, pw, ph); const tw = 0.34 * ppu * sc, th = 0.3 * ppu * sc, tx = pw / 2 - tw * 0.62, ty = -ph / 2 + th * 0.62; g.fillStyle = PAPER; g.beginPath(); g.roundRect(tx - tw / 2, ty - th / 2, tw, th, th * 0.35); g.fill();
+    g.strokeStyle = INK; g.lineWidth = Math.max(3, 5 * sc); g.stroke(); g.fillStyle = INK; g.font = `700 ${Math.round(th * 0.78)}px 'Schibsted Grotesk', system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(it.n), tx, ty + th * 0.04); }
+  g.restore();
+}
+
+const tmp = new THREE.Vector3(), inv = new THREE.Matrix4();
+const wakeK = (t) => clamp01((t - T.wake) / 0.3);
+function drawFlat(d, t, states) {
+  const { c, g, t: tex } = d.S, w = c.width, h = c.height, [sw, sh] = d.ssize, ppu = w / sw;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = SCREEN_OFF; g.fillRect(0, 0, w, h);
+  d.group.updateMatrixWorld(true); inv.copy(d.screen.matrixWorld).invert(); const sy = d.screen.getWorldPosition(new THREE.Vector3()).y;
+  const toPx = (x, z) => { tmp.set(x, sy, z).applyMatrix4(inv); return [(tmp.x + sw / 2) * ppu, (sh / 2 - tmp.y) * ppu]; };
+  const gone = t > T.join ? easeOutBack(1 - clamp01((t - T.join - 0.05) / 0.22)) : 1;
+  drawA(g, w / 2, h / 2, Math.min(w, h) * 0.5, Math.min(wakeK(t), gone));
+  for (const sm of SEAMS) { const age = t - T.join; if (age < 0 || age > 0.9) continue;
+    const [x0, y0] = toPx(sm.x0, sm.z0), [x1, y1] = toPx(sm.x1, sm.z1); g.strokeStyle = PAPER;
+    g.globalAlpha = 1 - clamp01(age / 0.5); g.lineWidth = 5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    const [cx, cy] = toPx((sm.x0 + sm.x1) / 2, (sm.z0 + sm.z1) / 2), r = ease(age / 0.9) * 2.4 * ppu; g.globalAlpha = 1 - ease(age / 0.9); g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); g.globalAlpha = 1; }
+  // tile dust behind drags (on the screens only)
+  for (const m of MOVES) { if (m.t > t) break; if (m.kind !== 'drag' || t > m.t + m.dur + 0.9) continue;
+    for (let s = 0; s < 16; s++) { const u = (s + 0.5) / 16, age = t - (m.t + u * m.dur); if (age < 0 || age > 0.8) continue;
+      const r = rand(MOVES.indexOf(m) * 50 + s), e = ease(u); const [px, py] = toPx(lerp(m.from.x, m.to.x, e) + (r() - 0.5) * 0.3, lerp(m.from.z, m.to.z, e) + (r() - 0.5) * 0.3);
+      const sz = 0.07 * ppu * easeOutBack(age / 0.15) * (1 - ease((age - 0.3) / 0.5)) * (0.6 + r() * 0.8); if (sz > 0) { g.fillStyle = PAPER; g.beginPath(); g.roundRect(px - sz / 2, py - sz / 2, sz, sz, sz * 0.3); g.fill(); } } }
+  const order = states.map((s, i) => [i, s]).filter(([, s]) => !s.fly && !isLap(s.loc) && s.pop > 0).sort((a, b) => a[1].lift - b[1].lift);
+  for (const [i, s] of order) { const [px, py] = toPx(s.loc.x, s.loc.z), [qx, qy] = toPx(s.loc.x + Math.cos(s.a), s.loc.z + Math.sin(s.a));
+    const over = new Set([-PW / 2, PW / 2].map((ox) => deviceAt(s.loc.x + ox, s.loc.z)));
+    drawItem(g, ITEMS[i], px, py, Math.atan2(qy - py, qx - px), ppu, s.pop * (1 + 0.09 * s.lift), over.size > 1 && s.lift > 0, 5 + i + Math.floor(t * 8)); }
+  tex.needsUpdate = true;
+}
+function drawLap(lp, t, states) {
+  const { c, g, t: tex } = lp.S, w = c.width, h = c.height, ppu = w / LSW; g.fillStyle = SCREEN_OFF; g.fillRect(0, 0, w, h);
+  const mine = states.map((s, i) => [i, s]).filter(([, s]) => !s.fly && s.loc.d === lp);
+  const lj = t - (T.join + 0.3); drawA(g, w / 2, h / 2, h * 0.5, wakeK(t) * (mine.length ? 0 : 1));
+  if (lj > 0 && lj < 0.7) { const y = h * (1 - ease(lj / 0.6)); g.strokeStyle = PAPER; g.globalAlpha = 1 - ease(lj / 0.7); g.lineWidth = 4; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.globalAlpha = 1; }
+  for (const [i, s] of mine) drawItem(g, ITEMS[i], (s.loc.u + LSW / 2) * ppu, (LSH / 2 - s.loc.v) * ppu, -s.a * 0.5, ppu, 1 + 0.06 * s.lift, false, 0);
+  tex.needsUpdate = true;
+}
+
+// ---- the flying card (one at a time) ----
+const cardC = document.createElement('canvas'); cardC.width = 420; cardC.height = 440; const cardT = new THREE.CanvasTexture(cardC); cardT.colorSpace = THREE.SRGBColorSpace;
+const CARD_W = PW * 1.4, CARD_H = PH * 1.22;   // a little bigger than one photo so a stack's back cards and tab fit
+const card = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W, CARD_H), new THREE.MeshBasicMaterial({ map: cardT, side: THREE.DoubleSide, transparent: true })); card.visible = false; scene.add(card);
+const guideGeo = new THREE.BufferGeometry(); const guide = new THREE.Line(guideGeo, new THREE.LineDashedMaterial({ color: INK, dashSize: 0.08, gapSize: 0.07 })); guide.visible = false; scene.add(guide);
+
+// ---- pointer: the pixel hand, always on screen once the table has joined; it glides between moves ----
+const HAND = ['    ##           ', '   #..#          ', '   #..#          ', '   #..#          ', '   #..#          ', '   #..###        ', '   #..#..##      ', '   #..#..#.##    ', '   #..#..#.#.#   ', '## #.........#   ', '#..#.........#   ', '#..#.........#   ', ' #...........#   ', '  #..........#   ', '  #..........#   ', '   #........#    ', '   #........#    ', '    #......#     ', '    #......#     ', '    ########     '];
+const HPX = 16, HC = HAND[0].length, HR = HAND.length;
+const handTex = (() => { const c = document.createElement('canvas'); c.width = HC * HPX; c.height = HR * HPX; const g = c.getContext('2d');
+  HAND.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === ' ') return; g.fillStyle = ch === '#' ? INK : '#FFFFFF'; g.fillRect(x * HPX, y * HPX, HPX, HPX); }));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; })();
+const hand = new THREE.Sprite(new THREE.SpriteMaterial({ map: handTex, depthTest: false, transparent: true })); hand.center.set(5.5 / HC, 1); hand.renderOrder = 10; scene.add(hand);
+const HSZ = 0.62;
+const ripC = document.createElement('canvas'); ripC.width = ripC.height = 128; const ripT = new THREE.CanvasTexture(ripC);
+const rip = new THREE.Sprite(new THREE.SpriteMaterial({ map: ripT, depthTest: false, transparent: true })); rip.renderOrder = 11; rip.scale.set(0.5, 0.5, 1); scene.add(rip);
+function ripple(k) { const g = ripC.getContext('2d'); g.clearRect(0, 0, 128, 128); rip.visible = k > 0 && k < 1; if (!rip.visible) return; g.fillStyle = INK; const P = 6, o = Math.round(3 + k * 4);
+  const dash = (x, y, dx, dy) => { for (let i = 0; i < 2; i++) g.fillRect(64 + (x + dx * i) * P - P / 2, 64 + (y + dy * i) * P - P / 2, P, P); };
+  dash(0, -o - 2, 0, -1); dash(-o, -o, -1, -1); dash(o, -o, 1, -1); dash(-o - 2, -1, -1, 0); dash(o + 2, -1, 1, 0); ripT.needsUpdate = true; }
+// where the fingertip is during a move, and where it lets go
+function tipDuring(m, s, st) { if (m.kind === 'drag') return worldOf(s <= m.dur ? st.loc : m.to, 0.05);
+  const e = ease((s - PRESS) / FLICK); const a = worldOf(m.from, 0.05), b = worldOf(m.mid, 0.05); return a.lerp(b, s < PRESS ? 0 : e); }
+const endOf = (m) => worldOf(m.to, 0.05);
+const ENTER = new THREE.Vector3(3.2, 0.6, 2.6);
+function tipAt(t, states) {
+  let k = -1; for (let i = 0; i < MOVES.length && MOVES[i].t - 1.2 <= t; i++) k = i;
+  if (k < 0) return null; const m = MOVES[k], s = t - m.t;
+  if (s < 0) { // gliding in to this move's start: from the last move's end (or from the edge for the first)
+    const prev = MOVES[k - 1], a = prev ? endOf(prev) : ENTER, b = worldOf(m.from, 0.05), g0 = prev ? prev.t + prev.dur : m.t - 1.2;
+    const e = ease((t - g0) / (m.t - g0)); const p = a.clone().lerp(b, e); p.y += Math.sin(e * Math.PI) * 0.25; return { p, press: false }; }
+  if (s <= m.dur) { if (m.kind !== 'drag' && s > PRESS + FLICK && flyTip) return { p: flyTip.clone().add(new THREE.Vector3(0, 0.02, 0)), press: true, s }; return { p: tipDuring(m, s, states[m.i]), press: true, s }; }
+  // after letting go, rest where it let go until the next glide starts
+  return { p: endOf(m), press: false };
+}
+
+let flyTip = null;
+function renderAt(t) {
+  t = Math.max(0, t); tickOutlines(t); const tp = Math.min(t, 9.3);
+  for (const d of STACK) { const L = LAY.get(d), p = pose(d, tp);
+    d.group.visible = tp >= L.drop - 0.05; d.group.position.set(p.x, p.y, p.z);
+    if (d.kind === 'laptop') { d.group.rotation.set(0, p.ry, 0); d.group.scale.set(1 + p.sq * 0.4, 1 - p.sq, 1 + p.sq * 0.4);
+      const open = easeOutBack((tp - T.lidOpen - L.si * 0.1) / 0.5); d.lid.rotation.x = lerp(Math.PI / 2 - 0.03, -0.27, open); }
+    else { d.group.rotation.set(-Math.PI / 2, 0, p.ry); d.group.scale.set(1 + p.sq * 0.4, 1 + p.sq * 0.4, 1 - p.sq); } }
+  const states = ITEMS.map((_, i) => itemState(i, t));
+  FLAT.forEach((d) => drawFlat(d, t, states)); LAPS.forEach((l) => drawLap(l, t, states));
+  // flying card + dashed guide
+  card.visible = false; guide.visible = false; flyTip = null;
+  states.forEach((s, i) => { if (!s.fly) return; const { m, k } = s.fly, e = ease(k), a = worldOf(m.mid, 0.04), b = worldOf(m.to, 0.04);
+    const arc = (u) => { const p = a.clone().lerp(b, u); p.y += Math.sin(u * Math.PI) * 0.45; return p; }; flyTip = arc(e);
+    card.visible = true; card.position.copy(arc(e)); card.quaternion.copy(quatOf(m.from)).slerp(quatOf(m.to), e); card.rotateZ(Math.sin(e * Math.PI) * 0.3); card.scale.setScalar(1 + Math.sin(e * Math.PI) * 0.12);
+    const g = cardC.getContext('2d'); g.clearRect(0, 0, cardC.width, cardC.height); const ppu = cardC.width / CARD_W; drawItem(g, ITEMS[i], cardC.width / 2 - 0.04 * ppu, cardC.height / 2 + 0.05 * ppu, 0, ppu, 1, Math.sin(e * Math.PI) > 0.5, 7 + Math.floor(t * 8)); cardT.needsUpdate = true;
+    const pts = []; for (let q = 0; q <= 40; q++) { const u = q / 40; if (u >= e) pts.push(arc(u)); } if (pts.length > 1) { guide.visible = true; guideGeo.setFromPoints(pts); guide.computeLineDistances(); } });
+  // pointer
+  const tip = tipAt(t, states); hand.visible = !!tip; ripple(tip && tip.press ? tip.s / 0.4 : 0);
+  if (tip) { hand.position.copy(tip.p); const ps = tip.press ? 0.92 : 1; hand.scale.set(HSZ * ps, HSZ * ps * HR / HC, 1); rip.position.copy(tip.p).add(new THREE.Vector3(0, 0.25, 0)); }
+  renderer.render(scene, camera);
+}
+window.renderAt = renderAt; window.LOOP = 60; window.ready = true;
+if (!params.has('still')) { const start = performance.now(); (function loop() { renderAt((performance.now() - start) / 1000); requestAnimationFrame(loop); })(); }
+else renderAt(Number(params.get('t') || 0));
+</script></body></html>

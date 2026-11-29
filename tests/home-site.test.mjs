@@ -30,7 +30,7 @@ test('an invite link or QR code made before the move (/heap/?room=…) still ope
 });
 
 test('the app opens the code screen for #join', () => {
-  assert.match(app, /if \(location\.hash === '#join'\) \{ history\.replaceState\(null, '', location\.pathname \+ location\.search\); \$\('joinwith'\)\.click\(\); \}/);
+  assert.match(app, /else if \(location\.hash === '#join'\) \{ history\.replaceState\(null, '', location\.pathname \+ location\.search\); \$\('joinwith'\)\.click\(\); \}/);
 });
 
 test('Pages publishes the page at /heap/ and the app at /heap/app/', () => {
@@ -43,5 +43,6 @@ test('Pages publishes the page at /heap/ and the app at /heap/app/', () => {
 test('the app calls the shared space a heap, never a table', () => {
   for (const s of ['<b>The heap is empty</b>', '<h2 id="sharetitle">Add to the heap</h2>', 'The heap closes for everyone. People get 5 minutes to save photos they haven’t saved yet.',
     '‹ Heap</button>', 'Drag one out to put it on the heap or send it.', '`${added} on the heap`', "'Nothing on the heap yet.'", "'Decks on the heap'"]) assert.ok(app.includes(s), s);
-  assert.doesNotMatch(app, /The table is empty|Add to the table|table closes|‹ Table|on the table/);
+  const shown = app.replace(/\/\/[^\n]*/g, '');   // comments may still say table: only what people see counts
+  assert.doesNotMatch(shown, /The table is empty|Add to the table|table closes|‹ Table|on the table/);
 });

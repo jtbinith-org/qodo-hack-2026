@@ -1,0 +1,241 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>heap · scroll story</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@font-face { font-family: 'Anton'; src: url(fonts/anton-latin-400-normal.woff2); }
+html,body{margin:0;background:#F6F3F2} body{height:1600vh}
+canvas{display:block;position:fixed;inset:0}
+#cap{position:fixed;z-index:2;left:0;right:0;top:7vh;text-align:center;pointer-events:none}
+#cap p{position:absolute;left:0;right:0;margin:0;padding:0 6vw;font:400 clamp(30px,5.6vmin,72px)/1.05 'Anton',sans-serif;color:#382A2B;letter-spacing:.01em;opacity:0}
+body.fixed{height:auto;overflow:hidden}
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+</head><body>
+<div id="cap"><p data-t="0.2,1.9">Put your screens side by side</p><p data-t="2.2,3.8">They join into one heap</p><p data-t="4.0,8.1">Drag photos across. Flick them up.</p><p data-t="8.4,99">Close it. Nothing is kept.</p></div>
+<script type="module">
+// Scroll story: page scroll scrubs one timeline. Devices drop in, join (seams light up, rings),
+// photos are dragged across and one is flicked onto a laptop, then the heap closes: photos go,
+// devices slide apart, screens show the a again. Captions are static Anton lines that fade by time.
+// ?ar= fixes the canvas size and ?still&t= renders one moment (for hp-rec.mjs).
+import * as THREE from 'three';
+import { INK, PAPER, SCREEN_OFF, toon, rbox, tickOutlines, slab, laptop, PHOTOS, drawPhoto, clamp01, ease, easeOutBack, spring, rand, lerp } from './hp-look.js';
+
+const params = new URLSearchParams(location.search);
+if (params.has('nocap')) document.getElementById('cap').style.display = 'none';
+if (!params.has('photos')) { const SOLID = { bonfire: '#E4572E', dog: '#F3A712', snow: '#669BBC', city: '#29335C', beach: '#A8C686', cake: '#E9AFA3', hills: '#3E7C59', flowers: '#C2549D' };
+  for (const [k, c] of Object.entries(PHOTOS)) { const g = c.getContext('2d'); g.fillStyle = SOLID[k] || '#E4572E'; g.fillRect(0, 0, c.width, c.height); } }
+const AR = params.get('ar') || '916';
+const FIXED = params.has('ar') && { 916: [720, 1280], 169: [1280, 720], 11: [960, 960] }[AR];
+const [W, H] = FIXED || [innerWidth, innerHeight];
+const LOOP = 10.4;
+await document.fonts.load('400 40px "Anton"');
+if (FIXED) document.body.classList.add('fixed');
+
+// ---- stage ----
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+renderer.setSize(W, H); renderer.setPixelRatio(FIXED ? 1 : Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(PAPER);
+// CLEAR_MODE (?clear): transparent background and a canvas that fills its frame, for embedding on the home page
+if (params.has('clear')) { scene.background = null; renderer.setClearColor(0x000000, 0); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setSize(W, H, false);
+  Object.assign(renderer.domElement.style, { width: '100%', height: '100%' }); document.documentElement.style.background = document.body.style.background = 'transparent'; document.body.style.overflow = 'hidden'; }
+let aspect = W / H;
+const camera = new THREE.PerspectiveCamera(12, aspect, 0.1, 400);
+const ISO = { dir: new THREE.Vector3(10, 8.6, 10).normalize(), tgt: new THREE.Vector3(0.2, 0.2, 0.1), fov: 11, half: 0 };
+const FRONT = { dir: new THREE.Vector3(0, 1.25, 1).normalize(), tgt: new THREE.Vector3(0.2, 0.4, 0.1), fov: 30, half: 0 };
+function fit() { aspect = camera.aspect = W_() / H_(); ISO.half = Math.max(3.4, 4.8 / aspect); FRONT.half = Math.max(3.75, 3.45 / aspect) * 1.12; }
+const W_ = () => (FIXED ? W : innerWidth), H_ = () => (FIXED ? H : innerHeight); fit();
+if (!FIXED) addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); fit(); });
+const CAM_IN = [1.5, 2.9], CAM_OUT = [9.0, 9.9];
+function placeCamera(t) {
+  const p = ease((t - CAM_IN[0]) / (CAM_IN[1] - CAM_IN[0])) * (1 - ease((t - CAM_OUT[0]) / (CAM_OUT[1] - CAM_OUT[0])));
+  const fov = lerp(ISO.fov, FRONT.fov, p), half = lerp(ISO.half, FRONT.half, p), dir = ISO.dir.clone().lerp(FRONT.dir, p).normalize(), tgt = ISO.tgt.clone().lerp(FRONT.tgt, p);
+  const dist = half / Math.tan(THREE.MathUtils.degToRad(fov / 2));
+  camera.fov = fov; camera.updateProjectionMatrix(); camera.position.copy(tgt).addScaledVector(dir, dist); camera.lookAt(tgt);
+}
+scene.add(new THREE.HemisphereLight('#ffffff', '#b3a6a7', 1.5));
+const key = new THREE.DirectionalLight('#ffffff', 2.0); key.position.set(-3, 9, 4); key.castShadow = true;
+Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7 }); key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0015; scene.add(key);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ color: INK, opacity: 0.16 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// ---- devices: a row of four flat screens that join, and a laptop behind ----
+const lapL = laptop(0), lapR = laptop(0); const LAPS = [lapL, lapR]; LAPS.forEach((l) => scene.add(l.group));
+const A = slab('phone'), B = slab('tablet'), C = slab('phone'), D = slab('tablet'), E = slab('phone');
+const FLAT = [A, B, C, D, E]; FLAT.forEach((d) => scene.add(d.group));
+const ROWZ = 0.75;
+const H90 = Math.PI / 2;
+const FINAL = [ // device, centre x, z, ry (0 portrait, H90 landscape), drop time
+  [lapL, -1.6, -1.6, 0, 0.15], [lapR, 1.95, -0.95, -0.35, 0.3],
+  [B, -1.9, 0.37, 0, 0.5], [A, -0.655, 0.75, 0, 0.66], [D, 0.89, 1.0, H90, 0.82], [C, -2.0, 1.915, H90, 0.98], [E, 2.435, 1.35, 0, 1.14],
+];
+const LAY = new Map(); { const r = rand(21);
+  for (const [d, x, z, ry, t] of FINAL) LAY.set(d, { x, z, ry, t, apart: [x * 1.3 + (r() - 0.5) * 0.3, z * 1.25 + 0.2 + (r() - 0.5) * 0.4, ry + (r() - 0.5) * 0.5] }); }
+// footprint on the table (half sizes), and the edges that touch once joined
+const half = (d) => { const L = LAY.get(d), sw = Math.abs(Math.sin(L.ry)) > 0.5; return sw ? [d.size[1] / 2, d.size[0] / 2] : [d.size[0] / 2, d.size[1] / 2]; };
+const SEAMS = []; for (let i = 0; i < FLAT.length; i++) for (let j = i + 1; j < FLAT.length; j++) { const a = FLAT[i], b = FLAT[j], A_ = LAY.get(a), B_ = LAY.get(b), [aw, ad] = half(a), [bw, bd] = half(b);
+  const dx = B_.x - A_.x, dz = B_.z - A_.z;
+  if (Math.abs(Math.abs(dx) - aw - bw) < 0.06) { const z0 = Math.max(A_.z - ad, B_.z - bd), z1 = Math.min(A_.z + ad, B_.z + bd); if (z1 - z0 > 0.2) SEAMS.push({ x0: A_.x + Math.sign(dx) * aw, z0, x1: A_.x + Math.sign(dx) * aw, z1 }); }
+  if (Math.abs(Math.abs(dz) - ad - bd) < 0.06) { const x0 = Math.max(A_.x - aw, B_.x - bw), x1 = Math.min(A_.x + aw, B_.x + bw); if (x1 - x0 > 0.2) SEAMS.push({ x0, z0: A_.z + Math.sign(dz) * ad, x1, z1: A_.z + Math.sign(dz) * ad }); } }
+const at = (d, dx, dz) => [LAY.get(d).x + dx, LAY.get(d).z + dz];
+const SLIDE0 = 2.0, SLIDE1 = 3.0, OUT0 = 99, CLOSE0 = 8.3;
+const closeK = (t, d = 0) => ease((t - CLOSE0 - d) / 0.3);
+
+// ---- the heap a on screens ----
+const aPath = await (async () => { const txt = await (await fetch('icons/a.svg')).text(); return new Path2D([...txt.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]).join(' ')); })();
+function drawA(g, cx, cy, size, k) { if (k <= 0) return; g.save(); g.translate(cx, cy); const s = (size / 164) * easeOutBack(k); g.scale(s, s); g.translate(-82, -82); g.fillStyle = PAPER; g.fill(aPath, 'evenodd'); g.restore(); }
+
+// ---- the shared surface: things live in world xz, every screen draws its own window onto it ----
+const PW = 0.62, PH = 0.74;
+const prints = [ // home position (on a device, world x z) + angle, and when it lands
+  { ph: 'bonfire', p: at(A, 0, -0.4), a: 0.06, t: 3.35 },
+  { ph: 'dog', p: at(B, -0.3, -0.45), a: -0.08, t: 3.42 },
+  { ph: 'snow', p: at(B, 0.3, 0.45), a: 0.1, t: 3.48 },
+  { ph: 'city', p: at(C, 0.45, 0), a: -0.05, t: 3.52 },
+  { ph: 'beach', p: at(D, -0.5, -0.1), a: 0.05, t: 3.56 },
+  { ph: 'cake', p: at(D, 0.5, 0.25), a: -0.1, t: 3.6 },
+  { ph: 'hills', p: at(E, 0, 0.35), a: -0.05, t: 3.65 },
+].map((o) => ({ ...o, x: o.p[0], z: o.p[1] }));
+// moves: drag = pointer drags a print to a new spot (across a seam); flick = up and off onto the laptop
+const MOVES = [
+  { kind: 'drag', i: 1, to: [...at(A, 0, 0.45), -0.04], t: 4.1, dur: 1.05 },
+  { kind: 'drag', i: 5, to: [...at(E, 0, -0.4), 0.07], t: 5.65, dur: 0.95 },
+  { kind: 'flick', i: 4, t: 7.05, dur: 0.38 },
+];
+const HAND_PRE = 0.45, HAND_POST = 0.4;
+function printState(i, t) {
+  const p = prints[i]; let x = p.x, z = p.z, a = p.a, lift = 0, gone = false, k0 = clamp01((t - p.t) / 0.22);
+  for (const m of MOVES) { if (m.i !== i) continue; const k = (t - m.t) / m.dur;
+    if (m.kind === 'drag' && k > 0) { const e = ease(k); x = lerp(x, m.to[0], e); z = lerp(z, m.to[1], e); a = lerp(a, m.to[2], e); lift = Math.sin(clamp01(k) * Math.PI) * 0.8 + (k > 0 && k < 1 ? 0.2 : 0) * 0; }
+    if (m.kind === 'drag' && t > m.t - 0.08 && t < m.t + m.dur + 0.08) lift = Math.max(lift, 0.6);
+    if (m.kind === 'flick' && k > 0) { const e = clamp01(k) ** 1.6; z = lerp(z, prints[i].z - 1.6, e); x = lerp(x, x - 0.15, e); gone = k >= 1; } }
+  return { x, z, a, lift, gone, pop: k0 > 0 ? easeOutBack(k0) * (1 - closeK(t, i * 0.04)) : 0 };
+}
+// which device a world point is over (for the seam glitch)
+function deviceAt(x, z) { for (const d of FLAT) { const [w, h] = half(d); if (Math.abs(x - d.group.position.x) < w && Math.abs(z - d.group.position.z) < h) return d; } return null; }
+
+const tmp = new THREE.Vector3(), inv = new THREE.Matrix4();
+function drawFlat(d, t) {
+  const { c, g, t: tex } = d.S, w = c.width, h = c.height, [sw, sh] = d.ssize, ppu = w / sw;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = SCREEN_OFF; g.fillRect(0, 0, w, h);
+  d.group.updateMatrixWorld(true); inv.copy(d.screen.matrixWorld).invert();
+  const toPx = (x, z) => { tmp.set(x, d.screen.getWorldPosition(new THREE.Vector3()).y, z).applyMatrix4(inv); return [(tmp.x + sw / 2) * ppu, (sh / 2 - tmp.y) * ppu]; };
+  const L = LAY.get(d), wake = clamp01((t - (L.t + 0.55)) / 0.3), joined = clamp01((t - SLIDE1) / 0.25);
+  // the a until the join; it pops out as the join wave passes
+  const gone = t > SLIDE1 ? easeOutBack(1 - clamp01((t - SLIDE1 - 0.05) / 0.22)) : 1;
+  if (t < SLIDE1 + 0.3) drawA(g, w / 2, h / 2, Math.min(w, h) * 0.5, Math.min(wake, gone));
+  else if (t > CLOSE0 + 0.75) drawA(g, w / 2, h / 2, Math.min(w, h) * 0.5, clamp01((t - CLOSE0 - 0.75) / 0.3));
+  for (const sm of SEAMS) { const age = t - (CLOSE0 + 0.35); if (age < 0 || age > 0.45) continue; const [x0, y0] = toPx(sm.x0, sm.z0), [x1, y1] = toPx(sm.x1, sm.z1);
+    g.strokeStyle = PAPER; g.globalAlpha = 1 - age / 0.45; g.lineWidth = 5; g.setLineDash([14, 12]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  // join: a thin line lights each seam, and a ring runs out from it across the shared surface
+  for (const sm of SEAMS) { const age = t - SLIDE1; if (age < 0 || age > 0.9) continue;
+    const [x0, y0] = toPx(sm.x0, sm.z0), [x1, y1] = toPx(sm.x1, sm.z1); g.strokeStyle = PAPER;
+    g.globalAlpha = 1 - clamp01(age / 0.5); g.lineWidth = 5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    const [cx, cy] = toPx((sm.x0 + sm.x1) / 2, (sm.z0 + sm.z1) / 2), r = ease(age / 0.9) * 2.4 * ppu; g.globalAlpha = 1 - ease(age / 0.9); g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); g.globalAlpha = 1; }
+  // tile dust behind dragged prints
+  MOVES.forEach((m, mi) => { if (m.kind !== 'drag') return; for (let s = 0; s < 16; s++) { const u = (s + 0.5) / 16, born = m.t + ease.length * 0 + u * m.dur, age = t - born; if (age < 0 || age > 0.8) continue;
+      const r = rand(mi * 50 + s), p = prints[m.i], e = ease(u); const x = lerp(p.x, m.to[0], e) + (r() - 0.5) * 0.3, z = lerp(p.z, m.to[1], e) + (r() - 0.5) * 0.3;
+      const [px, py] = toPx(x, z), sz = 0.07 * ppu * easeOutBack(age / 0.15) * (1 - ease((age - 0.3) / 0.5)) * (0.6 + r() * 0.8);
+      if (sz <= 0) continue; g.fillStyle = PAPER; g.beginPath(); g.roundRect(px - sz / 2, py - sz / 2, sz, sz, sz * 0.3); g.fill(); } });
+  // prints (no drop shadows; a lifted print is just bigger)
+  const order = prints.map((p, i) => [i, printState(i, t)]).sort((a, b) => a[1].lift - b[1].lift);
+  for (const [i, s] of order) { if (s.pop <= 0 || s.gone) continue;
+    const [px, py] = toPx(s.x, s.z), [qx, qy] = toPx(s.x + Math.cos(s.a), s.z + Math.sin(s.a)); const ang = Math.atan2(qy - py, qx - px);
+    const sc = s.pop * (1 + 0.09 * s.lift), pw = PW * ppu * sc, ph = PH * ppu * sc;
+    const over = new Set([[-PW / 2, 0], [PW / 2, 0]].map(([ox]) => deviceAt(s.x + ox, s.z))); const glitch = over.size > 1 && s.lift > 0 ? 0.7 : 0;
+    g.save(); g.translate(px, py); g.rotate(ang);
+    g.fillStyle = PAPER; g.fillRect(-pw / 2, -ph / 2, pw, ph); drawPhoto(g, PHOTOS[prints[i].ph], -pw / 2 + 7, -ph / 2 + 7, pw - 14, ph - 14, glitch, 5 + i + Math.floor(t * 8));
+    g.restore(); }
+  tex.needsUpdate = true;
+}
+// laptop screens: the a, a join sweep, then the flicked photo lands big on the one behind it
+const FLICK_TO = () => (prints[MOVES[2].i].x < 0 ? lapL : lapR);
+function drawLap(lp, t) {
+  const { c, g, t: tex } = lp.S, w = c.width, h = c.height; g.fillStyle = SCREEN_OFF; g.fillRect(0, 0, w, h);
+  const wake = clamp01((t - 1.6) / 0.3), fm = MOVES[2], land = fm.t + fm.dur + HOP, mine = FLICK_TO() === lp;
+  const lj = t - (SLIDE1 + 0.3), gone = lj > 0 ? easeOutBack(1 - clamp01((lj - 0.15) / 0.22)) : 1;
+  const cl = closeK(t, 0.2);
+  if (t > CLOSE0 + 0.75) drawA(g, w / 2, h / 2, h * 0.5, clamp01((t - CLOSE0 - 0.75) / 0.3));
+  else if (!mine || t < land) drawA(g, w / 2, h / 2, h * 0.5, Math.min(wake, gone));
+  else if (cl < 1) { g.save(); g.translate(w / 2, h / 2); g.scale(1 - cl, 1 - cl); g.translate(-w / 2, -h / 2); const k = clamp01((t - land) / 0.25); const ph = h * 0.78, pw = ph * PW / PH; g.fillStyle = PAPER; g.fillRect(w / 2 - pw / 2 - 8, h / 2 - ph / 2 - 8, pw + 16, ph + 16);
+    drawPhoto(g, PHOTOS[prints[fm.i].ph], w / 2 - pw / 2, h / 2 - ph / 2, pw, ph, 1 - k, 99 + Math.floor(t * 8)); g.restore(); }
+  const ls = t - SLIDE1; if (false) { const ex = lp === lapL ? w - 3 : 3; g.strokeStyle = PAPER; g.globalAlpha = 1 - ls / 0.5; g.lineWidth = 6; g.beginPath(); g.moveTo(ex, 0); g.lineTo(ex, h); g.stroke(); g.globalAlpha = 1; }
+  if (lj > 0 && lj < 0.7) { const y = h * (1 - ease(lj / 0.6)); g.strokeStyle = PAPER; g.globalAlpha = 1 - ease(lj / 0.7); g.lineWidth = 5;
+    g.beginPath(); g.moveTo(0, h - 3); g.lineTo(w, h - 3); g.stroke(); g.lineWidth = 4; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.globalAlpha = 1; }
+  tex.needsUpdate = true;
+}
+
+// ---- the flicked print becomes a 3D card that arcs onto the laptop ----
+const HOP = 0.7;
+const cardC = document.createElement('canvas'); cardC.width = 300; cardC.height = 358; const cardT = new THREE.CanvasTexture(cardC); cardT.colorSpace = THREE.SRGBColorSpace;
+const card = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), new THREE.MeshBasicMaterial({ map: cardT, side: THREE.DoubleSide })); card.visible = false; scene.add(card);
+const guideGeo = new THREE.BufferGeometry(); const guide = new THREE.Line(guideGeo, new THREE.LineDashedMaterial({ color: INK, dashSize: 0.08, gapSize: 0.07 })); scene.add(guide);
+const dustGeo = rbox(0.1, 0.1, 0.1, 0.03, 3), dustMat = toon(INK); const dust = Array.from({ length: 16 }, () => { const m = new THREE.Mesh(dustGeo, dustMat); m.visible = false; scene.add(m); return m; });
+
+// ---- pointer: the pixel hand, always facing the camera, fingertip on the point ----
+const HAND = ['    ##           ', '   #..#          ', '   #..#          ', '   #..#          ', '   #..#          ', '   #..###        ', '   #..#..##      ', '   #..#..#.##    ', '   #..#..#.#.#   ', '## #.........#   ', '#..#.........#   ', '#..#.........#   ', ' #...........#   ', '  #..........#   ', '  #..........#   ', '   #........#    ', '   #........#    ', '    #......#     ', '    #......#     ', '    ########     '];
+const PX = 16, HC = HAND[0].length, HR = HAND.length;
+const handTex = (() => { const c = document.createElement('canvas'); c.width = HC * PX; c.height = HR * PX; const g = c.getContext('2d');
+  HAND.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === ' ') return; g.fillStyle = ch === '#' ? INK : '#FFFFFF'; g.fillRect(x * PX, y * PX, PX, PX); }));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; })();
+const hand = new THREE.Sprite(new THREE.SpriteMaterial({ map: handTex, depthTest: false, transparent: true })); hand.center.set(5.5 / HC, 1); hand.renderOrder = 10; scene.add(hand);
+const HSZ = 0.62; hand.scale.set(HSZ, HSZ * HR / HC, 1);
+// ripple strokes when pressing
+const ripC = document.createElement('canvas'); ripC.width = ripC.height = 128; const ripT = new THREE.CanvasTexture(ripC);
+const rip = new THREE.Sprite(new THREE.SpriteMaterial({ map: ripT, depthTest: false, transparent: true })); rip.renderOrder = 11; rip.scale.set(0.5, 0.5, 1); scene.add(rip);
+function ripple(k) { const g = ripC.getContext('2d'); g.clearRect(0, 0, 128, 128); rip.visible = k > 0 && k < 1; if (!rip.visible) return; g.fillStyle = INK; const P = 6, o = Math.round(3 + k * 4);
+  const dash = (x, y, dx, dy) => { for (let i = 0; i < 2; i++) g.fillRect(64 + (x + dx * i) * P - P / 2, 64 + (y + dy * i) * P - P / 2, P, P); };
+  dash(0, -o - 2, 0, -1); dash(-o, -o, -1, -1); dash(o, -o, 1, -1); dash(-o - 2, -1, -1, 0); dash(o + 2, -1, 1, 0); ripT.needsUpdate = true; }
+
+const yScreen = () => A.screen.getWorldPosition(new THREE.Vector3()).y;
+function renderAt(t) {
+  t = Math.min(Math.max(t, 0), LOOP - 1e-4); tickOutlines(t); placeCamera(t);
+  const out = (delay) => ease((t - OUT0 - delay) / 0.75);
+  // devices: drop in apart, slide together, lift off
+  for (const [d, L] of LAY) {
+    const k = clamp01((t - L.t) / 0.38), fall = 1 - k * k, sq = spring(t - L.t - 0.38, 20, 8) * 0.2, lift = out(d.kind === 'laptop' ? LAPS.indexOf(d) * 0.1 : 0.15 + FLAT.indexOf(d) * 0.08);
+    const sk = ease((t - SLIDE0) / (SLIDE1 - SLIDE0)) * (1 - ease((t - CLOSE0 - 0.35) / 0.8)), bump = spring(t - SLIDE1, 30, 10) * 0.04 * Math.sign(L.apart[0] - L.x);
+    const x = lerp(L.apart[0], L.x, sk) + bump, z = lerp(L.apart[1], L.z, sk), ry = lerp(L.apart[2], L.ry, sk);
+    const baseY = d.kind === 'laptop' ? 0 : d.size[2] / 2;
+    d.group.position.set(x, baseY + fall * 7 + lift * lift * 10, z); d.group.visible = t >= L.t;
+    if (d.kind === 'laptop') { d.group.rotation.set(0, ry + lift * 0.5, 0); d.group.scale.set(1 + sq * 0.4, 1 - sq, 1 + sq * 0.4);
+      d.lid.rotation.x = -(Math.PI / 2 - 0.02) + easeOutBack((t - L.t - 0.6) / 0.55) * 1.3 * (1 - lift) + spring(t - L.t - 1.15, 18, 6) * 0.05; }
+    else { d.group.rotation.set(-Math.PI / 2, 0, ry + lift * 0.8); d.group.scale.set(1 + sq * 0.4, 1 + sq * 0.4, 1 - sq); }
+  }
+  FLAT.forEach((d) => drawFlat(d, t)); LAPS.forEach((l) => drawLap(l, t));
+
+  // pointer: visits each move — comes in, presses, drags (or flicks), lets go, leaves
+  hand.visible = false; ripple(0); let tip = null, press = 0;
+  for (const m of MOVES) { const s = t - m.t, p = prints[m.i];
+    if (s < -HAND_PRE || s > m.dur + HAND_POST) continue;
+    const st = printState(m.i, t), home = [p.x, p.z];
+    let x, z; if (s < 0) { const e = ease((s + HAND_PRE) / HAND_PRE); x = lerp(home[0] + 1.2, home[0], e); z = lerp(home[1] + 1.4, home[1], e); }
+    else if (s <= m.dur) { x = st.x; z = st.z; if (m.kind === 'flick') { const e = ease(s / m.dur); x = lerp(p.x, p.x - 0.05, e); z = lerp(p.z, p.z - 0.75, e); } }
+    else { const e = ease((s - m.dur) / HAND_POST), ex = m.kind === 'drag' ? m.to : [p.x - 0.05, p.z - 0.75]; x = lerp(ex[0], ex[0] + 1.3, e); z = lerp(ex[1], ex[1] + 1.5, e); }
+    tip = new THREE.Vector3(x, yScreen() + 0.04, z); press = s > -0.06 && s < m.dur + 0.04 ? 1 : 0; ripple((s + 0.06) / 0.4);
+  }
+  if (tip) { hand.visible = true; hand.position.copy(tip); const ps = 1 - press * 0.08; hand.scale.set(HSZ * ps, HSZ * ps * HR / HC, 1); rip.position.copy(tip).add(new THREE.Vector3(0, 0.25, 0)); }
+
+  // flicked print: 3D card arcs from the top edge of the tablet onto the laptop screen
+  const fm = MOVES[2], hs = t - (fm.t + fm.dur), hk = clamp01(hs / HOP), he = ease(hk);
+  const from = new THREE.Vector3(prints[fm.i].x - 0.15, yScreen() + 0.02, prints[fm.i].z - 0.95);
+  const tl = FLICK_TO(); tl.group.updateMatrixWorld(true); const to = tl.screen.localToWorld(new THREE.Vector3(0, 0, 0.04)), toQ = tl.screen.getWorldQuaternion(new THREE.Quaternion());
+  const flatQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  const arc = (u) => { const p = from.clone().lerp(to, u); p.y += Math.sin(u * Math.PI) * 0.9; return p; };
+  card.visible = hs > 0 && hk < 1;
+  if (card.visible) { card.position.copy(arc(he)); card.quaternion.copy(flatQ).slerp(toQ, he); card.rotateZ(Math.sin(he * Math.PI) * 0.4); card.scale.setScalar(lerp(1, 1.5, he));
+    const g = cardC.getContext('2d'); g.fillStyle = PAPER; g.fillRect(0, 0, 300, 358); drawPhoto(g, PHOTOS[prints[fm.i].ph], 12, 12, 276, 334, Math.sin(he * Math.PI) > 0.5 ? 0.6 : 0, 7 + Math.floor(t * 8)); cardT.needsUpdate = true; }
+  const g0 = clamp01((t - (fm.t - 0.2)) / 0.3); const pts = []; for (let s = 0; s <= 40; s++) { const u = s / 40; if (u >= he && u <= g0) pts.push(arc(u)); }
+  guide.visible = pts.length > 1 && hk < 1; if (guide.visible) { guideGeo.setFromPoints(pts); guide.computeLineDistances(); }
+  dust.forEach((m, s) => { const u = (s + 0.5) / dust.length, age = hs - u * HOP * 0.8; m.visible = age > 0 && age < 0.7; if (!m.visible) return; const r = rand(300 + s);
+    const p = arc(u); p.x += (r() - 0.5) * 0.25; p.z += (r() - 0.5) * 0.25; p.y -= age * 0.4; m.position.copy(p); m.rotation.set(r() * 3, r() * 3, r() * 3); m.scale.setScalar(easeOutBack(age / 0.15) * (1 - ease((age - 0.25) / 0.45))); });
+
+  for (const el of CAPS) { const [a, b] = el.dataset.t.split(',').map(Number); el.style.opacity = Math.min(clamp01((t - a) / 0.25), 1 - clamp01((t - b) / 0.25)); }
+  renderer.render(scene, camera);
+}
+const CAPS = [...document.querySelectorAll('#cap p')];
+window.renderAt = renderAt; window.LOOP = LOOP; window.ready = true;
+if (!params.has('still')) { let cur = 0, last = performance.now();
+  const target = () => { const max = document.documentElement.scrollHeight - innerHeight; return max > 0 ? clamp01(scrollY / max) * (LOOP - 0.001) : 0; };
+  (function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; cur += (target() - cur) * (1 - Math.exp(-dt * 3.5)); renderAt(cur); requestAnimationFrame(loop); })(last); }
+else renderAt(Number(params.get('t') || 6));
+</script></body></html>
