@@ -908,6 +908,7 @@ function showTabs(k) {
   for (const b of document.querySelectorAll('#setuptabs [data-step]')) {
     const s = b.dataset.step, i = list.indexOf(s), done = i >= 0 && i < at;
     b.parentElement.hidden = i < 0;
+    if (i >= 0) b.querySelector('b').textContent = String(i + 1);   // numbered among the tabs shown
     b.setAttribute('aria-selected', String(s === k));
     b.disabled = s !== k && (!done || k === 'wait');   // while joining, the earlier tabs wait: Cancel goes back
     b.classList.toggle('done', done);
