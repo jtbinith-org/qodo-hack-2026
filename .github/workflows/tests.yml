@@ -1,4 +1,6 @@
-# Runs the unit tests and the two-browser test (direct and relay) on every PR into main.
+# Runs the unit tests on every PR into main. The two-browser test isn't run here: it uses the real
+# Supabase project, and running it on every push took heap past the free plan's 2 million Realtime
+# messages a month (29 Nov). It runs by hand, once per PR, until it has a local stand-in for the room server.
 # The "protect main" ruleset makes the `npm test` job a required check, so a PR can't merge red (#34).
 # Read-only: it needs no secrets, so it runs the same for PRs from forks.
 name: Tests
@@ -27,7 +29,3 @@ jobs:
       - uses: actions/checkout@v5
       - run: npm ci
       - run: npm run test:unit
-      # The two-browser test has a known flaky step (#100). One re-run, with a warning on the run
-      # when it was needed, so a flake shows up but doesn't block a merge. Two failures still fail.
-      - run: |
-          npm run test:browsers || { echo "::warning::the two-browser test failed once and was re-run (flaky, see #100)"; npm run test:browsers; }

@@ -17,6 +17,7 @@ export const LIMITS = {
   askRecordsPerDevice: 1000,     // (device, file) counters for one device: 2 per print (a photo and its thumbnail)
   askRecords: 20000,             // counters kept at once: askRecordsPerDevice for every device a room holds
   sweepGap: 1000,                // ms between sweeps for stale counters when the table is full
+  stops: 1000,                   // Stop and take-back markers kept at once
   retryList: 50,                 // devices and pushes a retry may list. A real one lists at most one batch: MAX_BATCH (8) in web/net.js
 };
 
