@@ -158,3 +158,16 @@ test('the page no longer shuts a failed join down itself, so it cannot happen tw
   const failed = html.slice(html.indexOf('watchJoin(attempt, {'), html.indexOf("toast('Couldn’t join the room. Try again');"));
   assert.doesNotMatch(failed.slice(failed.indexOf('failed: () => {')), /attempt\.leave\(\)/);
 });
+
+test('a shutdown that throws is logged, and the page still hears about the failed join (Qodo on #203)', () => {
+  has('watchJoin');
+  const warned = [], was = console.warn; console.warn = (...a) => warned.push(a.join(' '));
+  try {
+    const order = [];
+    const { net } = watch({ failed: (why) => order.push('failed:' + why) });
+    net.leave = () => { throw new Error('socket already gone'); };
+    assert.doesNotThrow(() => net.fire('channel_error'));
+    assert.deepEqual(order, ['failed:channel_error']);
+    assert.ok(warned.some((w) => /couldn.t shut a failed join down/i.test(w) && /socket already gone/.test(w)), 'the error is logged');
+  } finally { console.warn = was; }
+});
