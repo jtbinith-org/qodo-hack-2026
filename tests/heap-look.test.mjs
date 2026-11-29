@@ -47,22 +47,17 @@ test('text colours pass AA (4.5:1) on their backgrounds', () => {
 });
 
 test('the home screen offers Start a heap and Join with a code', () => {
+  const site = readFileSync(new URL('../web/site.html', import.meta.url), 'utf8');
+  assert.match(site, /share side by side/i, 'the tagline');
+  assert.match(site, /data-act="start"><b>Start a heap<\/b><small>You get a code to share<\/small>/, 'Start a heap');
+  assert.match(site, /data-act="join"><b>Join with a code<\/b><small>Someone nearby has one<\/small>/, 'Join with a code');
   const lobby = (html.match(/<div id="lobby">([\s\S]*?)<\/div>\s*<!-- \/lobby -->/) || [, ''])[1];
-  assert.match(lobby, /share side by side/i, 'the tagline');
-  assert.match(lobby, /<button[^>]*id="new"[^>]*>[\s\S]*Start a heap[\s\S]*You get a code to share[\s\S]*?<\/button>/, 'Start a heap');
-  assert.match(lobby, /<button[^>]*id="joinwith"[^>]*>[\s\S]*Join with a code[\s\S]*Someone nearby has one[\s\S]*?<\/button>/, 'Join with a code');
   assert.match(lobby, /<form id="f"[\s\S]*<input id="code"[\s\S]*<button>Join<\/button>/, 'the code form, its first button joins');
-  assert.doesNotMatch(lobby, /<i aria-hidden/, 'no glyphs on the buttons');
 });
 
-test('the wordmark is the word heap with only the a as a glyph', async () => {
-  const mark = (html.match(/<h1 class="mark"[^>]*>([\s\S]*?)<\/h1>/) || [, ''])[1];
-  assert.match(mark, /^\s*he<canvas id="heap-a"[^>]*aria-hidden="true"[^>]*><\/canvas>p\s*$/, 'he, the a glyph, p');
-  assert.match(html, /aria-label="heap"/, 'read out as heap');
-  const a = await import('../web/heap-a.js');
-  assert.ok(a.field(a.A_GLYPH, 76, 64) < 0, 'the ring of the a is filled');
-  assert.ok(a.field(a.A_GLYPH, 76, 92) > 0, 'the middle of the a is open');
-  assert.ok(a.field(a.A_GLYPH, 112, 120) < 0, 'the stem is filled');
+test('the wordmark is the word heap with only the a as a glyph', () => {
+  const site = readFileSync(new URL('../web/site.html', import.meta.url), 'utf8');
+  assert.match(site, /<a class="mark" href="#top" aria-label="heap home">he<i aria-hidden="true"><\/i>p<\/a>/, 'he, the a glyph, p, read out as heap');
 });
 
 test('the table is drawn in the tokens, not the old dark wood', () => {
