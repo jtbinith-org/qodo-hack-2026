@@ -41,11 +41,13 @@ export function cleanUrl(href) {
 export function watchJoin(net, { joined, failed, timeout = JOIN_TIMEOUT, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let done = false;
   const finish = () => { done = true; clearTimer(timer); };
-  const timer = setTimer(() => { if (!done) { finish(); failed('timeout'); } }, timeout);
+  // a failed attempt is shut down here, once, before the page hears about it: no channel to the room server is left open (#199)
+  const fail = (why) => { finish(); try { net.leave?.(); } catch (e) { console.warn('heap: couldn’t shut a failed join down', e); } failed(why); };
+  const timer = setTimer(() => { if (!done) fail('timeout'); }, timeout);
   net.on((ev, st) => {
     if (done || ev !== 'status') return;
     if (st === 'live') { finish(); joined(); }
-    else if (st === 'channel_error' || st === 'timed_out' || st === 'closed') { finish(); failed(st); }
+    else if (st === 'channel_error' || st === 'timed_out' || st === 'closed') fail(st);
   });
   return { stop: finish };
 }
