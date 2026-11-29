@@ -132,14 +132,14 @@ test('stop() abandons the attempt: nothing more is reported', () => {
 });
 
 // #199: a failed join is shut down by watchJoin itself, exactly once, so no channel to the room server is left open
-test('a failed join is shut down exactly once, before the page hears about it', () => {
+test('a failed join is shut down exactly once, after the page has brought the lobby back (#199: failed() runs first)', () => {
   has('watchJoin');
   for (const st of ['channel_error', 'timed_out', 'closed']) {
     const order = [];
     const { net } = watch({ failed: () => order.push('failed:' + net.left) });
     net.fire(st); net.fire(st); net.fire('closed');
     assert.equal(net.left, 1, `${st}: shut down once`);
-    assert.deepEqual(order, ['failed:1'], `${st}: shut down before failed runs`);
+    assert.deepEqual(order, ['failed:0'], `${st}: failed runs before the shutdown`);
   }
   const { net, timers } = watch();
   timers.run(); net.fire('channel_error');
@@ -170,4 +170,11 @@ test('a shutdown that throws is logged, and the page still hears about the faile
     assert.deepEqual(order, ['failed:channel_error']);
     assert.ok(warned.some((w) => /couldn.t shut a failed join down/i.test(w) && /socket already gone/.test(w)), 'the error is logged');
   } finally { console.warn = was; }
+});
+
+test('the shutdown still happens if the page\'s failure handler throws (#199)', () => {
+  has('watchJoin');
+  const { net } = watch({ failed: () => { throw new Error('page broke'); } });
+  assert.throws(() => net.fire('channel_error'), /page broke/);
+  assert.equal(net.left, 1, 'shut down anyway');
 });

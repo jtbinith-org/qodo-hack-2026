@@ -41,8 +41,9 @@ export function cleanUrl(href) {
 export function watchJoin(net, { joined, failed, timeout = JOIN_TIMEOUT, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let done = false;
   const finish = () => { done = true; clearTimer(timer); };
-  // a failed attempt is shut down here, once, before the page hears about it: no channel to the room server is left open (#199)
-  const fail = (why) => { finish(); try { net.leave?.(); } catch (e) { console.warn('heap: couldn’t shut a failed join down', e); } failed(why); };
+  // a failed attempt: the page brings the lobby back first, then it is shut down here, once, so no channel to the
+  // room server is left open. A shutdown that throws is logged; one that the page's handler throws past still runs (#199)
+  const fail = (why) => { finish(); try { failed(why); } finally { try { net.leave?.(); } catch (e) { console.warn('heap: couldn’t shut a failed join down', e); } } };
   const timer = setTimer(() => { if (!done) fail('timeout'); }, timeout);
   net.on((ev, st) => {
     if (done || ev !== 'status') return;
