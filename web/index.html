@@ -1196,10 +1196,9 @@ function holdingNear() {
 // 2D.13: what this tab holds of other people's photos (here, and on the way). Past the cap, new ones wait
 const MEM_CAP = Math.min(1.2e9, Number(params.get('memcap')) || Infinity);   // memcap: a smaller cap, for the device check
 const memWait = new Set();   // photos waiting for room
-const verifying = new Map();   // fid -> bytes: all its pieces are here and still held while its fingerprint is checked (Qodo on #166)
+const verifying = new Set();   // { fid, size, cancelled }, one per arriving copy: its pieces are all here and held while its fingerprint is checked (Qodo on #166)
 const MEM_POLL = 1000;   // ms between checks for room
-const cancelled = new Set();   // taken back while its fingerprint was being checked: thrown away once the check ends (Qodo on #166)
-const heldBytes = () => [...files].reduce((a, [k, f]) => a + (prints.get(k)?.owner !== id ? f.size : 0), 0) + [...incoming.values()].reduce((a, x) => a + (x.size || 0), 0) + [...verifying.values()].reduce((a, n) => a + n, 0);
+const heldBytes = () => [...files].reduce((a, [k, f]) => a + (prints.get(k)?.owner !== id ? f.size : 0), 0) + [...incoming.values()].reduce((a, x) => a + (x.size || 0), 0) + [...verifying].reduce((a, j) => a + j.size, 0);
 function expect(fid, from, size) {
   if (incoming.has(fid) || incoming.size >= LIMITS.incoming) return false;   // full: the caller says so, and doesn't ask
   if (!fid.startsWith('thumb:') && !fits(heldBytes(), size, MEM_CAP)) { memWait.add(fid); showMem(); return false; }
@@ -1254,7 +1253,7 @@ function onMessage(from, m, bytes) {
     if (!inc.parts || inc.cs !== m.cs) { inc.parts = new Array(m.n); inc.got = 0; inc.n = m.n; inc.cs = m.cs; }
     inc.last = performance.now();
     if (!inc.parts[m.i]) { inc.parts[m.i] = bytes.slice(); inc.got++; }
-    if (inc.got === inc.n) { incoming.delete(m.fid); verifying.set(m.fid, inc.size || 0); Promise.resolve(done(m.fid, inc.parts)).finally(() => verifying.delete(m.fid)); }
+    if (inc.got === inc.n) { incoming.delete(m.fid); const job = { fid: m.fid, size: inc.size || 0, cancelled: false }; verifying.add(job); Promise.resolve(done(m.fid, inc.parts, job)).finally(() => verifying.delete(job)); }
   }
   // any other message type has no check, so it is dropped
 }
@@ -1264,7 +1263,7 @@ function gaveUp(to, pid, e) {
   if (!timedOut) console.warn('send failed', to, pid, e);
   toast(`Couldn’t send ${prints.get(pid)?.name || 'a photo'} to ${net.peers[to]?.name || 'a device'}` + (timedOut ? ': it stopped answering' : ''));
 }
-async function done(fid, parts) {
+async function done(fid, parts, job = null) {
   if (fid.startsWith('thumb:')) {
     const p = prints.get(fid.slice(6));
     const thumb = new Uint8Array(await new Blob(parts).arrayBuffer());
@@ -1275,7 +1274,7 @@ async function done(fid, parts) {
   const p = prints.get(fid); if (!p) return;
   // the bytes must match the fingerprint announced with the print, or it isn't the photo
   const ok = await sha256Hex(parts) === p.sha;
-  if (cancelled.delete(fid)) return;   // taken back while it was being checked: not kept, and not asked for again
+  if (job?.cancelled) return;   // taken back while it was being checked: not kept, and not asked for again
   if (!ok) {
     const from = p.holders.find((k) => k !== id && net.peers[k] && inHeap(k) && k !== p.lastSource);
     p.holders = p.holders.filter((k) => k !== p.lastSource);   // stop trusting that source
@@ -1501,7 +1500,7 @@ function start(room, again = false) {
         const fromThem = p && (incoming.get(p.pid)?.from === from || (!incoming.has(p.pid) && landings.some((b) => b.from === from && b.pids.includes(p.pid))));
         if (fromThem) {
           const kept = files.has(p.pid);   // it had already come: the copy stays, and the sender is told so
-          if (!kept) { incoming.delete(p.pid); memWait.delete(p.pid); if (verifying.has(p.pid)) cancelled.add(p.pid); }
+          if (!kept) { incoming.delete(p.pid); memWait.delete(p.pid); for (const j of verifying) if (j.fid === p.pid) j.cancelled = true; }
           if (Number.isInteger(m.seq)) { if (takenBack.size >= LIMITS.stops) takenBack.delete(takenBack.keys().next().value); takenBack.set(from + '|' + p.pid, m.seq); }
           dropFromLandings(p.pid);
           peers.send(from, { t: 'tookback', pid: p.pid, kept });
