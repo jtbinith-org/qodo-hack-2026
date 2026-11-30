@@ -39,11 +39,13 @@ async function openStack(page) {
   await page.locator('#deckbox').waitFor({ state: 'visible', timeout: 5000 });
   await page.locator('#deckbox .sheet').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));   // the sheet has slid up
 }
-async function dragOut(page, tileSel, toSel) {
-  const t = await page.locator(tileSel).boundingBox(), to = await page.locator(toSel).boundingBox();
-  const sx = t.x + t.width / 2, sy = t.y + t.height / 2, ex = to.x + to.width / 2, ey = to.y + to.height / 2;
+// press on a tile, move to a point (an element's middle, or x/y), then let go; midway() runs halfway, still held
+async function dragOut(page, tileSel, to, midway = async () => {}) {
+  const t = await page.locator(tileSel).boundingBox();
+  const end = typeof to === 'string' ? await page.locator(to).boundingBox() : { x: to.x, y: to.y, width: 0, height: 0 };
+  const sx = t.x + t.width / 2, sy = t.y + t.height / 2, ex = end.x + end.width / 2, ey = end.y + end.height / 2;
   await page.mouse.move(sx, sy); await page.mouse.down();
-  for (let i = 1; i <= 30; i++) { await page.mouse.move(sx + (ex - sx) * i / 30, sy + (ey - sy) * i / 30); await page.waitForTimeout(16); }
+  for (let i = 1; i <= 30; i++) { await page.mouse.move(sx + (ex - sx) * i / 30, sy + (ey - sy) * i / 30); await page.waitForTimeout(16); if (i === 15) await midway(); }
   await page.mouse.up();
 }
 
@@ -92,5 +94,17 @@ test('on a narrow phone the hint fits on screen in both steps', async () => {
   assert.equal(await hint(page), 'Now drag one photo onto Sam’s phone. Only that one goes across');
   assert.ok(await fits(), 'step 2 fits');
   assert.ok(await onTop(page, '#demohint'), 'step 2 shows over the open stack');
+  await page.close();
+});
+
+test('while I drag a photo out of my stack the hint still says to drag it onto Sam’s phone, and goes back if I drop it on my table (Qodo on #216)', async () => {
+  const { page } = await demo();
+  await openStack(page);
+  let during = '';
+  await dragOut(page, '#decktiles [data-pid] >> nth=0', { x: 300, y: 300 }, async () => { during = await hint(page); });
+  assert.equal(during, 'Now drag one photo onto Sam’s phone. Only that one goes across');
+  await page.waitForTimeout(300);
+  assert.equal(await hint(page), 'Your turn: tap your stack to open it');
+  assert.ok(await page.locator('#demoend').isHidden(), 'nothing went to Sam');
   await page.close();
 });
