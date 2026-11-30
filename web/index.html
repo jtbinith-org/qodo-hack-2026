@@ -3250,8 +3250,9 @@ function createDemo() {
   }
   // a stack goes across as a whole, so the hint teaches sending one photo: open the stack, then drag one
   const HINT = { shut: ['Your turn: tap your stack to open it', '←'], open: ['Now drag one photo onto Sam’s phone. Only that one goes across', '→'] };
-  function hintStep() { const open = !$('deckbox').hidden, [t, arrow] = open ? HINT.open : HINT.shut; $('demohint').querySelector('span').textContent = t; $('demohint').querySelector('i').textContent = arrow; $('demohint').classList.toggle('open', open); }
+  function hintStep() { const open = !$('deckbox').hidden || !!drag?.home, [t, arrow] = open ? HINT.open : HINT.shut; $('demohint').querySelector('span').textContent = t; $('demohint').querySelector('i').textContent = arrow; $('demohint').classList.toggle('open', open); }
   new MutationObserver(hintStep).observe($('deckbox'), { attributes: true, attributeFilter: ['hidden'] });
+  for (const ev of ['pointerup', 'pointercancel', 'keyup']) addEventListener(ev, () => setTimeout(hintStep), true);   // a drag out of the stack ended (dropped, or Esc): back to step 1 unless it's open (Qodo on #216)
   // one of mine arrived on Sam's phone (or didn't): Sam's checks are check.js too
   function outgoing(r) {
     const p = prints.get(r.pid); if (!p || p.owner !== id) return;
