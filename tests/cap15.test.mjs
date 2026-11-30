@@ -38,3 +38,14 @@ test('the 16th device is told the heap is full, with 15 in the message', () => {
   assert.match(html, /<b>This heap is full\.<\/b> 15 screens is the most a heap holds\. Ask someone to leave, or start a new heap\./);
   assert.doesNotMatch(html, /20 screens/);
 });
+
+test('how full the heap is counts every device the room counts, as the check that turns the 16th away does (Qodo on #220)', async () => {
+  const gate = await import('../web/gate.js');
+  // 15 in the heap and 1 waiting: the room holds 16 devices, so the next one is turned away and the sheet must say full
+  const peers = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['d' + String(i).padStart(2, '0'), { joinedAt: 1000 + i }]));
+  assert.equal(gate.overLimit('d15', peers, 15), true, 'the 16th is turned away');
+  assert.deepEqual(words.inviteRoom(Object.keys(peers).length, 15), { full: true, line: '15 of 15 in this heap' });
+  assert.match(html, /const seats = \(\) => Math\.max\(1, Object\.keys\(net\?\.peers \|\| \{\}\)\.length\);/, 'waiting and blocked devices take a seat too');
+  assert.match(html, /const room = inviteRoom\(seats\(\), LIMITS\.devices\);/);
+  assert.match(html, /heapSub\(seats\(\), prints\.size, LIMITS\.devices\)/);
+});
