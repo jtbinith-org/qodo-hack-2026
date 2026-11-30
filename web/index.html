@@ -2951,7 +2951,7 @@ let headWas = '';
 function showHeader() {
   if (!net) return;
   const keeper = net.leader === id ? name : net.peers[net.leader]?.name;
-  const was = [keeper, prints.size, name, JSON.stringify(layout.group), ...others().map((k) => net.peers[k]?.name)].join('\u0000');
+  const was = [keeper, prints.size, seats(), name, JSON.stringify(layout.group), ...others().map((k) => net.peers[k]?.name)].join('\u0000');
   if (was === headWas) return;
   headWas = was;
   $('heapname').textContent = heapTitle(demoAnon && keeper === name ? '' : keeper);
