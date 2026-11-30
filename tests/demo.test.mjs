@@ -377,3 +377,13 @@ test('leaving puts back only what the demo changed: another tab’s changes stay
   assert.deepEqual(ls2.dump(), {});
   assert.match(html, /keepStorage\(\(\(\) => \{ try \{ return \[sessionStorage, localStorage\]; \} catch \{ return \[\]; \} \}\)\(\), \(f\) => addEventListener\('storage', f\)\)/);
 });
+
+// Owner, 29 Nov: a stack goes across as a whole, so the demo teaches how to send one photo from it:
+// first "tap your stack to open it", then, once it's open, "drag one photo onto Sam's phone"
+test('the demo hint teaches opening my stack, then dragging one photo from it', () => {
+  const html = readFileSync(web('index.html'), 'utf8');
+  assert.match(html, /<div id="demohint" hidden><span>Your turn: tap your stack to open it<\/span><i aria-hidden="true">←<\/i><\/div>/);
+  assert.match(html, /const HINT = \{ shut: \['Your turn: tap your stack to open it', '←'\], open: \['Now drag one photo onto Sam’s phone\. Only that one goes across', '→'\] \};/);
+  assert.match(html, /new MutationObserver\(hintStep\)\.observe\(\$\('deckbox'\), \{ attributes: true, attributeFilter: \['hidden'\] \}\);/, 'the hint changes when the stack opens or closes');
+  // what the hint does in a real browser is in demo-drag.test.mjs
+});
