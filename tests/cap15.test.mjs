@@ -47,3 +47,7 @@ test('how full the heap is counts every device the room counts, as the check tha
   assert.match(html, /const room = inviteRoom\(seats\(\), LIMITS\.devices\);/);
   assert.match(html, /heapSub\(seats\(\), prints\.size, LIMITS\.devices\)/);
 });
+
+test('the header redraws when a waiting or blocked device takes or frees a seat (Qodo on #220)', () => {
+  assert.match(html, /const was = \[keeper, prints\.size, seats\(\), name,/, 'the seat count is part of what the header was drawn from');
+});
