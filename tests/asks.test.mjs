@@ -16,7 +16,7 @@ test('the limits are named constants in LIMITS, sized so the table never fills f
   assert.equal(LIMITS.wholeSends, 3);
   assert.equal(LIMITS.wholeWindow, 60000);
   assert.equal(LIMITS.pieceGap, 1000);
-  assert.equal(LIMITS.devices, 20, 'PRD S7');
+  assert.equal(LIMITS.devices, 15, 'PRD S7, lowered from 20 in issue 170');
   assert.ok(LIMITS.askRecordsPerDevice >= 2 * LIMITS.prints, 'a photo and a thumbnail for every print');
   assert.ok(LIMITS.askRecords >= LIMITS.askRecordsPerDevice * LIMITS.devices, 'every device a room holds');
   assert.ok(Number.isInteger(LIMITS.sweepGap) && LIMITS.sweepGap > 0);

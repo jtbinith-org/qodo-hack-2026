@@ -13,7 +13,7 @@ export const LIMITS = {
   wholeSends: 3,                 // whole files' worth of bytes per device per file in any wholeWindow (S1.5)
   wholeWindow: 60 * 1000,        // ms
   pieceGap: 1000,                // ms between asks with a list of pieces, per device per file (S1.5)
-  devices: 20,                   // devices a room holds (PRD S7)
+  devices: 15,                   // devices a room holds (PRD S7, owner 28 Nov: 15 keeps the free room server's 200 connections to about 13 full heaps)
   askRecordsPerDevice: 1000,     // (device, file) counters for one device: 2 per print (a photo and its thumbnail)
   askRecords: 20000,             // counters kept at once: askRecordsPerDevice for every device a room holds
   sweepGap: 1000,                // ms between sweeps for stale counters when the table is full
