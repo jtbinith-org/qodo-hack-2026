@@ -10,6 +10,8 @@
   :host { display: block; --ink: #382A2B; --paper: #F6F3F2; --text-mid: #6E5E5F; --line: #E4DEDC; --band: #EDE6E3;
     --ui: 'Schibsted Grotesk', system-ui, sans-serif; --display: 'Anton', 'Schibsted Grotesk', sans-serif;
     --wrap: min(1180px, calc(100vw - 48px)); --nav-h: 72px; --r: 16px; }
+  /* the table turns text selection off for the whole page so a drag never highlights words; the home page is for reading, so it turns it back on (issue 218) */
+  :host { -webkit-user-select: text; user-select: text; }
   * { box-sizing: border-box; }
   section { scroll-margin-top: var(--nav-h); }   /* the sticky nav doesn't cover a section it scrolls to */
   /* soft white with a quiet dot grid (from the app's home) */
