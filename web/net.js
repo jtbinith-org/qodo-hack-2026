@@ -134,10 +134,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     for (const [from, held] of earlySigs) {
       if (!inRoom(s.peers, from) || from === id) continue;
       clearTimeout(held.timer); earlySigs.delete(from);
-      for (const data of held.list) onSignal(from, data);
+      for (const data of held.list) { if (left) return; onSignal(from, data); }   // an onSignal may leave
     }
     // a linked device whose relay frames were marked away is back: peers.js may use them now
-    for (const from of away) if (inRoom(s.peers, from)) { away.delete(from); onReturn(from); }
+    for (const from of away) { if (left) return; if (inRoom(s.peers, from)) { away.delete(from); onReturn(from); } }   // an onReturn may leave
   });
 
   // --- clock sync: NTP-style ping/pong with the time keeper ---
