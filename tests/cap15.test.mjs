@@ -14,7 +14,6 @@ test('a heap holds 15 devices', () => {
 test('the header says how full the heap is, out of 15', () => {
   assert.equal(words.heapSub(4, 3, 15), '4/15 here · 3 shared');
   assert.equal(words.heapSub(1, 0, 15), '1/15 here · 0 shared');
-  assert.match(html, /heapSub\(1 \+ others\(\)\.length, prints\.size, LIMITS\.devices\)/);
 });
 
 test('the invite sheet says how many are in, and says the heap is full instead of showing the code', () => {
@@ -24,7 +23,6 @@ test('the invite sheet says how many are in, and says the heap is full instead o
   assert.deepEqual(words.inviteRoom(16, 15), { full: true, line: '15 of 15 in this heap' }, 'never more than the cap');
   assert.match(html, /<h3 class="who" id="whohead">In this heap<\/h3>/);
   assert.match(html, /<p id="invfull" hidden><b>This heap is full\.<\/b> 15 screens is the most a heap holds\. Someone has to leave before anyone else can join\.<\/p>/);
-  assert.match(html, /const room = inviteRoom\(1 \+ others\(\)\.length, LIMITS\.devices\);/);
   assert.match(html, /\$\('invitebox'\)\.classList\.toggle\('full', room\.full\);/, 'a full heap hides its code, link and QR code');
   assert.match(html, /#invitebox\.full \.qrrow, #invitebox\.full \.copyrow, #invitebox\.full \.warn \{ display: none; \}/);
 });

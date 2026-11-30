@@ -279,7 +279,7 @@ Each of these answers a threat in the [threat model](THREAT-MODEL.md).
 | Q4 | Every ticket is worked the same way | M | Each PR links its ticket, lists every acceptance criterion and the edge case with results and includes the red and green test output. Tickets are worked with the `work-ticket` skill |
 
 ### 7.6 Later: reliability at scale
-Not scheduled yet. Written down so the design leaves room for them. S7 caps a room at 20 devices: every device linked to every other is then 190 links, which is where these start to matter.
+Not scheduled yet. Written down so the design leaves room for them. S7 caps a room at 15 devices: every device linked to every other is then 105 links, which is where these start to matter.
 
 | ID | Requirement | Pri | Acceptance |
 |---|---|:---:|---|
@@ -336,7 +336,7 @@ Each open question becomes an investigation on the board and ends in a decision:
 | OQ7 | Should anonymous sign-in (S8) have a CAPTCHA? | Supabase recommends one against automated sign-ins. It adds a step for users. The alternative is accepting the quota risk |
 | OQ8 | Who becomes time keeper when the host leaves? | The host is the time keeper (ARCHITECTURE.md). A hand-over must not let a stranger take the role |
 | OQ9 | Is 20 MB the right limit for fetching by itself (F11, F12)? Should it be lower on mobile data? | Browsers can't reliably tell Wi-Fi from mobile data, so the limit protects people's data allowance either way |
-| OQ10 | How many devices should one room really support? | S7 says 20. It decides when the simple "everyone links to everyone" design stops being enough (R3) |
+| OQ10 | How many devices should one room really support? | S7 says 15 (was 20). It decides when the simple "everyone links to everyone" design stops being enough (R3) |
 
 ## 12. Assumptions
 - Users have a current browser with WebRTC and Web Crypto.
