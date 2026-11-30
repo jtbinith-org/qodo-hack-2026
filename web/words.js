@@ -1,6 +1,8 @@
 // Words on the live table (wireframe 2A.1): the heap's name, the line under it and the initials on the avatars
 export const heapTitle = (leader) => (leader ? `${leader}’s heap` : 'Your heap');
-export const heapSub = (here, shared) => `${here} here · ${shared} shared`;
+export const heapSub = (here, shared, cap) => `${cap ? `${here}/${cap}` : here} here · ${shared} shared`;   // "4/15 here" (#170)
+// how full the heap is, for the invite sheet (#170): "4 of 15 in this heap", and full once it holds the cap
+export const inviteRoom = (n, cap) => ({ full: n >= cap, line: `${Math.min(n, cap)} of ${cap} in this heap` });
 export const initials = (name) => {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
   return parts.length ? parts.map((w) => [...w][0].toLocaleUpperCase()).join('') : '?';

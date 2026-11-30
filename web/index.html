@@ -453,6 +453,8 @@
   .copyrow .tiles, .copyrow #link { flex: 1; min-width: 0; }
   .copyrow button { flex: none; font: 500 14px var(--ui); padding: 8px 11px; border-radius: 14px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
   #invitebox .warn { color: var(--text-mid); font-size: 13px; margin-top: -6px; }
+  #invitebox.full .qrrow, #invitebox.full .copyrow, #invitebox.full .warn { display: none; }   /* a full heap shows no code to hand out (issue 170) */
+  #invfull { margin: 0; }
   #invitebox .who { margin: 4px 0 -6px; font: 700 13px var(--ui); letter-spacing: .08em; text-transform: uppercase; }
   #inroom { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   #inroom li { font-size: 14px; padding: 5px 12px; border-radius: 14px; border: 1.5px solid var(--ink); }
@@ -965,7 +967,7 @@
   <p class="mgroup">People</p>
   <div class="mcard">
     <button type="button" class="item" id="peoplebtn"><i class="ic" style="--ic:url(img/ic/people.svg)" aria-hidden="true"></i><span><b>People</b><small>Who is in this heap</small></span></button>
-    <button type="button" class="item" id="invite"><i class="ic" style="--ic:url(img/ic/invite.svg)" aria-hidden="true"></i><span><b>Invite</b><small>QR code and link, also for your own other device</small></span></button>
+    <button type="button" class="item" id="invite"><i class="ic" style="--ic:url(img/ic/invite.svg)" aria-hidden="true"></i><span><b>Invite</b><small id="invitesub">QR code and link, also for your own other device</small></span></button>
   </div>
   <p class="mgroup">View</p>
   <div class="mcard">
@@ -1002,7 +1004,7 @@
   <div class="step" id="s-code" hidden>
     <h2>Heap code</h2>
     <p class="sub">10 letters, on the host's screen under Invite.</p>
-    <p id="fullerr" class="err" role="alert" hidden><b>This heap is full.</b> 20 screens is the most a heap holds. Ask someone to leave, or start a new heap.</p>
+    <p id="fullerr" class="err" role="alert" hidden><b>This heap is full.</b> 15 screens is the most a heap holds. Ask someone to leave, or start a new heap.</p>
     <p id="codeerr" class="err" role="alert" hidden><b>No open heap with that code. It may have ended or the code has a typo.</b>
       Check with the host, or ask them for the QR code.</p>
     <form id="f">
@@ -1060,7 +1062,8 @@
   <div class="copyrow"><div id="invcode" class="tiles" role="img" aria-label="Heap code"></div><button type="button" id="copycode" aria-label="Copy the heap code">Copy</button></div>
   <div class="copyrow"><input id="link" readonly aria-label="Heap link"><button type="button" id="copy" aria-label="Copy the link">Copy</button></div>
   <small class="warn">Anyone who can see this code or link can join.</small>
-  <h3 class="who">In this heap</h3>
+  <p id="invfull" hidden><b>This heap is full.</b> 15 screens is the most a heap holds. Someone has to leave before anyone else can join.</p>
+  <h3 class="who" id="whohead">In this heap</h3>
   <ul id="inroom" aria-live="polite"></ul>
   <div class="pills"><button type="button" id="closeinvite">Close</button></div>
 </div></div><!-- /invitebox -->
@@ -1069,7 +1072,7 @@
 <script src="vendor/qrcode.js"></script>
 <script type="module">
 import { joinRoom } from './net.js';
-import { heapTitle, heapSub, initials, batchLine, landingState, countdown, END_GRACE } from './words.js';
+import { heapTitle, heapSub, inviteRoom, initials, batchLine, landingState, countdown, END_GRACE } from './words.js';
 import { groupDecks, deckSpot } from './decks.js';
 import { mb, pickSummary, pickLine, toFetch } from './picks.js';
 import { velocity, glideAt, landing } from './flick.js';
@@ -1269,7 +1272,7 @@ function gate() {
   if (performance.now() - joinedAt < 8000) {   // just arrived: is my name taken, or the heap full?
     const other = nameTaken(id, net.peers, before);
     if (other) return bounce({ k: 'name', code: room, other });
-    if (overLimit(id, net.peers, LIMITS.devices)) return bounce({ k: 'full', code: room });   // only those after the first 20
+    if (overLimit(id, net.peers, LIMITS.devices)) return bounce({ k: 'full', code: room });   // only those after the first 15
   }
   if (net.admits.no.includes(id)) return bounce({ k: 'no', host, code: room });
   if (net.admits.ended) {   // ended by the host: a device just arriving is told it has ended; everyone else gets the countdown
@@ -1477,6 +1480,8 @@ const gateOf = () => ({ leader: net.leader, admits: net.admits, peers: net.peers
 const blocked = new Set(), hiddenOwners = new Set(), checked = new Set();   // this heap only (5.2–5.6)
 // me, when the time keeper is my own tab before a reload (it lingers in the room a moment): I'm not waiting for myself
 const inHeap = (k) => !net || (k === id && before.includes(net.leader)) || (!blocked.has(k) && isIn(k, gateOf()));
+// seats taken (#170): every device the room counts, as overLimit does when it turns the 16th away (Qodo on #220)
+const seats = () => Math.max(1, Object.keys(net?.peers || {}).length);
 const others = () => (inHeap(id) ? Object.keys(net?.peers || {}).filter((k) => k !== id && inHeap(k)) : []);   // waiting to be let in: nobody yet
 const broadcast = (f) => others().forEach(f);
 const announced = new Map(); // pid -> devices we've announced it to
@@ -2950,11 +2955,11 @@ let headWas = '';
 function showHeader() {
   if (!net) return;
   const keeper = net.leader === id ? name : net.peers[net.leader]?.name;
-  const was = [keeper, prints.size, name, JSON.stringify(layout.group), ...others().map((k) => net.peers[k]?.name)].join('\u0000');
+  const was = [keeper, prints.size, seats(), name, JSON.stringify(layout.group), ...others().map((k) => net.peers[k]?.name)].join('\u0000');
   if (was === headWas) return;
   headWas = was;
   $('heapname').textContent = heapTitle(demoAnon && keeper === name ? '' : keeper);
-  $('heapsub').textContent = heapSub(1 + others().length, prints.size);
+  $('heapsub').textContent = heapSub(seats(), prints.size, LIMITS.devices);
   showPicks();
   $('empty').hidden = !!prints.size;
   const nextTo = others().find((k) => (layout.group[k] || k) === (layout.group[id] || id));
@@ -2971,6 +2976,11 @@ function showWho() {
   const li = (text, cls) => Object.assign(document.createElement('li'), { textContent: text, className: cls || '' });
   const rest = others().map((k) => net.peers[k]?.name || 'a device');
   $('inroom').replaceChildren(li(`${name} (you)`), ...(rest.length ? rest.map((n) => li(n)) : [li('Just you so far. Others show here when they join.', 'empty')]));
+  // how full it is (#170): away devices are still in net.peers until they leave, so they still count
+  const room = inviteRoom(seats(), LIMITS.devices);
+  $('whohead').textContent = room.line; $('invfull').hidden = !room.full;
+  $('invitebox').classList.toggle('full', room.full);
+  $('invitesub').textContent = room.full ? 'This heap is full' : 'QR code and link, also for your own other device';
 }
 $('copycode').onclick = async () => {
   const code = invite.room.slice(-10);

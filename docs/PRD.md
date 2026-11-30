@@ -246,7 +246,7 @@ Each of these answers a threat in the [threat model](THREAT-MODEL.md).
 | S5 | Files are labelled by what they really are. Risky files are refused | S | US12. The type comes from the file's contents, not its name. JPEG, PNG, HEIC, WebP, GIF, MP4, MOV and PDF are recognised. Apps and scripts (.exe, .apk, .sh, .bat, .js, .html, .svg) are refused |
 | S6 | Location and device details are removed from JPEG photos before sending unless the sender keeps them | M | US5. Metadata is removed first. The SHA-256 is then taken of the cleaned file. The fingerprint check (C11) still passes |
 | S17 | Location and device details are removed from HEIC, PNG, WebP and video too | S | As S6, for each format. Harder in a browser than JPEG (see ARCHITECTURE.md technical risks). Checked 12 Nov on a real iPhone: the picker turns HEIC photos into JPEGs that still carry GPS, camera details and the gain map. S6 removes them from those JPEGs. Photos picked as HEIC and videos still need this |
-| S7 | A room holds at most 20 devices | S | Device 21 is told the room is full. Further presences are ignored |
+| S7 | A room holds at most 15 devices (was 20; owner, 28 Nov, #170) | S | Device 16 is told the room is full. Further presences are ignored. The header shows "4/15" and the invite sheet "4 of 15 in this heap" |
 | S8 | Only this site can use the Supabase project | S | Realtime authorization is on: rooms are private channels that need a token from Supabase's anonymous sign-in. Users create no account. Each sign-in still makes an anonymous user record in Supabase (see OQ3). Usage is monitored in the Supabase dashboard. Whether anonymous sign-in needs a CAPTCHA is OQ7 |
 | S9 | Strangers' images are hidden until tapped. Any device can be blocked | S | US14 |
 | S10 | Only the people a file was shared with can download it | S | US15 |
@@ -279,7 +279,7 @@ Each of these answers a threat in the [threat model](THREAT-MODEL.md).
 | Q4 | Every ticket is worked the same way | M | Each PR links its ticket, lists every acceptance criterion and the edge case with results and includes the red and green test output. Tickets are worked with the `work-ticket` skill |
 
 ### 7.6 Later: reliability at scale
-Not scheduled yet. Written down so the design leaves room for them. S7 caps a room at 20 devices: every device linked to every other is then 190 links, which is where these start to matter.
+Not scheduled yet. Written down so the design leaves room for them. S7 caps a room at 15 devices: every device linked to every other is then 105 links, which is where these start to matter.
 
 | ID | Requirement | Pri | Acceptance |
 |---|---|:---:|---|
@@ -336,7 +336,7 @@ Each open question becomes an investigation on the board and ends in a decision:
 | OQ7 | Should anonymous sign-in (S8) have a CAPTCHA? | Supabase recommends one against automated sign-ins. It adds a step for users. The alternative is accepting the quota risk |
 | OQ8 | Who becomes time keeper when the host leaves? | The host is the time keeper (ARCHITECTURE.md). A hand-over must not let a stranger take the role |
 | OQ9 | Is 20 MB the right limit for fetching by itself (F11, F12)? Should it be lower on mobile data? | Browsers can't reliably tell Wi-Fi from mobile data, so the limit protects people's data allowance either way |
-| OQ10 | How many devices should one room really support? | S7 says 20. It decides when the simple "everyone links to everyone" design stops being enough (R3) |
+| OQ10 | How many devices should one room really support? | S7 says 15 (was 20). It decides when the simple "everyone links to everyone" design stops being enough (R3) |
 
 ## 12. Assumptions
 - Users have a current browser with WebRTC and Web Crypto.
