@@ -1141,6 +1141,27 @@ test('a clean full local review of the PR with CI green stands in for an incompl
   assert.equal(lib.fallbackGate?.({ local: { state: 'fix', blocking: [{ id: 'x' }], lows: [] }, ciOk: true })?.state, 'fix', 'findings still block');
   assert.equal(lib.fallbackGate?.({ local: { state: 'incomplete', why: 'x' }, ciOk: true })?.state, 'incomplete');
 });
+test('Qodo on #222 (1): CI still running is a wait, never a pass', () => {
+  const done = { state: 'done', blocking: [], lows: [] };
+  assert.equal(lib.fallbackGate({ local: done, ciOk: 'pending' }).state, 'wait');
+});
+test('Qodo on #222 (2): High or Medium findings the incomplete PR review still has open keep blocking', () => {
+  const done = { state: 'done', blocking: [], lows: [] }, open = { state: 'incomplete', blocking: [{ id: 'p1', title: 'x' }] };
+  const f = lib.fallbackGate({ local: done, ciOk: true, pr: open });
+  assert.equal(f.state, 'fix'); assert.deepEqual(f.blocking.map((x) => x.id), ['p1']);
+  const both = lib.fallbackGate({ local: { state: 'fix', blocking: [{ id: 'p1' }, { id: 'l1' }], lows: [] }, ciOk: true, pr: open });
+  assert.deepEqual(both.blocking.map((x) => x.id), ['p1', 'l1'], 'one entry per finding');
+});
+test('Qodo on #222 (3): a gate met by the fallback says so, and qodo-gate.mjs --post keeps it rather than undoing it', () => {
+  const f = lib.fallbackGate({ local: { state: 'done', blocking: [], lows: [] }, ciOk: true });
+  assert.match(lib.gateStatus(f).description, /^Quality gate met by a full local review/);
+  const fell = [{ context: 'qodo-gate', state: 'success', description: lib.gateStatus(f).description }];
+  assert.equal(lib.keepsFallback?.(fell), true);
+  assert.equal(lib.keepsFallback?.([{ context: 'qodo-gate', state: 'success', description: 'Quality gate met: no open High or Medium, 0 Lows flagged' }]), false);
+  assert.equal(lib.keepsFallback?.([]), false);
+  const g = readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8');
+  assert.match(g, /keepsFallback\(statusesOf\(head\)\)/);
+});
 test('the runner falls back to a full local review before it stops on a twice-incomplete PR review', () => {
   const src = runnerSrc(), i = src.indexOf('fallbackGate('), j = src.indexOf("twice: the runner asked Qodo to review again");
   assert.ok(i > 0 && i < j, 'fallbackGate before the twice-incomplete stop');
