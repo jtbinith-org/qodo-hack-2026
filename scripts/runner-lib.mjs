@@ -704,3 +704,11 @@ export function intakeComment({ n, verdict, a, b, ice, wrong = [], moved = [], o
     ...(decided.length ? ['', '**Decided by the factory** (not on the must-ask list; `/decide D-<n>: …` in the Decisions issue to change one):', ...decided.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : []),
     ...(reused.length ? ['', '**Already decided, reused:**', ...reused.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : [])].join('\n');
 }
+
+// Did this ticket's latest intake say ready (#217)? Then the build lane never stops it for a design
+// question: the agent decides and lists it under Assumptions (#169, 1 Dec). Only my intake comments count
+// (the intake lane posts as me); the latest one wins, since a re-check can change the verdict.
+export function passedIntake(comments, n, owner) {
+  const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n} -->`));
+  return /\*\*Intake: ready for the agent\*\*/.test(mine.at(-1)?.body || '');
+}
