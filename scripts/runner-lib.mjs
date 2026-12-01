@@ -244,12 +244,14 @@ const inRepo = (f) => typeof f === 'string' && f !== '' && !f.startsWith('/') &&
 export function wisdomVerdict(result, lines) {
   const claims = result && typeof result === 'object' && Array.isArray(result.claims) ? result.claims.filter((c) => c && typeof c === 'object') : [];
   if (!claims.length) return { state: 'invalid', why: 'the Wisdom check returned no claims, so it checked nothing', held: [], wrong: [], unverified: [] };
-  const out = { held: [], moved: [], wrong: [], unverified: [] };
+  const out = { held: [], moved: [], wrong: [], minor: [], unverified: [] };
   for (const c of claims) {
     const quote = typeof c.quote === 'string' ? c.quote.trim() : '', line = Number(c.line);
     const text = inRepo(c.file) && Number.isInteger(line) && line > 0 && quote.length >= 8 ? lines(c.file) : null;
     const proven = !!text && text.slice(Math.max(0, line - 4), line + 3).some((l) => l.includes(quote));
-    if (proven && VERDICTS.has(c.verdict)) { if (c.verdict === 'wrong') out.wrong.push(c); else { out.held.push(c); if (c.verdict === 'moved') out.moved.push(c); } }
+    // a wrong statement stops only if it matters: the checker says material: false when being wrong
+    // changes nothing about what gets built ("six callers", there are 5: #169, 1 Dec); unsaid counts as material
+    if (proven && VERDICTS.has(c.verdict)) { if (c.verdict === 'wrong') (c.material === false ? out.minor : out.wrong).push(c); else { out.held.push(c); if (c.verdict === 'moved') out.moved.push(c); } }
     else out.unverified.push({ ...c, why: !VERDICTS.has(c.verdict) ? 'not checked' : 'its quote isn\'t at the cited line' });
   }
   return { state: out.wrong.length ? 'stop' : 'proceed', ...out };
@@ -698,7 +700,7 @@ export function intakeComment({ n, verdict, a, b, ice, wrong = [], moved = [], o
   return [`<!-- intake:${n} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
     '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
     `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
-    ...(moved.length ? ['', `**Line numbers out of date** (the code is there and does what the ticket says; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
+    ...(moved.length ? ['', `**Small corrections** (line numbers out of date, or details that don't change what gets built; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
     ...(open.length ? ['', '**Questions for you** (answer in the Decisions issue):', ...open.map((d) => `- **D-${d.id}** ${d.question} → Recommended: ${d.recommended}`)] : []),
     ...(prdConflicts.length ? ['', '**PRD conflicts** (always yours to decide):', ...prdConflicts.map((p) => `- ${p.prd}: ${p.why}`)] : []),
     ...(decided.length ? ['', '**Decided by the factory** (not on the must-ask list; `/decide D-<n>: …` in the Decisions issue to change one):', ...decided.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : []),
@@ -712,3 +714,34 @@ export function passedIntake(comments, n, owner) {
   const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n} -->`));
   return /\*\*Intake: ready for the agent\*\*/.test(mine.at(-1)?.body || '');
 }
+
+// ---- the intake lane's decision, as one pure function (replayed in tests/intake-replay.test.mjs) ----
+// A: Codebase Wisdom's result (claims, questions, prd, rubric). B: the blind scorer's rubric. log: the
+// Decisions issue. Stops only for: must-ask questions (at most 3: more means the ticket needs more
+// detail), a PRD conflict not yet accepted, a material wrong statement, or a rubric line that fails.
+export const MAX_ASK = 3;
+export function intakeDecide({ A, B, lines, log }) {
+  const w = wisdomVerdict(A, lines);
+  const reused = [], fresh = [];
+  const reuse = (r) => log.answered.find((x) => x.id === Number(/D-(\d+)/.exec(r || '')?.[1]));
+  for (const q of designQuestions(A).blocking) { const d = reuse(q.reuse); if (d) reused.push(d); else fresh.push(q); }
+  // a question reaches me only if it names a must-ask reason and the acceptance line it changes
+  const named = fresh.map((q) => (String(q.affects || '').trim() ? q : { ...q, must_ask: null }));
+  const { ask: open, decide } = splitQuestions(named);
+  const prdConflicts = [];
+  for (const c of Array.isArray(A?.prd?.conflicts) ? A.prd.conflicts.filter((c) => c && c.prd) : []) { const d = reuse(c.reuse); if (d) { if (!reused.includes(d)) reused.push(d); } else prdConflicts.push(c); }
+  let verdict = intakeVerdict({ a: A?.rubric, b: B, wrong: w.wrong || [], open, prdConflicts });
+  if (verdict.state === 'needs-decision' && open.length > MAX_ASK) verdict = { ...verdict, state: 'not-ready', why: [`${open.length} questions only I can answer: the ticket needs more detail first`] };
+  const corrections = [...(w.moved || []), ...(w.minor || [])];
+  return { w, open, decide, reused, prdConflicts, corrections, verdict };
+}
+// The build lane's Wisdom check (#217): after intake, it only advises. A material wrong statement still
+// stops the build; a new question or an immaterial correction goes to the agent (#169, 1 Dec).
+export function buildWisdomPlan({ passedIntake, questions, materialWrong }) {
+  if (materialWrong) return 'stop';
+  if (passedIntake) return 'proceed';
+  return questions ? 'ask' : 'proceed';
+}
+// Tickets with a label: GitHub's list can lag just behind a label I set, so those set in this pass are
+// added by number (#169, 1 Dec)
+export const withLabel = (issues, label, justSet = []) => (issues || []).filter((t) => (t.labels || []).some((l) => (l.name || l) === label) || justSet.includes(t.number));

@@ -1264,5 +1264,5 @@ test('a ticket whose latest intake says ready has passed intake; anyone else\'s 
   assert.equal(lib.passedIntake([ready], 170, 'jtbinith'), false);
 });
 test('the build lane hands design questions to the agent for a ticket that passed intake', () => {
-  assert.match(runnerSrc(), /passedIntake\(issueComments\(n\), n, OWNER\) \? 'assume' : designStopPlan\(/);
+  assert.match(runnerSrc(), /buildWisdomPlan\(\{ passedIntake: passedIntake\(issueComments\(n\), n, OWNER\)/);
 });
