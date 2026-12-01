@@ -1240,3 +1240,15 @@ test('decisions: the factory\'s own decisions are logged as such and read back',
   assert.match(body, /\*\*D-9\*\* \(#169\) Which clock\? → \*\*performance\.now\(\)\*\* \(decided by the factory: \/decide to change it\)/);
   assert.equal(lib.readDecisions(body, [], 'jtbinith').answered[0].how, 'factory');
 });
+// #169's second intake (1 Dec): 9 "wrong" statements were all old line numbers for code that is still
+// there and still does what the ticket says. A line that moved is not a wrong ticket: it never stops a run
+// or sends a ticket back, and the correction is shown.
+test('Wisdom: a statement that holds but at another line is "moved", counted as held, never a stop', () => {
+  const lines = () => ['', 'function openJoin() {', ''];
+  const w = lib.wisdomVerdict({ claims: [{ claim: 'openJoin is at :2398', verdict: 'moved', file: 'web/index.html', line: 2, quote: 'function openJoin() {', note: 'it is at 2527' }] }, lines);
+  assert.equal(w.state, 'proceed'); assert.equal(w.wrong.length, 0); assert.equal(w.moved?.length, 1); assert.equal(w.held.length, 1);
+});
+test('both Wisdom prompts ask for "moved" when only the location is out of date', () => {
+  assert.match(runnerSrc(), /holds\|moved\|wrong\|unverified/);
+  assert.match(readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8'), /holds\|moved\|wrong\|unverified/);
+});
