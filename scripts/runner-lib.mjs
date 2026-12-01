@@ -656,20 +656,28 @@ export function iceScore({ impact, verdict, size }) {
   const ease = { '<15m': 3, '15m-1h': 3, '1-4h': 2 }[size] || 1;
   return Math.max(1, Math.min(3, Number(impact) || 1)) * confidence * ease;
 }
+// What only I decide (1 Dec). Anything else the intake lane decides with its recommended answer, logs
+// in the Decisions issue as the factory's, and I can change with /decide.
+export const MUST_ASK = ['what users see', 'accessibility', 'security or privacy', "heap's security rules", 'data loss', 'hard to undo', 'money or quota', 'message format', 'prd conflict', 'scope or past decisions'];
+export function splitQuestions(qs) {
+  const ask = [], decide = [];
+  for (const q of qs || []) (MUST_ASK.includes(String(q?.must_ask || '').toLowerCase()) ? ask : decide).push(q);
+  return { ask, decide };
+}
 // The Decisions issue: open questions as tick boxes (tick = accept the recommended answer), then the log.
 const tix = (t) => `(${t.map((x) => `#${x}`).join(', ')})`;
 export function renderDecisions({ open = [], answered = [] }) {
   return ['Questions the intake lane found, with a recommended answer each. **Tick a box** to accept it, or comment `/decide D-<n>: <your answer>`. An answer here is never asked for again: the intake lane reuses it, citing its number.', '',
     '## Open', ...(open.length ? open.map((d) => `- [ ] **D-${d.id}** ${tix(d.tickets)} ${d.question} → Recommended: ${d.recommended}`) : ['None.']), '',
-    '## Decided', ...(answered.length ? answered.map((d) => `- **D-${d.id}** ${tix(d.tickets)} ${d.question} → **${d.answer}**${d.how === 'decided' ? ' (my answer)' : ''}`) : ['None yet.'])].join('\n');
+    '## Decided', ...(answered.length ? answered.map((d) => `- **D-${d.id}** ${tix(d.tickets)} ${d.question} → **${d.answer}**${d.how === 'decided' ? ' (my answer)' : d.how === 'factory' ? ' (decided by the factory: /decide to change it)' : ''}`) : ['None yet.'])].join('\n');
 }
 export function readDecisions(body, comments = [], owner) {
   const open = [], answered = [];
   for (const l of String(body || '').split('\n')) {
     let m = /^- \[( |x|X)\] \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → Recommended: (.*)$/.exec(l);
     if (m) { const d = { id: +m[2], tickets: (m[3].match(/\d+/g) || []).map(Number), question: m[4] }; (m[1] === ' ' ? open.push({ ...d, recommended: m[5] }) : answered.push({ ...d, answer: m[5], how: 'accepted' })); continue; }
-    m = /^- \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → \*\*(.*)\*\*( \(my answer\))?$/.exec(l);
-    if (m) answered.push({ id: +m[1], tickets: (m[2].match(/\d+/g) || []).map(Number), question: m[3], answer: m[4], how: m[5] ? 'decided' : 'accepted' });
+    m = /^- \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → \*\*(.*)\*\*( \(my answer\)| \(decided by the factory: \/decide to change it\))?$/.exec(l);
+    if (m) answered.push({ id: +m[1], tickets: (m[2].match(/\d+/g) || []).map(Number), question: m[3], answer: m[4], how: m[5] === ' (my answer)' ? 'decided' : m[5] ? 'factory' : 'accepted' });
   }
   // my `/decide D-n: …` comments, oldest first, so the latest wins; nobody else's count
   for (const c of comments) {
@@ -684,12 +692,13 @@ export function readDecisions(body, comments = [], owner) {
   return { open, answered };
 }
 const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
-export function intakeComment({ n, verdict, a, b, ice, wrong = [], open = [], reused = [], prdConflicts = [], held = 0 }) {
+export function intakeComment({ n, verdict, a, b, ice, wrong = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
   const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
   return [`<!-- intake:${n} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
     '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
     `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
     ...(open.length ? ['', '**Questions for you** (answer in the Decisions issue):', ...open.map((d) => `- **D-${d.id}** ${d.question} → Recommended: ${d.recommended}`)] : []),
     ...(prdConflicts.length ? ['', '**PRD conflicts** (always yours to decide):', ...prdConflicts.map((p) => `- ${p.prd}: ${p.why}`)] : []),
+    ...(decided.length ? ['', '**Decided by the factory** (not on the must-ask list; `/decide D-<n>: …` in the Decisions issue to change one):', ...decided.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : []),
     ...(reused.length ? ['', '**Already decided, reused:**', ...reused.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : [])].join('\n');
 }
