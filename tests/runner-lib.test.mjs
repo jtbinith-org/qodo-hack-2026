@@ -1167,3 +1167,14 @@ test('the runner falls back to a full local review before it stops on a twice-in
   assert.ok(i > 0 && i < j, 'fallbackGate before the twice-incomplete stop');
   assert.match(src, /'review', '--base', mergeBase/);
 });
+test('Qodo on #222 (4): the fallback\'s green is kept only while the PR review is still incomplete with nothing open', () => {
+  const fell = [{ context: 'qodo-gate', state: 'success', description: 'Quality gate met by a full local review: no open High or Medium, 0 Lows flagged' }];
+  assert.equal(lib.keepFallback?.({ g: { state: 'incomplete', blocking: [] }, statuses: fell }), true);
+  assert.equal(lib.keepFallback({ g: { state: 'fix', blocking: [{ id: 'x' }] }, statuses: fell }), false, 'a completed review with blockers posts its failure');
+  assert.equal(lib.keepFallback({ g: { state: 'incomplete', blocking: [{ id: 'x' }] }, statuses: fell }), false, 'an incomplete review that names a blocker posts it');
+  assert.equal(lib.keepFallback({ g: { state: 'incomplete', blocking: [] }, statuses: [] }), false);
+  assert.match(readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8'), /keepFallback\(\{ g, statuses: statusesOf\(head\) \}\)/);
+});
+test('Qodo on #222 (5): only a complete local review is kept for the head, so a retry after a Qodo hiccup runs it again', () => {
+  assert.match(runnerSrc(), /\['done', 'fix'\]\.includes\(s\.fallbackLocal\?\.g\?\.state\)/);
+});
