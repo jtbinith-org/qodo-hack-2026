@@ -928,7 +928,7 @@ try {
   const head = await S.evaluate(() => ({ name: document.getElementById('heapname').textContent, sub: document.getElementById('heapsub').textContent, faces: [...document.querySelectorAll('#people i')].map((x) => x.textContent) }));
   check(hostAlone.length === 2 && hostAlone[0] === 'Host (you)' && /Just you so far/.test(hostAlone[1]) && guestShown && withGuest.length === 2 && withGuest[0] === 'Host (you)',
     `the invite sheet lists who's in the heap: first ${JSON.stringify(hostAlone)}, then the guest appears (${guestShown}): ${JSON.stringify(withGuest)}`);
-  check(head.name === 'Host’s heap' && head.sub === '2 here · 0 shared' && head.faces.join() === 'H,G', `the header names the heap ("${head.name}"), says "${head.sub}" and shows ${head.faces.join(', ')}`);
+  check(head.name === 'Host’s heap' && head.sub === '2/15 here · 0 shared' && head.faces.join() === 'H,G', `the header names the heap ("${head.name}"), says "${head.sub}" and shows ${head.faces.join(', ')}`);
   // 4.2–4.5: Join a screen from the menu, tap the facing edges on both: they join. Tapping alone: no match
   const joinMode = async (page) => { if (await page.evaluate(() => !document.getElementById('invitebox').hidden)) { await page.click('#closeinvite'); await until(page, () => document.getElementById('invitebox').hidden, null, 3000); } }
   const joinModeOpen = (page) => page.click('#menu').then(() => page.click('#joinhow')).then(() => until(page, () => !document.getElementById('joinmode').hidden && document.getElementById('menubox').hidden, null, 5000));
