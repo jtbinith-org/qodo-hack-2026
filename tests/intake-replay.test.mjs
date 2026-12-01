@@ -80,9 +80,16 @@ test('Qodo #225 (7): a question already answered is reused even without its D-nu
   const r = decide({ questions: [{ question: 'does join_max count from opening?', decides_design: true, recommended: 'r', must_ask: 'what users see', affects: 'acceptance 2' }] }, ok, l);
   assert.deepEqual(r.reused.map((d) => d.id), [4]); assert.equal(r.open.length, 0);
 });
-test('Qodo #225 (3, 4): changed answers reach ready tickets too, and the log is saved before labels move', () => {
+test('slimmer (1 Dec): intake never edits a ticket; the build lane gives the agent the decisions from the Decisions issue', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8'), run = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /'issue', 'edit', String\(t\.number\)/, 'no ticket body edits');
+  assert.match(run, /function freshTicket[\s\S]*?ticketDecisions\(/, 'the agent reads them from the Decisions issue');
+});
+test('slimmer (1 Dec): a ticket that passed intake skips the build lane\'s Wisdom check', () => {
+  assert.match(readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8'), /if \(passedIntake\(issueComments\(n\), n, OWNER, issue\(n\)\.body\)\) \{ event\(n, 'Wisdom check skipped/);
+});
+test('the log is saved before labels move (Qodo on #225)', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
-  assert.match(src, /for \(const t of withLabel\(all, L\.ready\)\)/);
   const save = src.indexOf('saveLog(d, log);   // before'), label = src.indexOf('setLabels(r.n');
   assert.ok(save > 0 && save < label, 'saveLog before the ticket is labelled');
 });
