@@ -854,7 +854,7 @@ export function foundPlan({ candidates, open, from, since, cap = FOUND_CAP, text
   const noted = (number, c) => texts(number).some((t) => String(t || '').includes(foundMarker(c.print, from)));
   for (const x of candidates || []) {
     const c = { ticket: from, ...x, print: x.print || foundPrint(x.file, x.title) };
-    if (seen.has(c.print)) continue;
+    if (seen.has(c.print) || at.get(c.print) === from) continue;   // once each; and a found-by ticket's own subject is its own
     seen.add(c.print);
     const owner = Number(/^#(\d+)$/.exec(String(c.owner || ''))?.[1]);
     const to = owner && owner !== from && numbers.has(owner) ? { number: owner, how: 'owner' } : at.has(c.print) ? { number: at.get(c.print), how: 'again' } : null;
