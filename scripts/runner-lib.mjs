@@ -699,11 +699,12 @@ export function readDecisions(body, comments = [], owner) {
   return { open, answered };
 }
 const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
-export function intakeComment({ n, body, main, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
+export function intakeComment({ n, body, main, verdict, a, b, ice, wrong = [], unverified = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
   const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
   return [`<!-- intake:${n}${body !== undefined ? ` body:${bodyHash(body)}` : ''}${main ? ` main:${main}` : ''} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
     '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
     `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
+    ...(unverified.length ? ['', "**Couldn't verify** (assumptions for the agent to test and report):", ...unverified.map((c) => `- ${c.claim}${c.file ? ` (\`${c.file}${c.line ? `:${c.line}` : ''}\`)` : ''}${c.why ? `: ${c.why}` : ''}`)] : []),
     ...(moved.length ? ['', `**Small corrections** (line numbers out of date, or details that don't change what gets built; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
     ...(open.length ? ['', '**Questions for you** (answer in the Decisions issue):', ...open.map((d) => `- **D-${d.id}** ${d.question} → Recommended: ${d.recommended}`)] : []),
     ...(prdConflicts.length ? ['', '**PRD conflicts** (always yours to decide):', ...prdConflicts.map((p) => `- ${p.prd}: ${p.why}`)] : []),

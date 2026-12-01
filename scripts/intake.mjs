@@ -145,10 +145,12 @@ for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login ===
   const decided = r.decide.map((q) => { const e = { id: nextId++, tickets: [r.n], question: q.question.trim(), answer: String(q.recommended || '').trim() || 'as the ticket says', how: 'factory' }; log.answered.push(e); return e; });
   // one open entry per ticket and PRD line, however many passes see it
   for (const c of r.prdConflicts) if (!log.open.some((x) => x.tickets.includes(r.n) && x.question.startsWith(`PRD conflict on ${c.prd}:`))) log.open.push({ id: nextId++, tickets: [r.n], question: `PRD conflict on ${c.prd}: ${c.why} Accept and update the PRD?`, recommended: 'No: change the ticket to match the PRD' });
+  // a decision this ticket reused is this ticket's too, so the build lane gives it to the agent (Qodo on #226)
+  for (const q of r.reused) if (!q.tickets.includes(r.n)) q.tickets.push(r.n);
   const ice = iceScore({ impact: r.A.rubric.impact, verdict: r.verdict.state, size: r.verdict.size });
   saveLog(d, log);   // before the comment and labels, so a pass cut short never leaves a waiting ticket without its questions (Qodo on #225)
   upsertComment(r.n, intakeComment({ n: r.n, body: t.body, main: r.main, verdict: r.verdict, a: r.A.rubric, b: r.B, ice, held: r.w.held?.length || 0,
-    wrong: (r.w.wrong || []).map((c) => ({ claim: `${c.claim} (\`${c.file}:${c.line}\`)`, correction: c.note })), moved: r.corrections.map((c) => `${c.claim} → ${c.verdict === 'moved' ? `now \`${c.file}:${c.line}\`` : c.note || 'see the code'}`), open, decided, reused: r.reused, prdConflicts: r.prdConflicts }));
+    wrong: (r.w.wrong || []).map((c) => ({ claim: `${c.claim} (\`${c.file}:${c.line}\`)`, correction: c.note })), unverified: r.w.unverified || [], moved: r.corrections.map((c) => `${c.claim} → ${c.verdict === 'moved' ? `now \`${c.file}:${c.line}\`` : c.note || 'see the code'}`), open, decided, reused: r.reused, prdConflicts: r.prdConflicts }));
   const label = { ready: L.ready, 'needs-decision': L.needs, 'not-ready': L.fix, split: L.split }[r.verdict.state];
   setLabels(r.n, [label], [L.triage]);
   event(r.n, `${r.verdict.state}, priority ${ice}${r.verdict.why.length ? `: ${r.verdict.why.join('; ')}` : ''}`);
