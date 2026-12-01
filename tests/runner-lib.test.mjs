@@ -1274,3 +1274,193 @@ test('the footprint counts the ticket\'s own events, not mentions from commits o
   assert.equal(lib.ownEvents?.(ev).length, 2);
   assert.match(runnerSrc(), /issueEvents: ownEvents\(issueEvents\(s\.n\)\)\.length/);
 });
+
+// 1 Dec: a run stopped during its Wisdom check, before any code. `/agent retry` on the ticket resumed
+// it into checkAndPush, which stopped with "The agent made no new commits." With no commits since the
+// base, a retry starts the run again from the beginning, on the same branch and worktree.
+test('an /agent retry on the ticket with no commits since the base starts the run again', () => {
+  const base = 'b'.repeat(40), s = { base };
+  assert.equal(lib.retryRestarts?.(s, base), true);
+  assert.equal(lib.retryRestarts?.(s, 'c'.repeat(40)), false, 'commits since the base: resume from where it stopped');
+  assert.equal(lib.retryRestarts?.({ ...s, head: 'c'.repeat(40) }, base), false, 'pushed before');
+  assert.equal(lib.retryRestarts?.({}, base), false, 'no base recorded');
+});
+test('a restart goes through the same steps as a pickup: the Wisdom check or its skip, then the work agent', () => {
+  const src = runnerSrc();
+  const resume = src.slice(src.indexOf('// a run that stopped before its first push'), src.indexOf("checkAndPush(n, s, 'owner retry on the ticket')"));
+  assert.match(resume, /retryRestarts\(s, head\(s\)\)/);
+  assert.match(resume, /startWork\(n, s\)/);
+  const start = src.match(/function startWork\(n, s\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(start, /s\.proofs = \[\]/, 'nothing kept from an earlier start');
+  assert.match(start, /skipBuildWisdom\(/); assert.match(start, /wisdomCheck\(n, s\)/); assert.match(start, /agent\(n, s, 'work'/);
+  const pickup = src.slice(src.indexOf('const ready = openTickets('));
+  assert.ok(pickup.indexOf('startWork(n, s)') > 0 && pickup.indexOf('startWork(n, s)') < pickup.indexOf("checkAndPush(n, s, 'first push')"), 'a pickup uses it too');
+});
+
+// A Qodo finding the factory can't reproduce (its repro passed on this branch) no longer stops the run.
+// It's listed on the PR as disputed, and stays open in Qodo, so qodo-gate stays red until I decide.
+const dsp = (o) => ({ id: 'q1', kind: 'pr', head: 'h1', severity: 'High', title: 'A race in join', ...o });
+test('a disputed finding is listed for the owner to confirm or dismiss in Qodo, once each, for the head asked about', () => {
+  const lines = lib.disputedLines?.([dsp(), dsp({ id: 'l1', kind: 'local' }), dsp({ id: 'q2', title: 'Old one', head: 'h0' })], 'h1') ?? [];
+  assert.deepEqual(lines, ['- Disputed by the factory (its repro passed on this branch): High · A race in join — please confirm or dismiss in Qodo']);
+  assert.equal(lib.disputedLines?.([dsp(), dsp({ id: 'q2', title: 'Old one', head: 'h0' })]).length, 2, 'every head when none is given');
+});
+test('a review whose only open High or Medium findings were disputed on this head carries on, with them still named', () => {
+  const g = { state: 'fix', blocking: [{ id: 'q1', title: 'A race in join' }], lows: [] };
+  const c = lib.carryDisputed?.(g, [dsp()], 'h1');
+  assert.equal(c?.state, 'done'); assert.deepEqual(c?.blocking, []); assert.deepEqual(c?.disputed?.map((f) => f.id), ['q1']);
+  assert.equal(lib.carryDisputed?.({ ...g, blocking: [...g.blocking, { id: 'q9' }] }, [dsp()], 'h1')?.state, 'fix', 'one not disputed still blocks');
+  assert.equal(lib.carryDisputed?.(g, [dsp()], 'h2')?.state, 'fix', 'disputed on another head');
+  assert.equal(lib.carryDisputed?.(g, [dsp({ kind: 'local' })], 'h1')?.state, 'fix', 'a local review id is not the PR finding');
+  assert.equal(lib.carryDisputed?.({ state: 'done', blocking: [], lows: [] }, [], 'h1')?.state, 'done');
+});
+test('qodo-gate stays red while a disputed finding is open in Qodo, even while the blind review runs', () => {
+  const disputed = [{ id: 'q1', title: 'A race in join' }];
+  for (const g of [{ state: 'done', blocking: [], lows: [], disputed }, { state: 'wait', why: 'the blind review is running', disputed }]) {
+    const st = lib.gateStatus(g);
+    assert.equal(st.state, 'failure'); assert.match(st.description, /disputed/);
+  }
+  assert.equal(lib.gateStatus({ state: 'done', blocking: [], lows: [] }).state, 'success');
+});
+test('the done summary says the gate stays red when findings were disputed', () => {
+  assert.match(lib.qodoMet?.('abc1234', { state: 'done', disputed: [{}] }) ?? '', /stays red on abc1234/);
+  assert.match(lib.qodoMet?.('abc1234', { state: 'done' }) ?? '', /^Quality gate met on abc1234: no open High or Medium findings from Qodo/);
+});
+test('the runner no longer stops on a finding it could not reproduce: it carries on and lists it on the PR and in the summary', () => {
+  const src = runnerSrc();
+  assert.doesNotMatch(src, /throw new Stop\(`No repro failed on this branch/);
+  assert.match(src, /g = carryDisputed\(g, s\.disputed, s\.head\);\n\s*if \(g\.state !== 'done'\) gate\(n, s, prHead, g\);/);
+  const stopFn = src.match(/function stop\(n, s, label, why\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(stopFn, /disputedLines\(\(s\.disputed/);
+  const cp = src.match(/function checkAndPush\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(cp, /const localProof = [^\n]*disputedLines\(/);
+  assert.match(src, /blind review is running`, disputed: g\.disputed \}/);
+});
+
+// Things a run finds that aren't its ticket's become tickets of their own ("found-by: factory"), so
+// nothing is lost: findings the scope check defers, a red npm test that's red on main too, and the
+// agent's proposed rule or skill changes and "not in this ticket" notes.
+const fc = (o) => ({ title: 'A race in join', file: 'web/net.js', what: 'w', why: 'y', ...o });
+test('a found thing has a short fingerprint of its file and title, the same however it is spaced or cased', () => {
+  const p = lib.foundPrint?.('web/net.js', 'A race in join');
+  assert.match(p ?? '', /^[0-9a-f]{12}$/);
+  assert.equal(lib.foundPrint?.(' web/net.js ', 'a  race in JOIN.'), p);
+  assert.notEqual(lib.foundPrint?.('web/peers.js', 'A race in join'), p);
+  assert.notEqual(lib.foundPrint?.('web/net.js', 'Another race'), p);
+});
+test('a found ticket says what was found, the evidence, where and why it is not fixed there, behind a hidden fingerprint', () => {
+  const c = fc({ ticket: 169, pr: 230, commit: 'abcdef1234567', qodoId: 'q-77', evidence: 'FAIL x', why: 'it fails on main too.' });
+  const b = lib.foundBody?.(c) ?? '';
+  assert.ok(b.startsWith(`<!-- found:${lib.foundPrint?.('web/net.js', 'A race in join')} from:#169 -->`), b.split('\n')[0]);
+  for (const x of ['**What:** w', '```\nFAIL x\n```', 'ticket #169', 'PR #230', 'commit abcdef1', 'Qodo finding `q-77`', '`web/net.js`', "**Why it isn't fixed in #169:** it fails on main too."]) assert.ok(b.includes(x), x);
+  assert.notEqual(lib.foundBody?.(c, 'owner').split('\n')[1], b.split('\n')[1], 'a comment on the owner ticket says so');
+  assert.match(lib.foundBody?.(fc({ ticket: 1, evidence: 'has ``` in it' })) ?? '', /~~~~\nhas ``` in it\n~~~~/, 'a fence the evidence cannot close');
+});
+test('the found plan: the owner ticket gets a comment, a known fingerprint gets a comment, the rest are new, each once', () => {
+  const known = lib.foundPrint?.('web/net.js', 'Known one');
+  const open = [{ number: 24, body: 'a ticket' }, { number: 40, body: `<!-- found:${known} from:#100 -->\nold` }];
+  const p = lib.foundPlan?.({ candidates: [fc({ owner: '#24' }), fc({ title: 'Known one' }), fc({ title: 'New one' }), fc({ title: 'new  ONE' }), fc({ title: 'Closed owner', owner: '#99' })], open, from: 169 }) ?? {};
+  assert.deepEqual(p.comment?.map((x) => [x.number, x.how]), [[24, 'owner'], [40, 'again']]);
+  assert.deepEqual(p.open?.map((c) => c.title), ['New one', 'Closed owner'], 'one per fingerprint; an owner ticket that is not open gets a new one');
+  assert.deepEqual(p.rollup?.items, []);
+});
+test('the found plan says nothing twice: a fingerprint this ticket already noted on an issue is left alone', () => {
+  const pr = lib.foundPrint?.('web/net.js', 'A race in join');
+  const p = lib.foundPlan?.({ candidates: [fc({ owner: '#24' })], open: [{ number: 24, body: 'a ticket' }], from: 169, texts: () => ['a ticket', `<!-- found:${pr} from:#169 -->\nFound by the factory`] }) ?? {};
+  assert.deepEqual(p.comment, []); assert.deepEqual(p.open, []);
+});
+test('the found plan opens at most 5 new tickets per run, counting this run\'s, and puts the rest in one roll-up', () => {
+  const many = Array.from({ length: 7 }, (_, i) => fc({ title: `thing ${i}` }));
+  const p = lib.foundPlan?.({ candidates: many, open: [], from: 169 }) ?? {};
+  assert.equal(p.open?.length, 5); assert.deepEqual(p.rollup?.items.map((c) => c.title), ['thing 5', 'thing 6']); assert.equal(p.rollup?.number, null);
+  const mine = (k, at) => ({ number: 300 + k, created_at: at, body: `<!-- found:${'a'.repeat(11)}${k} from:#169 -->\nx` });
+  const open = [mine(1, '2026-12-01T10:00:00Z'), mine(2, '2026-12-01T10:00:00Z'), mine(3, '2026-11-30T10:00:00Z'), { number: 310, created_at: '2026-12-01T10:00:00Z', body: '<!-- found-rollup from:#169 -->\nmore' }];
+  const q = lib.foundPlan?.({ candidates: many, open, from: 169, since: '2026-12-01T09:00:00Z' }) ?? {};
+  assert.equal(q.open?.length, 3, 'two opened earlier in this run count; one from an earlier run does not');
+  assert.equal(q.rollup?.number, 310, 'the open roll-up is added to'); assert.equal(q.rollup?.items.length, 4);
+  const r = lib.foundRollup?.(p.rollup?.items ?? [], 169) ?? '';
+  assert.ok(r.startsWith('<!-- found-rollup from:#169 -->')); assert.ok(r.includes(`<!-- found:${lib.foundPrint?.('web/net.js', 'thing 6')} from:#169 -->`), 'each item keeps its fingerprint');
+});
+test('the agent report\'s proposed rule or skill changes and "not in this ticket" notes are read as bullets under their heading', () => {
+  const report = ['# #169 Join', '', '## Assumptions', '- the clock is performance.now()', '', '## Proposed rule or skill changes', '- Add to Rule 3: a wait that gives up says so in `web/peers.js`.', '  It would have caught #18.', '- None', '',
+    '**Not in this ticket:**', '- [ ] `scripts/intake.mjs` reads only one page of labels.', 'A paragraph ends it.', '- not a note', '**Noticed** (outside the acceptance)', '* The demo banner overlaps the orbs on small screens'].join('\n');
+  const notes = lib.reportNotes?.(report) ?? [];
+  assert.deepEqual(notes.map((x) => [x.kind, x.file]), [['rule', 'web/peers.js'], ['noticed', 'scripts/intake.mjs'], ['noticed', '']]);
+  assert.match(notes[0].text, /It would have caught #18\.$/, 'a continuation line joins its bullet');
+  assert.equal(notes[0].title, 'Add to Rule 3: a wait that gives up says so in web/peers.js.');
+  assert.equal(notes[1].title, 'scripts/intake.mjs reads only one page of labels.');
+  assert.ok(notes.every((x) => x.title.length <= 80));
+  assert.deepEqual(lib.reportNotes?.('## Assumptions\n- x\n'), []);
+});
+test('the runner raises found things from all three sources, through write(), labelled found-by: factory only, never triage or ready-for-agent (Qodo on #228)', () => {
+  const src = runnerSrc();
+  const raise = src.match(/function raiseFound\(n, s, candidates\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(raise, /allPages\(\(page\) => ghJson\('api', `repos\/\$\{REPO\}\/issues\?state=open&per_page=100&page=\$\{page\}`\)\)/, 'every page of open issues');
+  assert.match(raise, /x\.user\.login === OWNER/, 'only my own issues are searched for fingerprints');
+  assert.match(raise, /write\([^\n]*gh\('issue', 'create', [^\n]*'--label', L\.found\)/);
+  assert.doesNotMatch(raise, /L\.ready/);
+  assert.match(raise, /foundPlan\(/); assert.match(raise, /comment\(/);
+  assert.match(src, /found: 'found-by: factory'/); assert.match(src, /\[L\.found\]: \[/, 'the label is created with the others');
+  const scope = src.match(/function scopeCheck\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(scope, /raiseFound\(n, s, plan\.defer\.map\(/); assert.match(scope, /raisedLine\(/);
+  const cp = src.match(/function checkAndPush\([\s\S]*?\n\}/)?.[0] || '';
+  const pre = cp.slice(cp.indexOf("if (verdict === 'pre-existing') {"));
+  assert.ok(pre.indexOf('raiseFound(') > 0 && pre.indexOf('raiseFound(') < pre.indexOf('break;'), 'a red main is raised');
+  const notes = cp.indexOf('raiseFound(n, s, reportNotes(');
+  assert.ok(notes > 0 && notes < cp.indexOf("write(`push "), 'report notes are raised before the push');
+  assert.match(cp, /const proof = [^\n]*raisedLine\(notes\)/);
+});
+test('a run working a found-by ticket that meets the same thing again leaves it alone: it is that ticket\'s own subject', () => {
+  const pr = lib.foundPrint('web/net.js', 'A race in join');
+  const p = lib.foundPlan({ candidates: [fc()], open: [{ number: 301, body: `<!-- found:${pr} from:#169 -->\nx` }], from: 301 });
+  assert.deepEqual([p.open.length, p.comment.length, p.rollup.items.length], [0, 0, 0]);
+});
+
+// my review of the found-by and disputed changes (1 Dec)
+test('a run with disputed findings does not say the PR is ready to merge: it asks for my call', () => {
+  assert.match(lib.readyLine?.(12, { disputed: [{}, {}] }) ?? '', /PR #12 needs your call on 2 disputed findings/);
+  assert.doesNotMatch(lib.readyLine?.(12, { disputed: [{}] }) ?? 'ready for you to review and merge', /ready for you to review and merge/);
+  assert.equal(lib.readyLine?.(12, {}), 'PR #12 is ready for you to review and merge.');
+  assert.doesNotMatch(runnerSrc(), /PR #\$\{s\.pr\} is ready for you to review and merge/);   // both done stops use readyLine
+});
+test('raising a found-by ticket never stops a run: a GitHub error is logged and the run carries on', () => {
+  const src = runnerSrc(), i = src.indexOf('function raiseFound('), body = src.slice(i, src.indexOf('\n}\n', i));
+  assert.match(body, /try \{/);
+  assert.match(body, /catch \(e\) \{[^}]*event\(n, `found-by: factory: couldn't raise/);
+});
+
+// Qodo on #228
+test('#228: a local-review dispute is shown as checked again by the PR review, never as keeping the gate red', () => {
+  const [l] = lib.disputedLines?.([dsp({ kind: 'local', title: 'Only local' })]) ?? [];
+  assert.match(l ?? '', /Only local/); assert.match(l ?? '', /Qodo's PR review checks it again/); assert.doesNotMatch(l ?? '', /confirm or dismiss/);
+  const stopFn = runnerSrc().match(/function stop\(n, s, label, why\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(stopFn, /disputedLines\(\(s\.disputed \|\| \[\]\)\.filter\(\(d\) => d\.kind === 'pr'\), s\.head\)/);   // the "keeps qodo-gate red" list is the PR review's only
+});
+test('#228: after I dismiss the disputed findings, the done message says how to post the gate again', () => {
+  assert.match(lib.readyLine?.(12, { disputed: [{}] }) ?? '', /node scripts\/qodo-gate\.mjs 12 --post/);
+});
+test('#228: a found-by ticket is never labelled triage by the runner: I add triage myself before intake builds it', () => {
+  const src = runnerSrc(), i = src.indexOf('function raiseFound('), body = src.slice(i, src.indexOf('\n}\n', i));
+  assert.doesNotMatch(body, /'--label', 'triage'/);
+  assert.match(lib.foundBody?.({ ticket: 3, title: 't', what: 'w', evidence: 'e', why: 'y' }) ?? '', /Label it `triage`/);
+});
+test('#228: the skill asks for proposed rule or skill changes under their own heading, which the runner reads', () => {
+  const skill = readFileSync(new URL('../.claude/skills/work-ticket/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /under a \*\*Proposed rule or skill changes\*\* heading/);
+  assert.equal(lib.reportNotes('**Proposed rule or skill changes**\n- Add a rule for X\n')[0]?.kind, 'rule');
+});
+test('#228 (Low): a restarted Wisdom check never reads the last attempt\'s result', () => {
+  const src = runnerSrc(), w = src.slice(src.indexOf('function wisdomCheck('), src.indexOf("agent(n, s, 'wisdom'"));
+  assert.match(w, /rmSync\(join\(s\.dir, '\.agent', 'wisdom\.json'\), \{ force: true \}\)/);
+});
+test('#228 round 2: a proposed rule or skill change is found under any heading, Assumptions included', () => {
+  const n = lib.reportNotes('## Assumptions\n- Toasts show for 3 s\n- Proposed rule change: AGENTS.md should say X\n- **Proposed skill change:** step 4 should say Y\n') ?? [];
+  assert.deepEqual(n.map((x) => x.kind), ['rule', 'rule']);
+  assert.match(n[0].text, /AGENTS\.md should say X/);
+});
+test('#228 round 2: a mixed local review keeps its disputes, and the push lists every one from this push\'s range', () => {
+  const src = runnerSrc();
+  assert.doesNotMatch(src, /local\.disputed = lplan\.fix\.length \? \[\] :/);
+  assert.match(src, /kind: 'local', head: head\(s\), since: s\.head \|\| s\.base/);
+  assert.match(src, /const localDisputed = \(s\.disputed \|\| \[\]\)\.filter\(\(d\) => d\.kind === 'local' && d\.since === \(s\.head \|\| s\.base\)\)/);
+});

@@ -116,6 +116,8 @@ Builders follow these rules. Reviewers flag any change that breaks one, even if 
 - **Breaks it:** reading only the first 100 comments or events (#48). Changing the local PR description and not the PR (#51). Moving `lastAsk` past an instruction that hasn't been carried out (#53). Saving a proof as posted when it was only rehearsed (#60).
 - **Checked by:** `tests/runner-lib.test.mjs` (`allPages` reads past 100, every list read in `agent-watch.mjs` goes through `allPages` or an explicit `--limit`, `publishPlan` works out what to post from the PR itself, `askPlan` marks a comment read). In review: any GitHub read that stops at one page, any decision made from a saved note that GitHub could contradict and anything marked done before GitHub shows it.
 
+Anything a run finds outside its ticket (a finding the scope check defers, `npm test` red on main too, the agent's proposed rule or skill changes and notes) becomes a `found-by: factory` ticket, which waits until I label it `triage` (the factory never builds its own tickets without me), or a comment on the ticket that already has it. A Qodo finding whose repro passes on the branch doesn't stop the run: the PR lists it as disputed, and Qodo keeps it open, so `qodo-gate` stays red until I confirm or dismiss it.
+
 ## Known gaps
 These are known. Don't flag them as new findings. Do flag any change that makes them worse.
 - The room server could swap public keys during key exchange. There is no check both people can compare yet.
