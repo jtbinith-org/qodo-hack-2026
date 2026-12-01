@@ -62,3 +62,22 @@ test('#147 f3cc8324 (Low, settled by e5c52867): the Not checked items go to one 
   assert.match(step(4), /each item on that list goes under Notes as an unticked `- \[ \]`/);
   assert.doesNotMatch(step(6), /and its Not checked list\) under Tested/);
 });
+
+// One home per rule (1 Dec): each factory rule is written once, so a change can't leave a stale copy
+// (Qodo's findings on #226 were two copies of the stop rule disagreeing)
+import { MUST_ASK } from '../scripts/runner-lib.mjs';
+const rule8 = () => { const s = readFileSync(file('AGENTS.md'), 'utf8'), i = s.indexOf('**8. '); assert.ok(i >= 0, 'no rule 8'); const j = s.indexOf('\n**', i + 5); return s.slice(i, j < 0 ? undefined : j); };
+test('the must-ask list in AGENTS.md rule 8 is the one the runner enforces, word for word', () => {
+  const line = rule8().split('\n').find((l) => l.startsWith('- **Must ask:**'));
+  assert.ok(line, 'rule 8 has no "Must ask" line');
+  const listed = [...line.replace('- **Must ask:**', '').matchAll(/\*\*([^*]+)\*\*/g)].map((m) => m[1].toLowerCase());
+  assert.deepEqual(listed, MUST_ASK.map((r) => r.toLowerCase()));
+});
+test('the skill points to rule 8 for the must-ask list instead of restating it', () => {
+  assert.match(step(1), /AGENTS\.md rule 8/);
+  assert.doesNotMatch(skill(), /money or quota/);
+});
+test('the unattended section says only a material wrong claim stops a run before it starts (#225)', () => {
+  assert.match(unattended(), /A material claim/);
+  assert.doesNotMatch(unattended(), /A claim proven wrong stops the run/);
+});
