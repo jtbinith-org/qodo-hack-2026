@@ -569,3 +569,19 @@ export const agentBranchNames = (out) => String(out || '').split('\n').map((l) =
 // the newest agent PR's number (0 if none): a PR of mine can push old ones out of a list, but it
 // can't change the newest agent PR, while an agent opening one does
 export const newestAgentPr = (prs) => Math.max(0, ...agentPrs(prs).map((p) => p.number));
+
+// Is a red `npm test` this branch's, or was main already red (factory v3, #217)? #61, #96 and #71
+// stopped on steps already failing on main. A failing line's signature drops what varies between
+// runs and files (durations, line numbers, wait lengths). Unit failures must match main exactly. A
+// browser line that doesn't match, while main's browser suite is red too, can't be judged ('main-red').
+export const failSignature = (l) => String(l).replace(/\s*\(\d+(\.\d+)?ms\)/g, '').replace(/\.(m?js):\d+(:\d+)?/g, '.$1').replace(/after \d+ s/g, 'after N s').trim();
+const isBrowserLine = (l) => /^FAIL /.test(String(l).trim());
+export function redOnMain(branchFails, mainRuns) {
+  const red = (mainRuns || []).filter((r) => !r.ok);
+  if (!red.length || !(branchFails || []).length) return 'new';
+  const onMain = new Set(red.flatMap((r) => r.fails.map(failSignature)));
+  const fresh = branchFails.filter((l) => !onMain.has(failSignature(l)));
+  if (!fresh.length) return 'pre-existing';
+  const mainBrowserRed = red.some((r) => r.fails.some(isBrowserLine));
+  return fresh.every(isBrowserLine) && mainBrowserRed ? 'main-red' : 'new';
+}

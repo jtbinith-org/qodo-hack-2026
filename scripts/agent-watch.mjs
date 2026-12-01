@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -242,6 +242,22 @@ const uncommitted = (s) => sh('git', ['status', '--porcelain', '--untracked-file
 // commit's browser test can't be hidden by an earlier test: commit's unit tests, which still fail
 // there because the fix comes later (#96's first factory run), and a relay-only check can't be hidden
 // by a failing direct run (blind review on #110)
+// `npm test` on origin/main in a throwaway worktree, up to twice (stopping at the first red run), to
+// tell whether a red branch is this branch's (#217)
+const mainHead = () => sh('git', ['rev-parse', 'origin/main'], { cwd: MAIN });
+function mainTestRuns(n) {
+  const dir = join(WORK, `${n}-red-main`);
+  rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN });
+  sh('git', ['fetch', '-q', 'origin', 'main'], { cwd: MAIN });
+  sh('git', ['worktree', 'add', '--detach', dir, 'origin/main'], { cwd: MAIN });
+  symlinkSync(join(MAIN, 'node_modules'), join(dir, 'node_modules'));
+  try {
+    const runs = [];
+    for (let i = 0; i < 2 && !runs.some((r) => !r.ok); i++) runs.push(npmTest(dir));
+    event(n, `npm test on main (${mainHead().slice(0, 7)}): ${runs.map((r) => (r.ok ? 'passed' : 'FAILED')).join(', ')}`);
+    return runs;
+  } finally { rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN }); }
+}
 function npmTest(dir, { bothSuites = false } = {}) {
   const args = bothSuites ? ['sh', '-c', 'npm run test:unit; u=$?; node tests/two-browser.mjs; d=$?; node tests/two-browser.mjs --relay; r=$?; exit $((u | d | r))'] : ['npm', 'test'];
   const r = spawnSync(SANDBOX, args, { cwd: dir, encoding: 'utf8', timeout: LIMITS.testRunMin * 60000 });
@@ -543,6 +559,15 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     const t = testRetry(first, again);
     if (t.flaky) { s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: ${t.note.replace(/\n/g, '\n  ')}`]; save(n, s); }
     if (t.ok) break;
+    // red on main too? Then it isn't this branch's: carry on, with both lists in the PR for me (#217)
+    const onMain = mainTestRuns(n, t);
+    const verdict = redOnMain(t.fails, onMain);
+    if (verdict !== 'new') {
+      const lines = (r) => (r.fails.length ? r.fails : r.out.trim().split('\n').slice(-3)).slice(0, 5).join('\n  ');
+      s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: \`npm test\` is red on main too (${verdict === 'pre-existing' ? 'the same lines' : 'main\'s browser test is red, on other lines'}), so it isn't this branch's.\n  Branch:\n  ${lines(t)}\n  Main (\`${mainHead().slice(0, 7)}\`):\n  ${lines(onMain.find((r) => !r.ok))}`];
+      save(n, s); event(n, `npm test red on main too (${verdict}) at ${head(s).slice(0, 7)}: carrying on, both lists go in the PR`);
+      break;
+    }
     if (attempt >= LIMITS.testAttempts) throw new Stop(`\`npm test\` still fails after ${attempt} attempts:\n\n${fence(t.fails.join('\n'))}`);
     putAgentFile(s, 'test-output.txt', t.out.split('\n').slice(-150).join('\n'));
     agent(n, s, 'fix-tests', `Unattended run. \`npm test\` fails on your branch for ticket #${n}. The last 150 lines of the runner's run are in .agent/test-output.txt. Fix the cause, not the test, following AGENTS.md and the work-ticket skill. Commit the fix. If it isn't caused by this branch, stop as the skill says and say why. The failing lines:\n${t.fails.join('\n')}`);
