@@ -499,7 +499,7 @@ test('the red check runs the browser tests even when the unit tests fail', () =>
   const red = src.match(/function proveRed[\s\S]*?\n\}/)?.[0] || '';
   assert.match(red, /npmTest\(dir, \{ bothSuites: true \}\)/);
   const npm = src.match(/function npmTest[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(npm, /test:unit; u=\$\?; node tests\/two-browser\.mjs; d=\$\?; node tests\/two-browser\.mjs --relay; r=\$\?/);
+  assert.match(npm, /test:unit; u=\$\?; echo "#suite direct"; node tests\/two-browser\.mjs; d=\$\?; echo "#suite relay"; node tests\/two-browser\.mjs --relay; r=\$\?/);   // with #221's suite markers
 });
 
 // The blind review of #110 (0c967b8): its repro, copied from .agent/blind/relay-hidden.test.mjs
@@ -1015,4 +1015,95 @@ test('scopeCheck writes its proof with scopeProofCommit, not s.head.slice (#206)
   const body = src.slice(src.indexOf('function scopeCheck('), src.indexOf('\n}\n', src.indexOf('function scopeCheck(')));
   assert.doesNotMatch(body, /s\.head\.slice/, 'no s.head.slice in scopeCheck');
   assert.match(body, /scopeProofCommit\(kind, s, /);
+});
+
+// Factory v3 step 1: my own branches and PRs neither block the factory nor stop a run.
+// Only agent work counts: branches under agent/ and PRs opened from them.
+test('only agent PRs count as open work: my own PRs block neither a new ticket nor a retry', () => {
+  const mine = [{ number: 214, headRefName: 'checkly-invite-monitor' }, { number: 216, headRefName: 'demo-one-photo' }];
+  assert.deepEqual(lib.agentPrs?.(mine), []);
+  assert.deepEqual(lib.agentPrs?.([...mine, { number: 209, headRefName: 'agent/204-a-left-room' }]).map((p) => p.number), [209]);
+});
+test('the footprint names agent branches only: a branch of mine between two readings changes nothing, an agent/ one does', () => {
+  const before = 'aaa\trefs/heads/main\nbbb\trefs/heads/agent/204-a-left-room\n';
+  const names = (out) => lib.agentBranchNames?.(out);
+  assert.ok(typeof names(before) === 'string');
+  assert.equal(names(before + 'ccc\trefs/heads/demo-one-photo\n'), names(before), 'my new branch');
+  assert.equal(names(before.replace('aaa', 'eee')), names(before), 'main moved');
+  assert.notEqual(names(before + 'ddd\trefs/heads/agent/999-made-by-the-agent\n'), names(before), 'a new agent branch');
+});
+test('the footprint watches the newest agent PR, so a PR of mine pushing old ones out of the list changes nothing', () => {
+  const prs = [{ number: 217, headRefName: 'my-docs' }, { number: 209, headRefName: 'agent/204-x' }, { number: 154, headRefName: 'agent/102-y' }];
+  assert.equal(lib.newestAgentPr?.(prs), 209);
+  assert.equal(lib.newestAgentPr?.([{ number: 230, headRefName: 'mine' }, ...prs.slice(0, 2)]), 209, 'an old agent PR fell off the list');
+  assert.equal(lib.newestAgentPr?.([{ number: 231, headRefName: 'agent/999-z' }, ...prs]), 231, 'a new agent PR');
+  assert.equal(lib.newestAgentPr?.([{ number: 5, headRefName: 'x' }]), 0);
+});
+test('the runner uses the agent-only helpers for the footprint and for "is work open"', () => {
+  const src = runnerSrc();
+  const fp = src.match(/const footprint = \(s\) => JSON\.stringify\(\{[\s\S]*?\}\);/)?.[0] || '';
+  assert.match(fp, /agentBranchNames\(/); assert.match(fp, /newestAgentPr\(/);
+  assert.doesNotMatch(src, /ghJson\('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1'/, 'any open PR still blocks');
+  assert.match(src, /agentPrs\(/);
+});
+// #71's run left a 3.5 GB core dump in the worktree, which stopped the run as an uncommitted change
+test('code the agent writes runs in a container that writes no core dumps', () => {
+  assert.match(runnerSrc(), /docker run [^`]*--ulimit core=0/);
+});
+// #71's retry failed its browser test because the Playwright image was gone and was pulled mid-test
+test('a machine without the browser image is not ready, and says so without paths', () => {
+  const r = lib.machineReady({ localConfig: true, claude: true, image: false });
+  assert.equal(r.ok, false); assert.match(r.why, /browser image/); assert.doesNotMatch(r.why, /\//);
+  assert.equal(lib.machineReady({ localConfig: true, claude: true, image: true }).ok, true);
+});
+test('the runner fetches a missing browser image before any test, rather than mid-test', () => {
+  assert.match(runnerSrc(), /docker', \['image', 'inspect', IMAGE\]/); assert.match(runnerSrc(), /docker', \['pull', IMAGE\]/);
+});
+
+// Factory v3 step 1b: a red `npm test` is checked on main before the agent is asked to fix it.
+// #61, #96 and #71 each stopped on a step that was already failing on main (#71: #220 changed the
+// header the test expects). Qodo on #221: match each failure with its suite and its assertion, and
+// never let a different failure on main excuse a new one on the branch.
+const out = (...l) => l.join('\n');
+const run = (ok, o) => ({ ok, out: o, fails: o.split('\n').filter((l) => /^FAIL |^✖ /.test(l)) });
+test('every failure that also fails on main, in the same suite with the same assertion, is pre-existing; durations and line numbers don\'t count', () => {
+  const branch = out('✖ a test (3.1ms)', '  AssertionError [ERR_ASSERTION]: header says 2 here', '#suite direct', 'FAIL timed out after 30 s at two-browser.mjs:919: header');
+  const main = out('✖ a test (2.7ms)', '  AssertionError [ERR_ASSERTION]: header says 2 here', '#suite direct', 'FAIL timed out after 30 s at two-browser.mjs:905: header');
+  assert.equal(lib.redOnMain?.(branch, [run(false, main)]), 'pre-existing');
+});
+test('Qodo on #221 (1): a different browser failure on main doesn\'t excuse a new one on the branch', () => {
+  assert.equal(lib.redOnMain?.(out('#suite direct', 'FAIL page.click: Timeout 30000ms exceeded.'), [run(false, out('#suite direct', 'FAIL timed out after 60 s at two-browser.mjs:597: files'))]), 'new');
+});
+test('Qodo on #221 (3): the same test failing on a different assertion, or the same line in the other browser mode, is new', () => {
+  assert.equal(lib.redOnMain?.(out('✖ a test (1ms)', '  AssertionError [ERR_ASSERTION]: expected 3'), [run(false, out('✖ a test (1ms)', '  AssertionError [ERR_ASSERTION]: expected 2'))]), 'new');
+  assert.equal(lib.redOnMain?.(out('#suite direct', 'FAIL went direct'), [run(false, out('#suite direct', 'PASS went direct', '#suite relay', 'FAIL went direct'))]), 'new');
+});
+test('Qodo on #221 (6): a crash with no failing line counts as pre-existing when main crashes the same way', () => {
+  const crash = out('#suite direct', 'Error: browserType.launch: Target page, context or browser has been closed');
+  assert.equal(lib.redOnMain?.(crash, [run(false, crash)]), 'pre-existing');
+  assert.equal(lib.redOnMain?.(crash, [run(false, out('#suite direct', 'Error: something else'))]), 'new');
+});
+test('a unit or browser failure with main green is the branch\'s', () => {
+  assert.equal(lib.redOnMain?.(out('✖ the new share test (1ms)'), [run(true, '')]), 'new');
+  assert.equal(lib.redOnMain?.(out('#suite direct', 'FAIL page.click: Timeout 30000ms exceeded.'), [run(true, ''), run(true, '')]), 'new');
+});
+test('the runner checks main before it sends a red npm test to the agent, and marks each browser suite in the output', () => {
+  const src = runnerSrc(), i = src.indexOf('redOnMain('), j = src.indexOf("agent(n, s, 'fix-tests'");
+  assert.ok(i > 0 && i < j, 'redOnMain runs before the fix-tests agent');
+  assert.match(src, /#suite direct/); assert.match(src, /#suite relay/);
+});
+test('Qodo on #221 (4): a head pushed while red on main says so, never "passes"', () => {
+  assert.match(runnerSrc(), /mainRedAt === pushed/);
+});
+test('Qodo on #221 (5): the machine check (with the browser image) runs before every test run, a retry\'s too', () => {
+  const src = runnerSrc(), c = src.indexOf('function checkAndPush('), t = src.indexOf('npmTest(s.dir)', c);
+  assert.ok(src.slice(c, t).includes('machineCheck()'), 'machineCheck before the first npmTest in checkAndPush');
+});
+test('Qodo on #221 (2): every open PR is read to find an agent one, not just the first 100', () => {
+  assert.doesNotMatch(runnerSrc(), /'--state', 'open', '--limit', '100'/);
+});
+test('Qodo on #221 (7): a red branch with no output at all is the branch\'s, and only an explicit pre-existing verdict lets a run go on', () => {
+  assert.equal(lib.redOnMain('', [run(false, out('#suite direct', 'FAIL went direct'))]), 'new');
+  assert.equal(lib.redOnMain('\n\n', [run(false, '')]), 'new');
+  assert.match(runnerSrc(), /if \(verdict === 'pre-existing'\) \{/);
 });

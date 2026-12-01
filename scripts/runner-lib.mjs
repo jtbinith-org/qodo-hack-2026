@@ -523,8 +523,8 @@ export function agentEnv(base, local, processEnv) {
 }
 // Is this machine set up to run the agent? Checked before any agent work, so a missing setup stops
 // the run at once rather than after the agent starts. The reason names no paths (it goes on GitHub).
-export function machineReady({ localConfig, claude }) {
-  const missing = [!localConfig && 'missing local config', !claude && 'claude not on PATH'].filter(Boolean);
+export function machineReady({ localConfig, claude, image = true }) {
+  const missing = [!localConfig && 'missing local config', !claude && 'claude not on PATH', !image && 'no browser image'].filter(Boolean);
   return missing.length ? { ok: false, why: `This machine isn't set up: ${missing.join(', ')}.` } : { ok: true };
 }
 
@@ -557,4 +557,45 @@ export function oneBoxEach(body) {
 export function scopeProofCommit(kind, s, localHead) {
   const sha = kind === 'local' ? localHead : s?.head;
   return typeof sha === 'string' && sha ? sha.slice(0, 7) : 'unknown';
+}
+
+// Only agent work counts (factory v3, #217): branches under agent/ and PRs opened from them. My own
+// branches and PRs neither block a new ticket nor change the footprint, so I can work alongside a run.
+const AGENT_BRANCH = /^agent\//;
+export const agentPrs = (prs) => (prs || []).filter((p) => AGENT_BRANCH.test(p.headRefName || ''));
+// `git ls-remote --heads` output -> the sorted names of agent branches only
+export const agentBranchNames = (out) => String(out || '').split('\n').map((l) => (l.split('\t')[1] || '').replace(/^refs\/heads\//, ''))
+  .filter((b) => AGENT_BRANCH.test(b)).sort().join();
+// the newest agent PR's number (0 if none): a PR of mine can push old ones out of a list, but it
+// can't change the newest agent PR, while an agent opening one does
+export const newestAgentPr = (prs) => Math.max(0, ...agentPrs(prs).map((p) => p.number));
+
+// Is a red `npm test` this branch's, or was main already red the same way (factory v3, #217)?
+// #61, #96 and #71 stopped on steps already failing on main. Each failure is matched with its suite
+// (unit, or the direct or relay browser run, from the runner's `#suite` markers) and, for a unit test,
+// its assertion. Durations, line numbers and wait lengths are dropped. Only failures that main has too
+// excuse the branch: a different failure on main never does (Qodo on #221).
+export const failSignature = (l) => String(l).replace(/\s*\(\d+(\.\d+)?ms\)/g, '').replace(/\.(m?js):\d+(:\d+)?/g, '.$1').replace(/after \d+ s/g, 'after N s').trim();
+export function failSignatures(out) {
+  const lines = String(out || '').split('\n'), sigs = new Set();
+  let suite = 'unit';
+  lines.forEach((l, i) => {
+    const m = /^#suite (\w+)/.exec(l);
+    if (m) suite = m[1];
+    else if (/^FAIL /.test(l)) sigs.add(`${suite}: ${failSignature(l)}`);
+    else if (/^✖ /.test(l) && !/^✖ failing tests/.test(l)) {
+      const why = lines.slice(i + 1, i + 4).find((x) => /Error/.test(x)) || '';
+      sigs.add(`${suite}: ${failSignature(l)} | ${failSignature(why)}`);
+    }
+  });
+  if (!sigs.size) {   // a crash or a timeout with no failing line: its last line stands for it
+    const last = lines.map((l) => l.trim()).filter((l) => l && !/^#suite /.test(l)).at(-1);
+    if (last) sigs.add(`${suite}: crash: ${failSignature(last)}`);
+  }
+  return [...sigs];
+}
+export function redOnMain(branchOut, mainRuns) {
+  const branch = failSignatures(branchOut);
+  const onMain = new Set((mainRuns || []).filter((r) => !r.ok).flatMap((r) => failSignatures(r.out)));
+  return branch.length && branch.every((x) => onMain.has(x)) ? 'pre-existing' : 'new';
 }
