@@ -1,13 +1,24 @@
-// CI runs the unit tests only (owner, 29 Nov): the two-browser test uses the real Supabase project, and
-// CI running it on every push took heap past the free plan's 2 million Realtime messages a month
+// CI runs `npm test` on every PR into main: the unit tests, then the two-browser test against the room server's
+// stand-in (#180). It never runs the live room server: on 29 Nov CI running the two-browser test against it on every
+// push took heap past the free plan's 2 million Realtime messages a month
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const ci = readFileSync(new URL('../.github/workflows/tests.yml', import.meta.url), 'utf8');
 
-test('CI runs the unit tests and not the two-browser test, which would use the live room server', () => {
+test('CI runs npm test: the unit tests, then the two-browser test against the stand-in', () => {
   assert.match(ci, /- run: npm run test:unit/);
-  assert.doesNotMatch(ci, /test:browsers|two-browser\.mjs/);
+  assert.match(ci, /npm run test:browsers/);
+  assert.ok(ci.indexOf('npm run test:unit') < ci.indexOf('npm run test:browsers'), 'unit tests first');
+});
+
+test('CI never runs the live room server', () => {
+  assert.doesNotMatch(ci, /--live|test:browsers:live/);
+  assert.doesNotMatch(ci, /secrets\./, 'it needs no secrets');
   assert.match(ci, /free plan/i, 'says why');
+});
+
+test('a failed two-browser run is re-run once, with a warning on the run (#100)', () => {
+  assert.match(ci, /npm run test:browsers \|\| \{ echo "::warning::[^"]+"; npm run test:browsers; \}/);
 });

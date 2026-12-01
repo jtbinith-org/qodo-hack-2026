@@ -3,9 +3,11 @@
 // facing edges (each window opens Join a screen and taps the edge that faces the other, together), runs a scenario's
 // steps and compares what each window shows with the ticket's expected text.
 //
-//   node scripts/group-check.mjs --app <checkout of the build> --scenario <file.json> --out <empty dir> [--absent <i>]
+//   node scripts/group-check.mjs --app <checkout of the build> --scenario <file.json> --out <empty dir> [--absent <i>] [--live]
 //
 // --absent <i> opens device i in a different room (a device left out), to check the stop.
+// The room server is a stand-in in this process (room-stand-in.mjs, #180): no internet and no Supabase messages.
+// Anything it refuses, or any page reaching *.supabase.co, is a stop. --live uses the real project, by hand only.
 // Exit: 0 pass, 1 fail, 2 couldn't run (stop). Writes <out>/facts.json and a screenshot per
 // device per check point (room code blurred out of the page before each shot).
 import { chromium } from 'playwright';
@@ -15,9 +17,12 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, realpa
 import { join, normalize, extname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { SIZES, EXIT, scenarioProblems, sameText, verdict, joinProblems, insideRoot, sharedBytesProblems } from './group-check-lib.mjs';
+import { createHub, useStandIn } from './room-stand-in.mjs';
 
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const APP = resolve(arg('--app') || '.'), OUT = arg('--out'), SCEN = arg('--scenario'), ABSENT = arg('--absent');
+const LIVE = process.argv.includes('--live');
+const hub = LIVE ? null : createHub();
 const stop = (why) => { console.log(`STOP: ${why}`); if (OUT && existsSync(OUT)) writeFileSync(join(OUT, 'facts.json'), JSON.stringify({ verdict: { state: 'stop', why } }, null, 1)); process.exit(EXIT.stop); };
 if (!OUT) stop('no --out folder given');
 if (existsSync(OUT) && readdirSync(OUT).length) stop(`the evidence folder ${OUT} isn't empty`);
@@ -67,6 +72,7 @@ const dev = [];
 for (const [i, d] of s.devices.entries()) {
   const [w, h] = SIZES[d.size];
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, acceptDownloads: true });
+  if (hub) await useStandIn(ctx, hub);
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   // a name per window, as a person has after their first visit, so the invite link joins in one tap (#156)
@@ -80,7 +86,7 @@ for (const [i, d] of s.devices.entries()) {
 }
 const until = (p, fn, arg, t = 30000) => p.waitForFunction(fn, arg, { timeout: t }).then(() => true, () => false);
 const toastOf = (p) => p.evaluate(() => document.getElementById('toast')?.textContent || '');
-const facts = { ticket: s.ticket, commit, devices: s.devices, absent: ABSENT ?? null, share_stub: s.devices.some((d) => d.share) ? 'phone-size windows use a stand-in share sheet (headless Chromium has none)' : null, points: [], started: new Date().toISOString() };
+const facts = { ticket: s.ticket, commit, roomServer: LIVE ? 'live' : 'stand-in', devices: s.devices, absent: ABSENT ?? null, share_stub: s.devices.some((d) => d.share) ? 'phone-size windows use a stand-in share sheet (headless Chromium has none)' : null, points: [], started: new Date().toISOString() };
 // The app redraws its status text every frame, so replacing the code's text doesn't last: cover it
 // with a black box instead (found by the first fresh run, which saw the code in every screenshot).
 const cover = (p) => p.evaluate((code) => {
@@ -179,6 +185,9 @@ for (const [n, st] of s.steps.entries()) {
 }
 const errs = dev.flatMap((d) => d.errors.map((e) => `device ${d.i}: ${e}`));
 if (errs.length) facts.points.push({ step: 'all', check: 'page errors', expected: 'none', actual: errs.join(' | '), state: 'fail' });
+// the stand-in refused something or a page reached Supabase: this run can't vouch for the build, never a pass
+if (hub?.problems.length) facts.points.push({ step: 'all', check: 'room stand-in', expected: 'no request to Supabase and nothing the stand-in refused', actual: hub.problems.join(' | '), state: 'stop', why: `the room server's stand-in: ${hub.problems.slice(0, 3).join(' | ')}` });
+if (hub) facts.roomMessages = hub.counts();
 facts.verdict = verdict(facts.points);
 facts.finished = new Date().toISOString();
 writeFileSync(join(OUT, 'facts.json'), JSON.stringify(facts, null, 1));

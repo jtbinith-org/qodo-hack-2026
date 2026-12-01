@@ -1,6 +1,7 @@
-# Runs the unit tests on every PR into main. The two-browser test isn't run here: it uses the real
-# Supabase project, and running it on every push took heap past the free plan's 2 million Realtime
-# messages a month (29 Nov). It runs by hand, once per PR, until it has a local stand-in for the room server.
+# Runs `npm test` on every PR into main: the unit tests, then the two-browser test (direct and relay) against
+# the room server's stand-in (scripts/room-stand-in.mjs, #180), which runs inside the test and uses no Supabase
+# messages. It never runs the live room server: on 29 Nov CI running the two-browser test against it on
+# every push took heap past the free plan's 2 million Realtime messages a month. The live run is by hand, once per PR.
 # The "protect main" ruleset makes the `npm test` job a required check, so a PR can't merge red (#34).
 # Read-only: it needs no secrets, so it runs the same for PRs from forks.
 name: Tests
@@ -22,7 +23,7 @@ jobs:
   test:
     name: npm test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30   # unit tests, then direct and relay browser runs (about 10 min), with room for one re-run
     # the same image the factory's runner tests in (agent-watch.mjs), matching package.json's playwright
     container: mcr.microsoft.com/playwright:v1.64.1-noble
     steps:
@@ -31,3 +32,7 @@ jobs:
           persist-credentials: false   # no GitHub token left in the folder (#197)
       - run: npm ci
       - run: npm run test:unit
+      # The two-browser test has a known flaky step (#100, #178). One re-run, with a warning on the run
+      # when it was needed, so a flake shows up but doesn't block a merge. Two failures still fail.
+      - run: |
+          npm run test:browsers || { echo "::warning::the two-browser test failed once and was re-run (flaky, see #100 and #178)"; npm run test:browsers; }

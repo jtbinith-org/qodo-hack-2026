@@ -7,6 +7,7 @@
     "serve": "node tests/serve.mjs",
     "test:unit": "node --test --test-timeout=60000 tests/*.test.mjs",
     "test:browsers": "node tests/two-browser.mjs && node tests/two-browser.mjs --relay",
+    "test:browsers:live": "node tests/two-browser.mjs --live && node tests/two-browser.mjs --live --relay",
     "test": "npm run test:unit && npm run test:browsers"
   },
   "devDependencies": {

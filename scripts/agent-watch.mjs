@@ -537,7 +537,7 @@ function deviceCheck(n, s) {
   // runner's own copy of the checker (from main) is put in the worktree's .agent/ just for the run.
   const sha = head(s), out = join(HOME, 'logs', `${n}-${s.runs}-device-${sha.slice(0, 7)}`), rc = join(s.dir, '.agent', 'runner-check');
   rmSync(rc, { recursive: true, force: true }); mkdirSync(rc, { recursive: true });
-  for (const f of ['group-check.mjs', 'group-check-lib.mjs']) cpSync(join(MAIN, 'scripts', f), join(rc, f));
+  for (const f of ['group-check.mjs', 'group-check-lib.mjs', 'room-stand-in.mjs']) cpSync(join(MAIN, 'scripts', f), join(rc, f));
   writeFileSync(join(rc, 'scenario.json'), raw);
   const r = spawnSync(SANDBOX, ['node', join(rc, 'group-check.mjs'), '--app', s.dir, '--scenario', join(rc, 'scenario.json'), '--out', join(rc, 'out')], { cwd: s.dir, encoding: 'utf8', timeout: LIMITS.deviceRunMin * 60000, killSignal: 'SIGKILL' });
   const said = ((r.stdout || '') + (r.stderr || '')).trim();
