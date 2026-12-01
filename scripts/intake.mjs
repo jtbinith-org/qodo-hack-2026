@@ -58,8 +58,9 @@ function upsertComment(n, body) {
 function decisionsIssue() {
   const found = openIssues(L.decisions).find((i) => i.user.login === OWNER);
   if (found) return found;
-  write('create the Decisions issue', () => gh('issue', 'create', '-R', REPO, '--title', 'Decisions needed (intake lane)', '--label', L.decisions, '--body', renderDecisions({})));
-  return DRY ? { number: 0, body: renderDecisions({}) } : openIssues(L.decisions).find((i) => i.user.login === OWNER);
+  const url = write('create the Decisions issue', () => gh('issue', 'create', '-R', REPO, '--title', 'Decisions needed (intake lane)', '--label', L.decisions, '--body', renderDecisions({})));
+  // read back by the number GitHub gave it: a label search can lag behind a new issue (first run, 1 Dec)
+  return DRY ? { number: 0, body: renderDecisions({}) } : ghJson('api', `repos/${REPO}/issues/${/\/issues\/(\d+)/.exec(url)[1]}`);
 }
 const readLog = (d) => readDecisions(d.body, (d.number ? comments(d.number) : []).map((c) => ({ user: c.user.login, body: c.body })), OWNER);
 const saveLog = (d, log) => { const body = renderDecisions(log); if (body !== d.body) write('update the Decisions issue', () => gh('issue', 'edit', String(d.number), '-R', REPO, '--body', body)); d.body = body; };
