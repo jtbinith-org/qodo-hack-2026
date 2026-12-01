@@ -1428,3 +1428,28 @@ test('raising a found-by ticket never stops a run: a GitHub error is logged and 
   assert.match(body, /try \{/);
   assert.match(body, /catch \(e\) \{[^}]*event\(n, `found-by: factory: couldn't raise/);
 });
+
+// Qodo on #228
+test('#228: a local-review dispute is shown as checked again by the PR review, never as keeping the gate red', () => {
+  const [l] = lib.disputedLines?.([dsp({ kind: 'local', title: 'Only local' })]) ?? [];
+  assert.match(l ?? '', /Only local/); assert.match(l ?? '', /Qodo's PR review checks it again/); assert.doesNotMatch(l ?? '', /confirm or dismiss/);
+  const stopFn = runnerSrc().match(/function stop\(n, s, label, why\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(stopFn, /disputedLines\(\(s\.disputed \|\| \[\]\)\.filter\(\(d\) => d\.kind === 'pr'\), s\.head\)/);   // the "keeps qodo-gate red" list is the PR review's only
+});
+test('#228: after I dismiss the disputed findings, the done message says how to post the gate again', () => {
+  assert.match(lib.readyLine?.(12, { disputed: [{}] }) ?? '', /node scripts\/qodo-gate\.mjs 12 --post/);
+});
+test('#228: a found-by ticket is never labelled triage by the runner: I add triage myself before intake builds it', () => {
+  const src = runnerSrc(), i = src.indexOf('function raiseFound('), body = src.slice(i, src.indexOf('\n}\n', i));
+  assert.doesNotMatch(body, /'--label', 'triage'/);
+  assert.match(lib.foundBody?.({ ticket: 3, title: 't', what: 'w', evidence: 'e', why: 'y' }) ?? '', /Label it `triage`/);
+});
+test('#228: the skill asks for proposed rule or skill changes under their own heading, which the runner reads', () => {
+  const skill = readFileSync(new URL('../.claude/skills/work-ticket/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /under a \*\*Proposed rule or skill changes\*\* heading/);
+  assert.equal(lib.reportNotes('**Proposed rule or skill changes**\n- Add a rule for X\n')[0]?.kind, 'rule');
+});
+test('#228 (Low): a restarted Wisdom check never reads the last attempt\'s result', () => {
+  const src = runnerSrc(), w = src.slice(src.indexOf('function wisdomCheck('), src.indexOf("agent(n, s, 'wisdom'"));
+  assert.match(w, /rmSync\(join\(s\.dir, '\.agent', 'wisdom\.json'\), \{ force: true \}\)/);
+});
