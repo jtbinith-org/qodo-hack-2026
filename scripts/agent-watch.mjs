@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -877,6 +877,22 @@ function continueRun(n, s) {
   }
 }
 
+// From the run's worktree on its base: the Wisdom check (or its skip after intake), then the work agent.
+// A pickup starts here, and so does an /agent retry on a run that stopped before any code.
+function startWork(n, s) {
+  s.proofs = []; s.designAssumptions = null; save(n, s);   // nothing kept from an earlier start
+  // the intake lane already checked this ticket against main: no second Wisdom check (1 Dec)
+  const ic = issueComments(n);
+  if (skipBuildWisdom({ comments: ic, n, owner: OWNER, body: issue(n).body, base: s.base })) {
+    // the agent's Wisdom notes are the intake check itself: its corrections and what it couldn't verify (Qodo on #226)
+    putAgentFile(s, 'wisdom.md', `# The intake lane's check of #${n} (Codebase Wisdom against main ${s.base.slice(0, 7)}, and two independent scorers)\n\n${ic.filter((c) => c.user.login === OWNER && c.body.startsWith(`<!-- intake:${n}`)).at(-1).body.replace(/^<!--[^>]*-->\n/, '')}\n`);
+    event(n, 'Wisdom check skipped: the intake lane checked this ticket on this main commit');
+    s.proofs = [...(s.proofs || []), `**Ticket checked by the intake lane** before any code, on main \`${s.base.slice(0, 7)}\`: Codebase Wisdom and two independent scorers (its intake comment on #${n}). Its decisions are in the Decisions issue.`]; save(n, s);
+  }
+  else wisdomCheck(n, s);
+  agent(n, s, 'work', `Work ticket #${n} using the skill at .claude/skills/work-ticket/SKILL.md. This is an unattended run: follow its "Unattended runs" section. The ticket is in .agent/ticket.md.`);
+}
+
 // ---- one step per tick ----
 let current = null;
 try {
@@ -925,7 +941,10 @@ try {
     freshTicket(n, s);   // its claims aren't checked again here: #150 (the run's worktree is the feature branch, not main)
     const has = issue(n).labels.map((l) => l.name);
     setLabels(n, [L.working], [L.help, L.manual].filter((l) => has.includes(l)));
-    event(n, `resumed by /agent retry on the ticket: checking ${s.branch} again from where it stopped`); notify(`#${n}: resuming on your /agent retry`);
+    // no code since the base (it stopped in its Wisdom check, say): start again from the beginning (1 Dec)
+    const restart = retryRestarts(s, head(s));
+    event(n, `resumed by /agent retry on the ticket: ${restart ? `no commits on ${s.branch} yet, so starting again from the beginning` : `checking ${s.branch} again from where it stopped`}`); notify(`#${n}: resuming on your /agent retry`);
+    if (restart) startWork(n, s);
     checkAndPush(n, s, 'owner retry on the ticket');
     continueRun(n, s);
     process.exit(0);
@@ -959,16 +978,7 @@ try {
     symlinkSync(join(MAIN, 'node_modules'), join(s.dir, 'node_modules'));
     s.base = head(s); save(n, s);
     freshTicket(n, s);
-    // the intake lane already checked this ticket against main: no second Wisdom check (1 Dec)
-    const ic = issueComments(n);
-    if (skipBuildWisdom({ comments: ic, n, owner: OWNER, body: issue(n).body, base: s.base })) {
-      // the agent's Wisdom notes are the intake check itself: its corrections and what it couldn't verify (Qodo on #226)
-      putAgentFile(s, 'wisdom.md', `# The intake lane's check of #${n} (Codebase Wisdom against main ${s.base.slice(0, 7)}, and two independent scorers)\n\n${ic.filter((c) => c.user.login === OWNER && c.body.startsWith(`<!-- intake:${n}`)).at(-1).body.replace(/^<!--[^>]*-->\n/, '')}\n`);
-      event(n, 'Wisdom check skipped: the intake lane checked this ticket on this main commit');
-      s.proofs = [...(s.proofs || []), `**Ticket checked by the intake lane** before any code, on main \`${s.base.slice(0, 7)}\`: Codebase Wisdom and two independent scorers (its intake comment on #${n}). Its decisions are in the Decisions issue.`]; save(n, s);
-    }
-    else wisdomCheck(n, s);
-    agent(n, s, 'work', `Work ticket #${n} using the skill at .claude/skills/work-ticket/SKILL.md. This is an unattended run: follow its "Unattended runs" section. The ticket is in .agent/ticket.md.`);
+    startWork(n, s);
     checkAndPush(n, s, 'first push');
     continueRun(n, s);
     break;

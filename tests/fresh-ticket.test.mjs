@@ -22,10 +22,10 @@ test('the first pickup and both ways of reopening a run write the ticket afresh,
   for (const p of PATHS) {
     const code = reopenPath(p);
     assert.match(code, /freshTicket\(n, s\)/, p);
-    assert.ok(code.indexOf('freshTicket(n, s)') < code.search(/continueRun\(n, s\)|checkAndPush\(n, s/), `${p}: before the agent runs`);
+    assert.ok(code.indexOf('freshTicket(n, s)') < code.search(/continueRun\(n, s\)|checkAndPush\(n, s|startWork\(n, s\)/), `${p}: before the agent runs`);
   }
   const s = src(), pick = s.slice(s.indexOf("const ready = openTickets(L.ready)"));
-  assert.ok(pick.indexOf('freshTicket(n, s)') >= 0 && pick.indexOf('freshTicket(n, s)') < pick.indexOf("wisdomCheck(n, s)"));
+  assert.ok(pick.indexOf('freshTicket(n, s)') >= 0 && pick.indexOf('freshTicket(n, s)') < pick.indexOf('startWork(n, s)'));   // the Wisdom check is in startWork
 });
 test('a stale copy of the ticket is never written: the pickup has no inline ticket.md of its own', () => {
   const s = src();

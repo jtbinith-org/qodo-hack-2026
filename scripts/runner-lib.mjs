@@ -331,6 +331,9 @@ export function resumePlan(s, asks, limits, { openPr = null } = {}) {
   if (openPr) return 'wait';
   return (s.retryRounds || 0) >= limits.retryRounds ? 'limit' : 'resume';
 }
+// A resumed run with no commits since its base stopped before any code (in its Wisdom check, say): it
+// starts again from the beginning, as a pickup does, rather than checking a branch with nothing on it (1 Dec)
+export const retryRestarts = (s, headSha) => !!s?.base && !s.head && headSha === s.base;
 
 // An incomplete Qodo review of the head is accepted as complete only when Qodo's own stated reason,
 // in its review comment for this head, is exactly that it couldn't verify the local findings (every
