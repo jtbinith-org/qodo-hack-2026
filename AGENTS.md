@@ -103,6 +103,11 @@ Builders follow these rules. Reviewers flag any change that breaks one, even if 
 
 ### The factory
 
+**8. Stop only for what's mine to decide** (the Decide-and-Log Rule)
+- **Rule:** an agent stops only when the acceptance can't be observed or contradicts these rules or the PRD, for a must-ask choice the ticket doesn't settle (what users see, security or privacy, data loss, money or quota, message format, scope), for an open blocker or a file it may not edit, or for a bug that doesn't reproduce. Everything else it decides and lists under Assumptions in the PR, where I correct it.
+- **Why:** "the agent stopped instead of guessing" was the biggest cause of stops left after the runner's false alarms (8 of about 50, 13–30 Nov).
+- **Checked by:** the work-ticket skill's table (step 1); in review, any stop for something the table says to decide.
+
 **7. The runner trusts what GitHub shows, not its own notes** (the Fresh Read Rule)
 - **Rule:** the runner decides from what GitHub shows now, all of it: every page of comments, events and labels, read with `allPages`. What it saves between runs (counts, markers like `lastAsk` and `pushedAt`, local files like `<n>-pr-body.md`) is only a note. When a note and GitHub disagree, GitHub wins. Nothing is marked posted, read or done until GitHub shows it happened.
 - **Where:** `scripts/agent-watch.mjs` and `scripts/runner-lib.mjs`: every read of tickets, PRs, comments, events and labels, and everything the runner saves about them. Rule 3 covers the same idea in `web/`.

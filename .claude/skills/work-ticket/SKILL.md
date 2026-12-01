@@ -13,10 +13,14 @@ You get an issue number. Read the ticket from GitHub with `gh issue view`, never
 - Run `gh issue list --state open --limit 50`, then `gh issue view <N> --json number,title,url,state,labels,author,body,comments`. Use `--json`: the plain `--comments` form fails on this repo with a classic-projects error.
 - Start your report with the ticket's title, link and acceptance, copied from that output.
 - Read its PRD row in `docs/PRD.md` and its threat rows in `docs/THREAT-MODEL.md`.
-- Stop and report instead of guessing if:
-  - the acceptance has no result you can observe
-  - it contradicts AGENTS.md or the PRD
-  - any issue listed by `gh api repos/{owner}/{repo}/issues/<N>/dependencies/blocked_by` is still open
+- Stop or decide (1 Dec: "stopped instead of guessing" was the factory's biggest cause of stops left):
+
+| Stop and report | Decide, and list it under **Assumptions** |
+|---|---|
+| The acceptance has no result you can observe, or contradicts AGENTS.md or the PRD | Anything the ticket doesn't say that isn't on the must-ask list: names, structure, which helper, edge cases the acceptance implies |
+| A must-ask choice the ticket and its Decisions don't settle: what users see, security or privacy (heap's security rules), data loss or anything hard to undo, money or quota, message format, going beyond the acceptance | A statement in the ticket that's slightly off (a line, a count, a name): go by the code, and say so |
+| A blocker listed by `gh api repos/{owner}/{repo}/issues/<N>/dependencies/blocked_by` is still open, or the change needs a file you may not edit | A test this branch didn't write fails: don't fix it or decide whose it is; say so in the report (unattended, the runner checks it on main itself) |
+| A bug the ticket describes doesn't reproduce, and the ticket gives nothing more to try | |
 
 ## 2. Start
 - Review changes from the last ticket must be merged first. If `gh pr list --state open` shows another ticket's PR, stop and say so.
@@ -98,10 +102,10 @@ When the prompt says this is an unattended run, `scripts/agent-watch.mjs` starte
 - You're already on your branch (`agent/<N>-…`) in your own worktree, and the card is already In Progress. Skip step 2.
 - Don't push, open a PR, comment or change labels: you can't, and the script checks afterwards. It pushes after its own `npm test` and its own check that each `test:` commit fails on its own. A `test:` commit changes only `tests/`.
 - Never change `package.json`, `scripts/`, `.claude/`, `.github/`, `AGENTS.md` or `.gitignore`. The script stops the run if you do.
-- To stop instead of guessing (step 1), write why to `.agent/stop.md` and end. Don't commit anything under `.agent/`.
+- Stop only for the left column of step 1's table: write why to `.agent/stop.md` and end. For everything else, decide and list it under **Assumptions**. Don't commit anything under `.agent/`.
 - Run the tests with exactly one of these: `npm test`, `npm run test:unit`, `npm run test:browsers`, `node --test tests/<file>`, `node tests/two-browser.mjs` or `node tests/two-browser.mjs --relay`. Add nothing: no `2>&1`, no pipes into `tail`, `grep` or `head`, no `cd … &&`. Anything else needs approval nobody can give. The output comes back to you whole.
 - If the runner's own `npm test` fails, its last 150 lines are in `.agent/test-output.txt`. Find the step that failed there before deciding whether this branch caused it.
-- You can't run either Day 13 skill here: both need git worktrees, browsers and the internet, which this run doesn't allow. So: if a browser step this branch didn't write fails, don't fix it and don't decide whose it is. Stop, and say in `.agent/stop.md` that the owner should run **flake-or-regression**, with the signature to use (the failing line, quoted code only, no line number). For an `area: ui` or `area: sharing` ticket, write `.agent/scenario.json` for the **group-device-check** skill, following `.claude/skills/group-device-check/references/scenario.md`. Every expected text must be quoted in the ticket (numbers may change, as the skill says): the runner refuses anything else. List what you can't check under `"notChecked"`. The runner runs the check after `npm test`. A FAIL comes back to you in `.agent/device-check.txt`: fix the code, never the expected text.
+- You can't run either Day 13 skill here: both need git worktrees, browsers and the internet, which this run doesn't allow. So: if a test this branch didn't write fails, don't fix it and don't decide whose it is, and don't stop either. Say which in `.agent/report.md`: the runner runs it on main itself, and if main fails the same way the run goes on; if not, the owner runs **flake-or-regression**. For an `area: ui` or `area: sharing` ticket, write `.agent/scenario.json` for the **group-device-check** skill, following `.claude/skills/group-device-check/references/scenario.md`. Every expected text must be quoted in the ticket (numbers may change, as the skill says): the runner refuses anything else. List what you can't check under `"notChecked"`. The runner runs the check after `npm test`. A FAIL comes back to you in `.agent/device-check.txt`: fix the code, never the expected text.
 - Write the PR title to `.agent/pr-title.txt` (Conventional Commits) and the PR description to `.agent/pr-body.md`, from `.github/pull_request_template.md`.
 - Write your report to `.agent/report.md`. Add an **Assumptions** section: anything you decided that the ticket didn't say. Put proposed rule or skill changes there too, as in step 7. Nobody can approve them during the run.
 - In step 7 the review is in `.agent/review.md`: the gate's list (what to fix, which Lows to flag), Qodo's open findings and comments, and any `/agent` comment from jtbinith. It holds nothing from anyone else. Update `.agent/report.md` (with the gate report) and `.agent/pr-body.md` with what you did.
