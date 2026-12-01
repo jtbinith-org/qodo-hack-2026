@@ -1178,3 +1178,38 @@ test('Qodo on #222 (4): the fallback\'s green is kept only while the PR review i
 test('Qodo on #222 (5): only a complete local review is kept for the head, so a retry after a Qodo hiccup runs it again', () => {
   assert.match(runnerSrc(), /\['done', 'fix'\]\.includes\(s\.fallbackLocal\?\.g\?\.state\)/);
 });
+
+// Factory v3, the intake lane (#217): every ticket is checked before any code. Read-only, so it runs
+// while a build is going. Clean tickets go straight to ready-for-agent; open questions wait for me in
+// one Decisions issue, each with a recommended answer, and an answer is never asked for twice.
+const sc = (o = {}) => ({ clarity: 0, acceptance: 0, size: '1-4h', independent: true, ...o });
+test('intake: the worse of the two scorers counts, and a ticket is ready only when every line passes', () => {
+  assert.equal(lib.intakeVerdict?.({ a: sc(), b: sc(), wrong: [], open: [], prdConflicts: [] }).state, 'ready');
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc({ clarity: 2 }), wrong: [], open: [], prdConflicts: [] }).state, 'not-ready', 'one scorer says vague');
+  assert.equal(lib.intakeVerdict({ a: sc({ size: '>4h' }), b: sc(), wrong: [], open: [], prdConflicts: [] }).state, 'split');
+  assert.equal(lib.intakeVerdict({ a: sc({ independent: false }), b: sc(), wrong: [], open: [], prdConflicts: [] }).state, 'not-ready');
+});
+test('intake: wrong facts, open questions or a PRD conflict mean it needs me, never ready', () => {
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc(), wrong: [{ claim: 'x' }], open: [], prdConflicts: [] }).state, 'not-ready');
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc(), wrong: [], open: [{ question: 'q' }], prdConflicts: [] }).state, 'needs-decision');
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc(), wrong: [], open: [], prdConflicts: [{ prd: 'C3', why: 'x' }] }).state, 'needs-decision');
+});
+test('intake: ICE priority is impact x confidence x ease, from the rubric', () => {
+  assert.equal(lib.iceScore?.({ impact: 3, verdict: 'ready', size: '15m-1h' }), 27);
+  assert.equal(lib.iceScore({ impact: 2, verdict: 'needs-decision', size: '1-4h' }), 8);
+  assert.equal(lib.iceScore({ impact: 1, verdict: 'not-ready', size: '>4h' }), 1);
+});
+test('decisions: open ones are tick boxes with a number and a recommended answer; ticked or /decide answers are read back', () => {
+  const body = lib.renderDecisions?.({ open: [{ id: 14, tickets: [169, 168], question: 'Fast pings with no taps?', recommended: 'Yes, up to JOIN_MAX' }], answered: [{ id: 3, tickets: [71], question: 'Who can share?', answer: 'Any holder', how: 'accepted' }] });
+  assert.match(body, /- \[ \] \*\*D-14\*\* \(#169, #168\) Fast pings with no taps\? → Recommended: Yes, up to JOIN_MAX/);
+  assert.match(body, /\*\*D-3\*\* \(#71\) Who can share\? → \*\*Any holder\*\*/);
+  const ticked = body.replace('- [ ] **D-14**', '- [x] **D-14**');
+  const read = lib.readDecisions?.(ticked, [{ user: 'jtbinith', body: '/decide D-14: no, calm at once' }, { user: 'someone', body: '/decide D-3: mine' }], 'jtbinith');
+  assert.deepEqual(read.answered.map((d) => [d.id, d.answer, d.how]), [[3, 'Any holder', 'accepted'], [14, 'no, calm at once', 'decided']], 'my /decide wins over the tick; nobody else\'s counts');
+  assert.deepEqual(read.open, []);
+});
+test('intake comment: one table of the rubric, then what needs me, in plain words', () => {
+  const c = lib.intakeComment?.({ n: 169, verdict: { state: 'needs-decision', why: ['1 open question'] }, a: sc(), b: sc({ acceptance: 1 }), ice: 8, wrong: [{ claim: 'openJoin is at :2398', correction: 'it is at :2527' }], open: [{ id: 14, question: 'q?', recommended: 'r' }], reused: [{ id: 3, question: 'Who?', answer: 'Any holder' }], prdConflicts: [], held: 12 });
+  assert.match(c, /^<!-- intake:169 -->/); assert.match(c, /\*\*Intake: needs your decision\*\*/);
+  assert.match(c, /D-14/); assert.match(c, /D-3.*Any holder/); assert.match(c, /openJoin is at :2398/); assert.match(c, /priority 8/);
+});
