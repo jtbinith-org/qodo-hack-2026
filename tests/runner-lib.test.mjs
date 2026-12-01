@@ -499,7 +499,7 @@ test('the red check runs the browser tests even when the unit tests fail', () =>
   const red = src.match(/function proveRed[\s\S]*?\n\}/)?.[0] || '';
   assert.match(red, /npmTest\(dir, \{ bothSuites: true \}\)/);
   const npm = src.match(/function npmTest[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(npm, /test:unit; u=\$\?; node tests\/two-browser\.mjs; d=\$\?; node tests\/two-browser\.mjs --relay; r=\$\?/);
+  assert.match(npm, /test:unit; u=\$\?; echo "#suite direct"; node tests\/two-browser\.mjs; d=\$\?; echo "#suite relay"; node tests\/two-browser\.mjs --relay; r=\$\?/);   // with #221's suite markers
 });
 
 // The blind review of #110 (0c967b8): its repro, copied from .agent/blind/relay-hidden.test.mjs

@@ -570,18 +570,32 @@ export const agentBranchNames = (out) => String(out || '').split('\n').map((l) =
 // can't change the newest agent PR, while an agent opening one does
 export const newestAgentPr = (prs) => Math.max(0, ...agentPrs(prs).map((p) => p.number));
 
-// Is a red `npm test` this branch's, or was main already red (factory v3, #217)? #61, #96 and #71
-// stopped on steps already failing on main. A failing line's signature drops what varies between
-// runs and files (durations, line numbers, wait lengths). Unit failures must match main exactly. A
-// browser line that doesn't match, while main's browser suite is red too, can't be judged ('main-red').
+// Is a red `npm test` this branch's, or was main already red the same way (factory v3, #217)?
+// #61, #96 and #71 stopped on steps already failing on main. Each failure is matched with its suite
+// (unit, or the direct or relay browser run, from the runner's `#suite` markers) and, for a unit test,
+// its assertion. Durations, line numbers and wait lengths are dropped. Only failures that main has too
+// excuse the branch: a different failure on main never does (Qodo on #221).
 export const failSignature = (l) => String(l).replace(/\s*\(\d+(\.\d+)?ms\)/g, '').replace(/\.(m?js):\d+(:\d+)?/g, '.$1').replace(/after \d+ s/g, 'after N s').trim();
-const isBrowserLine = (l) => /^FAIL /.test(String(l).trim());
-export function redOnMain(branchFails, mainRuns) {
-  const red = (mainRuns || []).filter((r) => !r.ok);
-  if (!red.length || !(branchFails || []).length) return 'new';
-  const onMain = new Set(red.flatMap((r) => r.fails.map(failSignature)));
-  const fresh = branchFails.filter((l) => !onMain.has(failSignature(l)));
-  if (!fresh.length) return 'pre-existing';
-  const mainBrowserRed = red.some((r) => r.fails.some(isBrowserLine));
-  return fresh.every(isBrowserLine) && mainBrowserRed ? 'main-red' : 'new';
+export function failSignatures(out) {
+  const lines = String(out || '').split('\n'), sigs = new Set();
+  let suite = 'unit';
+  lines.forEach((l, i) => {
+    const m = /^#suite (\w+)/.exec(l);
+    if (m) suite = m[1];
+    else if (/^FAIL /.test(l)) sigs.add(`${suite}: ${failSignature(l)}`);
+    else if (/^✖ /.test(l) && !/^✖ failing tests/.test(l)) {
+      const why = lines.slice(i + 1, i + 4).find((x) => /Error/.test(x)) || '';
+      sigs.add(`${suite}: ${failSignature(l)} | ${failSignature(why)}`);
+    }
+  });
+  if (!sigs.size) {   // a crash or a timeout with no failing line: its last line stands for it
+    const last = lines.map((l) => l.trim()).filter((l) => l && !/^#suite /.test(l)).at(-1);
+    if (last) sigs.add(`${suite}: crash: ${failSignature(last)}`);
+  }
+  return [...sigs];
+}
+export function redOnMain(branchOut, mainRuns) {
+  const branch = failSignatures(branchOut);
+  const onMain = new Set((mainRuns || []).filter((r) => !r.ok).flatMap((r) => failSignatures(r.out)));
+  return branch.length && branch.every((x) => onMain.has(x)) ? 'pre-existing' : 'new';
 }

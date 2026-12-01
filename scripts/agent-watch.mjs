@@ -156,7 +156,7 @@ const footprint = (s) => JSON.stringify({
   prs: newestAgentPr(ghJson('pr', 'list', '-R', REPO, '--state', 'all', '--limit', '100', '--json', 'number,headRefName')),
 });
 // an open agent PR's number, or null: one ticket builds at a time, but my own PRs don't count (#217)
-const openAgentPr = () => agentPrs(ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '100', '--json', 'number,headRefName'))[0]?.number || null;
+const openAgentPr = () => agentPrs(ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1000', '--json', 'number,headRefName'))[0]?.number || null;   // every open PR (Qodo on #221)
 
 // ---- the agent: no GitHub, no MCP, no user settings; only file tools, tests and local git ----
 const AGENT_SETTINGS = join(HOME, 'agent-settings.json'), BIN = join(HOME, 'bin'), SANDBOX = join(HOME, 'sandbox.sh');
@@ -259,7 +259,10 @@ function mainTestRuns(n) {
   } finally { rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN }); }
 }
 function npmTest(dir, { bothSuites = false } = {}) {
-  const args = bothSuites ? ['sh', '-c', 'npm run test:unit; u=$?; node tests/two-browser.mjs; d=$?; node tests/two-browser.mjs --relay; r=$?; exit $((u | d | r))'] : ['npm', 'test'];
+  // `npm test` (unit && direct && relay), with a `#suite` line before each browser run so a failure is
+  // matched with its suite (redOnMain). bothSuites runs all three whatever the others do
+  const args = bothSuites ? ['sh', '-c', 'npm run test:unit; u=$?; echo "#suite direct"; node tests/two-browser.mjs; d=$?; echo "#suite relay"; node tests/two-browser.mjs --relay; r=$?; exit $((u | d | r))']
+    : ['sh', '-c', 'npm run test:unit && echo "#suite direct" && node tests/two-browser.mjs && echo "#suite relay" && node tests/two-browser.mjs --relay'];
   const r = spawnSync(SANDBOX, args, { cwd: dir, encoding: 'utf8', timeout: LIMITS.testRunMin * 60000 });
   const out = (r.stdout || '') + (r.stderr || '');
   return { ok: r.status === 0 && !/^FAIL /m.test(out), out, fails: out.split('\n').filter((l) => /^FAIL |^✖ |AssertionError/.test(l)) };
@@ -545,6 +548,8 @@ function deviceCheck(n, s) {
 
 function checkAndPush(n, s, why, { ownerRound = false } = {}) {
   if (!s.pr && s.head && head(s) === s.head) return openPr(n, s, why);   // pushed before, but no PR yet: finish opening it
+  // the machine, browser image included, is ready before any test run, a resumed run's too (Qodo on #221)
+  const m = machineCheck(); if (!m.ok) { const e = new Stop(m.why); e.unfinished = true; throw e; }
   for (let attempt = 1; ; attempt++) {
     if (agentFile(s, 'stop.md')) throw new Stop('The agent stopped instead of guessing:\n\n' + agentFile(s, 'stop.md'));
     if (head(s) === (s.head || s.base)) throw new Stop('The agent made no new commits.');
@@ -561,11 +566,11 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (t.ok) break;
     // red on main too? Then it isn't this branch's: carry on, with both lists in the PR for me (#217)
     const onMain = mainTestRuns(n, t);
-    const verdict = redOnMain(t.fails, onMain);
+    const verdict = redOnMain(t.out, onMain);
     if (verdict !== 'new') {
       const lines = (r) => (r.fails.length ? r.fails : r.out.trim().split('\n').slice(-3)).slice(0, 5).join('\n  ');
-      s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: \`npm test\` is red on main too (${verdict === 'pre-existing' ? 'the same lines' : 'main\'s browser test is red, on other lines'}), so it isn't this branch's.\n  Branch:\n  ${lines(t)}\n  Main (\`${mainHead().slice(0, 7)}\`):\n  ${lines(onMain.find((r) => !r.ok))}`];
-      save(n, s); event(n, `npm test red on main too (${verdict}) at ${head(s).slice(0, 7)}: carrying on, both lists go in the PR`);
+      s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: \`npm test\` is red on main too, with the same failures, so they aren't this branch's.\n  Branch:\n  ${lines(t)}\n  Main (\`${mainHead().slice(0, 7)}\`):\n  ${lines(onMain.find((r) => !r.ok))}`];
+      s.mainRedAt = head(s); save(n, s); event(n, `npm test red on main too, the same failures, at ${head(s).slice(0, 7)}: carrying on, both lists go in the PR`);
       break;
     }
     if (attempt >= LIMITS.testAttempts) throw new Stop(`\`npm test\` still fails after ${attempt} attempts:\n\n${fence(t.fails.join('\n'))}`);
@@ -601,7 +606,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
   const pushed = head(s);
   s.localRounds = 0;   // each push gets its own local fix rounds (Qodo on #107)
   const flakes = s.flakes || []; s.flakes = [];   // shown once, in this push's proof
-  const proof = `**Red → green, checked by the runner** (not the agent) for ${s.head ? s.head.slice(0, 7) : 'main'}..${pushed.slice(0, 7)}:\n${red.join('\n')}\n- \`${pushed.slice(0, 7)}\` (head): \`npm test\` **passes**, direct and relay.\n${localProof}${flakes.length ? `\n${flakes.join('\n')}` : ''}${s.deviceProof ? `\n\n${s.deviceProof}` : ''}`;
+  const proof = `**Red → green, checked by the runner** (not the agent) for ${s.head ? s.head.slice(0, 7) : 'main'}..${pushed.slice(0, 7)}:\n${red.join('\n')}\n- \`${pushed.slice(0, 7)}\` (head): \`npm test\` ${s.mainRedAt === pushed ? '**red, with the same failures as main** (below)' : '**passes**, direct and relay'}.\n${localProof}${flakes.length ? `\n${flakes.join('\n')}` : ''}${s.deviceProof ? `\n\n${s.deviceProof}` : ''}`;
   s.deviceProof = null; s.deviceRounds = 0;
   s.head = pushed; s.pushedAt = s.waitFrom = Date.now(); s.proofs = [...(s.proofs || []), proof];
   return openPr(n, s, why);
