@@ -608,3 +608,12 @@ export function redCommand(files) {
   const unit = (files || []).filter((f) => /^tests\/[^/]+\.test\.mjs$/.test(f));
   return unit.length && unit.length === files.length ? { both: false, args: ['node', '--test', '--test-timeout=60000', ...unit] } : { both: true };
 }
+
+// Qodo's PR review incomplete twice (4 stops, 13–30 Nov): a full Qodo review on this laptop of the
+// PR's whole change stands in (#217). It counts only when it's complete and clean and CI passed; its
+// findings block as a PR review's would. Returns the verdict to use.
+export function fallbackGate({ local, ciOk }) {
+  if (!local || local.state === 'incomplete' || local.state === 'wait') return { state: 'incomplete', why: `the full local review didn't complete either${local?.why ? ` (${local.why})` : ''}` };
+  if (local.state === 'done' && !ciOk) return { state: 'incomplete', why: "CI hasn't passed on the head" };
+  return local;
+}

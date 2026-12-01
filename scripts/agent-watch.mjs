@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -392,6 +392,16 @@ function wisdomCheck(n, s) {
 // the tree is clean here): the code the push makes public a minute later. No complete result stops the run.
 // (On a detached HEAD Qodo can't keep a checkpoint and reports its finding inventory incomplete;
 // the factory's worktree is always on its agent/<N>-… branch, where it is complete.)
+// Qodo's review on this laptop of the PR's whole change, from where it branched off main (#217)
+function fullLocalReview(n, s) {
+  const mergeBase = sh('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: s.dir }), at = head(s);
+  const r = spawnSync(QODO_BIN, ['review', '--base', mergeBase, '--ticket', `https://github.com/${REPO}/issues/${n}`, '--json'], { cwd: s.dir, env: QODO_ENV, encoding: 'utf8', timeout: LIMITS.localReviewMin * 60000, killSignal: 'SIGKILL' });
+  writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-full-local-review.json`), `${r.stdout || ''}\n${r.stderr || ''}`);
+  let out = null; try { out = JSON.parse(r.stdout); } catch { out = { readError: `qodo review exit ${r.status}${r.error ? ' ' + r.error.code : ''}` }; }
+  const g = gateVerdict(localRead(out, at, { status: r.status }), at);
+  event(n, `full local review of ${mergeBase.slice(0, 7)}..${at.slice(0, 7)}: ${g.state}, ${g.blocking?.length ?? 0} High or Medium, ${g.lows?.length ?? 0} Low`);
+  return g;
+}
 function localReview(n, s) {
   const base = s.head || s.base, at = head(s);
   const r = spawnSync(QODO_BIN, ['review', '--base', base, '--ticket', `https://github.com/${REPO}/issues/${n}`, '--json'], { cwd: s.dir, env: QODO_ENV, encoding: 'utf8', timeout: LIMITS.localReviewMin * 60000, killSignal: 'SIGKILL' });
@@ -766,7 +776,16 @@ function continueRun(n, s) {
           if (DRY) { console.log(`DRY RUN would wait for Qodo's new review`); process.exit(0); }
           sleep(LIMITS.reviewPollSec * 1000); continue;
         }
-        throw new Stop(`${g.why}, twice: the runner asked Qodo to review again and the new run was incomplete too (${qodoLatest(s.pr)}). Ask Qodo to review it again, then \`/agent retry\`.`);
+        // a full Qodo review on this laptop of the PR's whole change stands in, with CI green (#217)
+        const f = fallbackGate({ local: fullLocalReview(n, s), ciOk: ciPassed(s.head) });
+        if (f.state === 'incomplete') throw new Stop(`${g.why}, twice: the runner asked Qodo to review again and the new run was incomplete too (${qodoLatest(s.pr)}), and ${f.why}. Ask Qodo to review it again, then \`/agent retry\`.`);
+        if (f.state === 'fix') throw new Stop(`Qodo's PR review was incomplete twice, and the full local review of the PR found ${f.blocking.length} High or Medium: ${listed(f.blocking).join('; ')}. Fix or dismiss them in Qodo, then \`/agent retry\`.`);
+        g = f;
+        if (s.fellBack !== s.head) {
+          s.fellBack = s.head;
+          s.proofs = [...(s.proofs || []), `**Gate checked by a full local Qodo review** on ${s.head.slice(0, 7)}: Qodo's PR review was incomplete twice, so the runner ran \`qodo review\` on the PR's whole change (\`main..${s.head.slice(0, 7)}\`): no open High or Medium, and CI passed. The blind review still runs.`];
+          save(n, s); event(n, `Qodo's PR review of ${s.head.slice(0, 7)} incomplete twice: a full local review stands in, clean`);
+        }
       }
       if (g.state === 'done') {
         // Gate 4: Qodo found nothing open, so a blind reviewer reviews the same head before it's green
