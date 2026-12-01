@@ -104,7 +104,8 @@ Builders follow these rules. Reviewers flag any change that breaks one, even if 
 ### The factory
 
 **8. Stop only for what's mine to decide** (the Decide-and-Log Rule)
-- **Rule:** an agent stops only when the acceptance can't be observed or contradicts these rules or the PRD, for a must-ask choice the ticket doesn't settle (what users see, security or privacy, data loss, money or quota, message format, scope), for an open blocker or a file it may not edit, or for a bug that doesn't reproduce. Everything else it decides and lists under Assumptions in its report and the PR description, where I correct it.
+- **Rule:** an agent stops only for the left column of the work-ticket skill's table (step 1). Everything else it decides and lists under Assumptions in its report and the PR description, where I correct it.
+- **Must ask:** a choice the ticket and its Decisions don't settle is mine when it is about **what users see**, **accessibility**, **security or privacy**, **heap's security rules** (rules 1, 2 and 6), **data loss**, **hard to undo** (deleting data, removing a feature, changing what's stored), **money or quota**, **message format** (a new or changed message between devices, or old and new versions meeting in one heap), **prd conflict** (it contradicts or goes beyond a line of `docs/PRD.md`) or **scope or past decisions** (it grows the ticket or contradicts a logged decision). The runner enforces this list (`MUST_ASK` in `scripts/runner-lib.mjs`) and a test keeps the two the same.
 - **Why:** "the agent stopped instead of guessing" was the biggest cause of stops left after the runner's false alarms (8 of about 50, 13–30 Nov).
 - **Checked by:** the work-ticket skill's table (step 1); in review, any stop for something the table says to decide.
 

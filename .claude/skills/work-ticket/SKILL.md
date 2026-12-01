@@ -13,12 +13,12 @@ You get an issue number. Read the ticket from GitHub with `gh issue view`, never
 - Run `gh issue list --state open --limit 50`, then `gh issue view <N> --json number,title,url,state,labels,author,body,comments`. Use `--json`: the plain `--comments` form fails on this repo with a classic-projects error.
 - Start your report with the ticket's title, link and acceptance, copied from that output.
 - Read its PRD row in `docs/PRD.md` and its threat rows in `docs/THREAT-MODEL.md`.
-- Stop or decide (1 Dec: "stopped instead of guessing" was the factory's biggest cause of stops left):
+- Stop or decide (AGENTS.md rule 8):
 
 | Stop and report | Decide, and list it under **Assumptions** |
 |---|---|
 | The acceptance has no result you can observe, or contradicts AGENTS.md or the PRD | Anything the ticket doesn't say that isn't on the must-ask list: names, structure, which helper, edge cases the acceptance implies |
-| A must-ask choice the ticket and its Decisions don't settle: what users see, security or privacy (heap's security rules), data loss or anything hard to undo, money or quota, message format, going beyond the acceptance | A statement in the ticket that's slightly off (a line, a count, a name): go by the code, and say so |
+| A choice on AGENTS.md rule 8's must-ask list that the ticket and its Decisions don't settle | A statement in the ticket that's slightly off (a line, a count, a name): go by the code, and say so |
 | A blocker listed by `gh api repos/{owner}/{repo}/issues/<N>/dependencies/blocked_by` is still open, or the change needs a file you may not edit | |
 | A bug the ticket describes doesn't reproduce, and the ticket gives nothing more to try | |
 | A test fails only on this branch and you can find no cause in it, or flake-or-regression is inconclusive | |
@@ -59,7 +59,7 @@ A test this branch didn't write fails: step 4 says how to find whose it is (unat
 Started separately, for example "handle the review of #N".
 - Read the findings: `gh pr view <PR> --json comments,reviews` for Qodo's summary and `gh api repos/{owner}/{repo}/pulls/<PR>/comments` for inline comments. Use `--json`: the plain `--comments` form fails here and can print nothing while still exiting 0.
 - For each Qodo finding, note its type and severity (see **Quality gate**) and say whether it is valid, wrong or out of scope, checked against the code and the ticket. Note anything the ticket asked for that the review didn't check.
-- Fix the findings the gate says to fix, test first: a `test:` commit, then a `fix:` commit, for each finding. Don't fix Lows: flag them. Rerun `npm test`. Stop before pushing, as in step 6.
+- Fix what the **Quality gate** says to fix, test first: a `test:` commit, then a `fix:` commit, for each finding. Rerun `npm test`. Stop before pushing, as in step 6.
 - End with the gate report (see **Quality gate**).
 - Say whether the ticket itself was wrong.
 - Decide whether a finding calls for a rule in AGENTS.md, a change to this skill or more context for the reviewer. Propose the exact wording in your report. Don't make the change yourself. Only the user approves it. It goes in its own PR (never in a ticket's PR). It merges before the next ticket starts.
@@ -93,24 +93,22 @@ then **Low findings for jtbinith**, then **Gate met: yes / no**, and why.
 
 In an unattended run the runner checks this gate itself, from Qodo's stored review of the PR head (not from your report). It marks the run done only when no High or Medium is open and the review of the head is complete.
 
-If `npm test` fails, the runner runs it once more on the same commit before telling the agent: a second pass is recorded on the PR as flaky (#100). An incomplete Qodo review is asked for again once per head before the run stops. A run that stopped before its first push resumes on the owner's `/agent retry` on the ticket.
-
 The same check is a command for any PR: `node scripts/qodo-gate.mjs <PR> --post` posts it as the `qodo-gate` commit status on the head. The `protect main` ruleset requires `qodo-gate` and `npm test` (CI) to pass before a PR merges. A new push has no status yet, so it's blocked until the gate is checked again.
 
 The gate is in this skill, not in AGENTS.md: Qodo reads AGENTS.md as review rules, so a gate there would change what the reviewer flags.
 
 ## Unattended runs
 When the prompt says this is an unattended run, `scripts/agent-watch.mjs` started you from a `ready-for-agent` label. Nobody is watching, and you have no GitHub access, so:
-- The ticket is in `.agent/ticket.md`, written there by the script from jtbinith's issue. Before you start, a read-only run checked it against main with Codebase Wisdom: `.agent/wisdom.md` lists the claims that held (each quote checked by the runner) and the ones it couldn't check. Treat those as assumptions: test them, and list them under **Assumptions** in your report. (A claim proven wrong stops the run before you start, and so does an open question that decides the design: the owner answers it in the ticket first.) If `.agent/wisdom.md` has an **Open design questions** section, the owner has already answered design questions twice on this ticket: don't stop for these. Decide each one, the simplest choice that meets the acceptance and the owner's decisions in the ticket, and list each choice under **Assumptions** in your report and the PR description. Read it instead of `gh` in step 1. The script has already checked who wrote it, its blockers and open PRs.
+- The ticket is in `.agent/ticket.md`, written there by the script from jtbinith's issue. Before you start, a read-only run checked it against main with Codebase Wisdom: `.agent/wisdom.md` lists the claims that held (each quote checked by the runner) and the ones it couldn't check. Treat the unchecked ones as assumptions: test them. (A material claim proven wrong stops the run before you start, and must-ask questions are answered in the ticket's Decisions section first.) If `.agent/wisdom.md` has an **Open design questions** section, don't stop for these: decide each one, the simplest choice that meets the acceptance and the ticket's Decisions. Read it instead of `gh` in step 1. The script has already checked who wrote it, its blockers and open PRs.
 - You're already on your branch (`agent/<N>-…`) in your own worktree, and the card is already In Progress. Skip step 2.
 - Don't push, open a PR, comment or change labels: you can't, and the script checks afterwards. It pushes after its own `npm test` and its own check that each `test:` commit fails on its own. A `test:` commit changes only `tests/`.
 - Never change `package.json`, `scripts/`, `.claude/`, `.github/`, `AGENTS.md` or `.gitignore`. The script stops the run if you do.
-- Stop only for the left column of step 1's table: write why to `.agent/stop.md` and end. For everything else, decide and list it under **Assumptions**. Don't commit anything under `.agent/`.
+- Stop only for the left column of step 1's table: write why to `.agent/stop.md` and end. Don't commit anything under `.agent/`.
 - Run the tests with exactly one of these: `npm test`, `npm run test:unit`, `npm run test:browsers`, `node --test tests/<file>`, `node tests/two-browser.mjs` or `node tests/two-browser.mjs --relay`. Add nothing: no `2>&1`, no pipes into `tail`, `grep` or `head`, no `cd … &&`. Anything else needs approval nobody can give. The output comes back to you whole.
 - If the runner's own `npm test` fails, its last 150 lines are in `.agent/test-output.txt`. Find the step that failed there before deciding whether this branch caused it.
 - You can't run either Day 13 skill here: both need git worktrees, browsers and the internet, which this run doesn't allow. So if a test this branch didn't write fails while you work, don't fix it and don't decide whose it is: say which in `.agent/report.md` and carry on. The runner decides it. The runner runs `npm test` itself, twice, then on main: if main fails the same way, it isn't this branch's and the run goes on. If it fails only on this branch, it comes back to you in `.agent/test-output.txt` as this branch's: reproduce it and fix it, test first. If you find no cause in this branch, stop and say why (the owner runs **flake-or-regression**). Failing only on the branch never means "not this branch". For an `area: ui` or `area: sharing` ticket, write `.agent/scenario.json` for the **group-device-check** skill, following `.claude/skills/group-device-check/references/scenario.md`. Every expected text must be quoted in the ticket (numbers may change, as the skill says): the runner refuses anything else. List what you can't check under `"notChecked"`. The runner runs the check after `npm test`. A FAIL comes back to you in `.agent/device-check.txt`: fix the code, never the expected text.
 - Write the PR title to `.agent/pr-title.txt` (Conventional Commits) and the PR description to `.agent/pr-body.md`, from `.github/pull_request_template.md`.
-- Write your report to `.agent/report.md`. Add an **Assumptions** section: anything you decided that the ticket didn't say. Put proposed rule or skill changes there too, as in step 7. Nobody can approve them during the run.
+- Write your report to `.agent/report.md`, with an **Assumptions** section: everything you decided that the ticket didn't say (step 1's right column, the unchecked claims and any open design questions). Put the same section in `.agent/pr-body.md`. Put proposed rule or skill changes there too, as in step 7. Nobody can approve them during the run.
 - In step 7 the review is in `.agent/review.md`: the gate's list (what to fix, which Lows to flag), Qodo's open findings and comments, and any `/agent` comment from jtbinith. It holds nothing from anyone else. Update `.agent/report.md` (with the gate report) and `.agent/pr-body.md` with what you did.
 
 ## Board
