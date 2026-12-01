@@ -82,7 +82,8 @@ export function createHub() {
         if (!topics.has(c.topic)) topics.set(c.topic, new Set());
         topics.get(c.topic).add(c);
         page.status(c, { ch, type: 'status', status: 'SUBSCRIBED' });
-        page.presence(c, { ch, type: 'sync', state: stateOf(c.topic) });   // the room's presence, as the server sends on a join
+        // the room's presence comes with the join's reply, as from the real server: right after SUBSCRIBED, in the same lane
+        page.status(c, { ch, type: 'sync', state: stateOf(c.topic) });
         count('presence', c.key, 1);
       },
       send(c, { event, payload }) {
