@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -146,15 +146,17 @@ const listed = (fs) => fs.map((f) => `${severityOf(f)}: ${decodeEntities(f.title
 const ownerAsks = (s) => issueComments(s.pr).filter((x) => x.user.login === OWNER && /^\/agent\s/.test(x.body) && x.id > (s.lastAsk || 0));
 // what the owner's account did on GitHub: compared before and after every agent run
 const footprint = (s) => JSON.stringify({
-  // the run's own branch, and which branches exist: the owner merging into main or pushing another
-  // branch during a run isn't the agent (Day 10, #96)
+  // the run's own branch, and which agent branches exist. My merges, my pushes and my own new
+  // branches or PRs during a run aren't the agent (Day 10, #96; #204 stopped on my #214 and #216, #217)
   refs: sh('git', ['ls-remote', '--heads', 'origin', s.branch], { cwd: MAIN }),
-  names: sh('git', ['ls-remote', '--heads', 'origin'], { cwd: MAIN }).split('\n').map((l) => l.split('\t')[1]).sort().join(),
+  names: agentBranchNames(sh('git', ['ls-remote', '--heads', 'origin'], { cwd: MAIN })),
   issue: issueComments(s.n).filter((c) => c.user.login === OWNER).length,
   issueEvents: issueEvents(s.n).length,
   pr: s.pr ? issueComments(s.pr).filter((c) => c.user.login === OWNER).length : 0,
-  prs: ghJson('pr', 'list', '-R', REPO, '--state', 'all', '--limit', '5', '--json', 'number').map((p) => p.number).join(),
+  prs: newestAgentPr(ghJson('pr', 'list', '-R', REPO, '--state', 'all', '--limit', '100', '--json', 'number,headRefName')),
 });
+// an open agent PR's number, or null: one ticket builds at a time, but my own PRs don't count (#217)
+const openAgentPr = () => agentPrs(ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '100', '--json', 'number,headRefName'))[0]?.number || null;
 
 // ---- the agent: no GitHub, no MCP, no user settings; only file tools, tests and local git ----
 const AGENT_SETTINGS = join(HOME, 'agent-settings.json'), BIN = join(HOME, 'bin'), SANDBOX = join(HOME, 'sandbox.sh');
@@ -163,7 +165,7 @@ const IMAGE = 'mcr.microsoft.com/playwright:v1.64.1-noble';   // matches package
 // no home directory, so no gh login, SSH keys, AWS or Claude settings. Network stays (the relay test).
 writeFileSync(SANDBOX, `#!/bin/sh
 WD="$(pwd -P)"; NM="${join(MAIN, 'node_modules')}"
-exec docker run --rm -i --init --network bridge --dns 1.1.1.1 --user "$(id -u):$(id -g)" \\
+exec docker run --rm -i --init --ulimit core=0 --network bridge --dns 1.1.1.1 --user "$(id -u):$(id -g)" \\
   --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:exec --shm-size 1g \\
   -e HOME=/tmp -e CI=1 -v "$WD:$WD" -v "$NM:$NM:ro" -w "$WD" ${IMAGE} "$@"
 `, { mode: 0o755 });
@@ -178,7 +180,10 @@ const LOCAL_FILE = join(homedir(), '.config/qodo-agent/local.json');
 const LOCAL = (() => { try { return JSON.parse(readFileSync(LOCAL_FILE, 'utf8')) || {}; } catch { return {}; } })();
 // claude --version needs no sign-in and makes no model call: it only shows the tool is on PATH
 let ready = null;
-const machineCheck = () => (ready ??= machineReady({ localConfig: existsSync(LOCAL_FILE), claude: spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 30000 }).status === 0 }));
+// the browser image is fetched now if it's missing, not halfway through a test (#71's retry, 1 Dec)
+const hasImage = () => spawnSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore', timeout: 30000 }).status === 0
+  || spawnSync('docker', ['pull', IMAGE], { stdio: 'ignore', timeout: 15 * 60000 }).status === 0;
+const machineCheck = () => (ready ??= machineReady({ localConfig: existsSync(LOCAL_FILE), claude: spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 30000 }).status === 0, image: hasImage() }));
 writeFileSync(AGENT_SETTINGS, JSON.stringify(agentSettings(JSON.parse(readFileSync(join(homedir(), '.claude/settings.json'), 'utf8')), LOCAL)));
 const TOOLS = 'Read,Edit,Write,Glob,Grep,Bash,Skill';
 const ALLOW = ['Skill',   // Read, Glob, Grep and Edit are allowed only inside the worktree (in agent())
@@ -828,7 +833,7 @@ try {
     const s = load(n);
     if (!s || s.pr || !existsSync(s.dir)) continue;
     const asks = issueComments(n).filter((x) => x.user.login === OWNER && /^\/agent\s/.test(x.body) && x.id > (s.lastAsk || 0));
-    const openPr = ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1', '--json', 'number')[0]?.number || null;
+    const openPr = openAgentPr();
     const plan = resumePlan(s, asks.map((a) => ({ ...parseAsk(a.body), at: a.created_at })), LIMITS, { openPr });
     if (!plan) continue;
     if (plan === 'wait') { event(n, `/agent retry on the ticket waits: PR #${openPr} is still open`); break; }
@@ -850,8 +855,8 @@ try {
   for (const { number: n, title } of ready) {
     if (Date.now() - (skipped()[n] || 0) < 3600000) continue;
     if (!labelledByOwner(n)) { event(n, `ignored: ${L.ready} wasn't added by ${OWNER}`); continue; }
-    const openPrs = ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1', '--json', 'number');   // only needs to know if one is open
-    if (openPrs.length) { event(n, `waiting: PR #${openPrs[0].number} is still open`); break; }
+    const openPr = openAgentPr();   // only agent PRs: mine don't block (#217)
+    if (openPr) { event(n, `waiting: agent PR #${openPr} is still open`); break; }
     const t = issue(n);
     const blockers = allPages((page) => ghJson('api', `repos/${REPO}/issues/${n}/dependencies/blocked_by?per_page=100&page=${page}`)).filter((b) => b.state === 'open');
     const refusal = t.user.login !== OWNER ? new Refuse(L.notOwner, `#${n} was written by ${t.user.login}, not ${OWNER}. The factory only works the owner's tickets.`)
