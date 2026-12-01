@@ -102,6 +102,7 @@ const LABEL_INFO = {
   [L.done]: ['1d76db', 'The factory finished; waiting for the owner to merge'], [L.help]: ['d93f0b', 'The factory stopped and needs the owner'],
   [L.manual]: ['c5def5', 'The factory finished, but some acceptance needs the owner to check by hand'],
   [L.blocked]: ['5319e7', "Refused before starting: an issue it's blocked by is still open"], [L.notOwner]: ['5319e7', "Refused before starting: the ticket wasn't written by the owner"],
+  [L.triage]: ['0E8A16', 'Intake lane: check this ticket before any code'],
   [L.found]: ['bfdadc', 'Found by the factory during a run, outside its ticket; goes through intake'],
 };
 function ensureLabels() {   // a fresh repo has none of these: create what's missing before using any
@@ -887,6 +888,8 @@ function startWork(n, s) {
   s.proofs = []; save(n, s);   // nothing kept from an earlier start
   // the intake lane is the one check before any code (1 Dec): its comment is the agent's Wisdom notes
   const ic = issueComments(n);
+  // a ticket edited since intake (a retry after an edit, or an edit during pickup) has no check yet (Qodo on #232)
+  if (!passedIntake(ic, n, OWNER, issue(n).body)) throw new Stop(`The ticket changed since the intake lane checked it, so nothing was built. Label it \`triage\` to have it checked again.`);
   // the agent's Wisdom notes are the intake check itself: its corrections and what it couldn't verify (Qodo on #226)
   putAgentFile(s, 'wisdom.md', `# The intake lane's check of #${n} (Codebase Wisdom against main when it was checked, and two independent scorers)\n\n${ic.filter((c) => c.user.login === OWNER && c.body.startsWith(`<!-- intake:${n}`)).at(-1).body.replace(/^<!--[^>]*-->\n/, '')}\n`);
   event(n, 'using the intake lane\'s check of this ticket');
