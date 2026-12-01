@@ -1107,3 +1107,26 @@ test('Qodo on #221 (7): a red branch with no output at all is the branch\'s, and
   assert.equal(lib.redOnMain('\n\n', [run(false, '')]), 'new');
   assert.match(runnerSrc(), /if \(verdict === 'pre-existing'\) \{/);
 });
+
+// Factory v3 step 2: faster runs. The red check was the biggest machine cost (3.9 h over 65 runs,
+// 13–30 Nov): it ran unit + direct + relay for every test: commit on every round.
+test('a test: commit that changes only unit test files is red-checked with just those files', () => {
+  assert.deepEqual(lib.redCommand?.(['tests/share.test.mjs', 'tests/check.test.mjs']), { both: false, args: ['node', '--test', '--test-timeout=60000', 'tests/share.test.mjs', 'tests/check.test.mjs'] });
+});
+test('a test: commit that touches the browser test, or any other test file, gets the full red check', () => {
+  assert.deepEqual(lib.redCommand?.(['tests/two-browser.mjs']), { both: true });
+  assert.deepEqual(lib.redCommand?.(['tests/share.test.mjs', 'tests/fixtures/x.jpg']), { both: true });
+});
+test('a test: commit proven red once is not run again in a later round (its commit can\'t change)', () => {
+  const src = runnerSrc(), red = src.match(/function proveRed[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(red, /s\.redProven\?\.\[c\.sha\]/); assert.match(red, /redCommand\(/);
+});
+test('a head that already passed npm test is not tested again (a retry on the same commit)', () => {
+  const src = runnerSrc(), c = src.indexOf('function checkAndPush('), t = src.indexOf('npmTest(s.dir)', c);
+  assert.match(src.slice(c, t), /s\.passedAt === head\(s\)/);
+  assert.match(src, /s\.passedAt = head\(s\)/);
+});
+test('the timer checks every 2 minutes, so a retry or an answer is picked up quickly', () => {
+  const timer = readFileSync(new URL('../scripts/systemd/qodo-agent.timer', import.meta.url), 'utf8');
+  assert.match(timer, /OnUnitInactiveSec=2min/);
+});
