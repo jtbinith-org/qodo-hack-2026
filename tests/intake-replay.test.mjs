@@ -121,3 +121,9 @@ test('Qodo #226 (4): my decisions in a ticket have their own heading and are fac
   for (const f of ['2-feature', '3-enhancement', '5-bug']) assert.match(readFileSync(new URL(`../.github/ISSUE_TEMPLATE/${f}.yml`, import.meta.url), 'utf8'), /label: My decisions/);
   for (const s of ['agent-watch.mjs', 'intake.mjs']) assert.match(readFileSync(new URL(`../scripts/${s}`, import.meta.url), 'utf8'), /"### Decisions \(from the Decisions issue/, s);
 });
+test('Qodo #226 (5, 6): a reused decision is linked to the ticket that reused it, and unverified claims reach the agent', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /for \(const q of r\.reused\) if \(!q\.tickets\.includes\(r\.n\)\) q\.tickets\.push\(r\.n\);/);
+  const c = lib.intakeComment({ n: 9, verdict: { state: 'ready', why: [] }, a: ok, b: ok, ice: 18, unverified: [{ claim: 'pings stop on leave', file: 'web/net.js', line: 3, why: "its quote isn't at the cited line" }] });
+  assert.match(c, /Couldn't verify[\s\S]*pings stop on leave/);
+});
