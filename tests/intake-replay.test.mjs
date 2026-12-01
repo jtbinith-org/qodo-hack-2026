@@ -48,11 +48,6 @@ test('bounded: a question that names neither an acceptance line nor a must-ask r
 test('still stops: the vague spike of #49 (both scorers 3) is not ready', () => {
   assert.equal(decide({ rubric: { ...ok, clarity: 3 } }, { ...ok, clarity: 3 }).verdict.state, 'not-ready');
 });
-test('replay 5: after intake, a new question or an immaterial wrong statement in the build lane never stops the build', () => {
-  assert.equal(lib.buildWisdomPlan?.({ passedIntake: true, questions: 1, materialWrong: 0 }), 'proceed');
-  assert.equal(lib.buildWisdomPlan({ passedIntake: true, questions: 0, materialWrong: 1 }), 'stop', 'a material wrong fact still stops it');
-  assert.equal(lib.buildWisdomPlan({ passedIntake: false, questions: 1, materialWrong: 0 }), 'ask', 'no intake: as before');
-});
 test('replay 2: a ticket I just labelled is seen, though the label search lags', () => {
   assert.ok(lib.withLabel?.([{ number: 169, labels: [{ name: 'triage' }] }, { number: 170, labels: [] }], 'triage', [170]).map((t) => t.number).join() === '169,170');
 });
@@ -85,9 +80,6 @@ test('slimmer (1 Dec): intake never edits a ticket; the build lane gives the age
   assert.doesNotMatch(src, /'issue', 'edit', String\(t\.number\)/, 'no ticket body edits');
   assert.match(run, /function freshTicket[\s\S]*?ticketDecisions\(/, 'the agent reads them from the Decisions issue');
 });
-test('slimmer (1 Dec): a ticket that passed intake skips the build lane\'s Wisdom check', () => {
-  assert.match(readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8'), /if \(skipBuildWisdom\(\{ comments: ic, n, owner: OWNER, body: issue\(n\)\.body, base: s\.base \}\)\) \{[\s\S]*?\n\s*else wisdomCheck\(n, s\);/);
-});
 test('the log is saved before labels move (Qodo on #225)', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
   const save = src.indexOf('saveLog(d, log);   // before'), label = src.indexOf('setLabels(r.n');
@@ -107,11 +99,10 @@ test('Qodo #225 (9): the blind scorer scores the ticket with its answers applied
   assert.match(src, /'answers\.md'/); assert.match(src, /answers in \.agent\/answers\.md/);
 });
 // Qodo on #226
-test('Qodo #226 (2): the intake comment records the main commit it checked; the build skips Wisdom only on that commit', () => {
+test('Qodo #226 (2): the intake comment records the main commit it checked', () => {
   const body = 'the ticket', c = { user: { login: 'jtbinith' }, body: lib.intakeComment({ n: 9, body, main: 'abc1234def', verdict: { state: 'ready', why: [] }, a: ok, b: ok, ice: 18 }) };
-  assert.equal(lib.intakeMain?.([c], 9, 'jtbinith'), 'abc1234def');
-  assert.equal(lib.skipBuildWisdom?.({ comments: [c], n: 9, owner: 'jtbinith', body, base: 'abc1234def' }), true);
-  assert.equal(lib.skipBuildWisdom({ comments: [c], n: 9, owner: 'jtbinith', body, base: 'fff0000aaa' }), false, 'main moved since intake');
+  assert.match(c.body, /^<!-- intake:9 [^>]*main:abc1234def/);
+  assert.equal(lib.passedIntake([c], 9, 'jtbinith', body), true, 'main moving since then does not undo it');
 });
 test('Qodo #226 (1, 3): on the skip path the agent gets the intake check as its Wisdom notes, and an old factory Decisions section is dropped locally', () => {
   const run = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
@@ -119,7 +110,7 @@ test('Qodo #226 (1, 3): on the skip path the agent gets the intake check as its 
 });
 test('Qodo #226 (4): my decisions in a ticket have their own heading and are fact-checked; only the factory\'s section is skipped', () => {
   for (const f of ['2-feature', '3-enhancement', '5-bug']) assert.match(readFileSync(new URL(`../.github/ISSUE_TEMPLATE/${f}.yml`, import.meta.url), 'utf8'), /label: My decisions/);
-  for (const s of ['agent-watch.mjs', 'intake.mjs']) assert.match(readFileSync(new URL(`../scripts/${s}`, import.meta.url), 'utf8'), /"### Decisions \(from the Decisions issue/, s);
+  for (const s of ['intake.mjs']) assert.match(readFileSync(new URL(`../scripts/${s}`, import.meta.url), 'utf8'), /"### Decisions \(from the Decisions issue/, s);
 });
 test('Qodo #226 (5, 6): a reused decision is linked to the ticket that reused it, and unverified claims reach the agent', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');

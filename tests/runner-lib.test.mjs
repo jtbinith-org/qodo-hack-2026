@@ -451,11 +451,6 @@ test("#107 db31190a: a local review's own finding count and truncation flag reac
   assert.equal(lib.gateVerdict?.(lib.localRead?.({ ...r, finding_count: 5 }, 'h', { status: 0 }), 'h')?.state, 'incomplete');
   assert.equal(lib.gateVerdict?.(lib.localRead?.({ ...r, findings: [], qar_operation_result_truncated: true }, 'h', { status: 0 }), 'h')?.state, 'incomplete');
 });
-test('#107 9f37be8f: the Wisdom investigator may write only wisdom.json, and the runner puts the ticket back after it', () => {
-  const src = runnerSrc(), wisdom = src.match(/const WISDOM = \{[\s\S]*?\n/)?.[0] || '';
-  assert.match(wisdom, /Edit\(\/\$\{dir\}\/\.agent\/wisdom\.json\)/); assert.doesNotMatch(wisdom, /\.agent\/\*\*/);
-  assert.match(src.match(/function wisdomCheck[\s\S]*?\n\}/)?.[0] || '', /putAgentFile\(s, 'ticket\.md', ticket\)/);
-});
 test('#107 03259bcb: a manual --post never turns a head green while its blind review is pending or failed', () => {
   const may = (st) => lib.mayPostSuccess?.(st);
   assert.equal(may([]), true, 'no blind review on this head (a PR made by hand): Qodo decides');
@@ -864,9 +859,8 @@ test('a passing GitHub error is retried; a real one is not', () => {
   for (const m of ['HTTP 404: Not Found', 'HTTP 422: Validation Failed', 'HTTP 403: Resource not accessible', 'a pull request for branch already exists'])
     assert.equal(lib.transientGh?.(m), false, m);
 });
-test('the runner retries gh on a passing error, and stops Wisdom-flagged design questions before any code', () => {
+test('the runner retries gh on a passing error', () => {
   assert.match(runnerSrc(), /transientGh\(/);
-  assert.match(runnerSrc(), /designQuestions\(result\)/);
 });
 
 // Qodo's review of #123 (60e0dbc), each finding as a test before its fix
@@ -883,10 +877,6 @@ test('#123 f49af0e8: a command that hit its own timeout is not retried', () => {
   assert.equal(lib.transientGh?.('spawnSync gh ETIMEDOUT'), false);
   assert.equal(lib.transientGh?.('gh: HTTP 504'), true);
 });
-test('#123 40cd1c60: design questions are checked before an empty claim list stops the run', () => {
-  const src = runnerSrc(), dq = src.indexOf('const dq = designQuestions(result);'), inv = src.indexOf("if (w.state === 'invalid') throw new Stop(`Codebase Wisdom's check");
-  assert.ok(dq > 0 && inv > dq, 'designQuestions before the invalid stop');
-});
 test('#123 76a9de3d: a design stop is not resumed by /agent retry on the ticket', () => {
   const s = { phase: 'help', branch: 'agent/1-x', dir: '/w/1', stoppedAt: '2026-11-22T22:00:00Z', designStop: true };
   assert.equal(lib.resumePlan?.(s, [{ retry: true, at: '2026-11-22T23:00:00Z' }], { retryRounds: 5 }), null);
@@ -900,30 +890,7 @@ test('#123 blind round 2: a write flag in joined form also makes gh api a write'
 // Day 10 (#72): the design-question gate stopped #72 three times in a row, each with finer questions
 // (the second and third about details). After LIMITS.designStops stops on a ticket, its remaining
 // questions go to the agent: it decides and lists each choice under Assumptions in the PR.
-test('design stops are capped per ticket; later questions become the agent\'s assumptions', () => {
-  const plan = (prev, n) => lib.designStopPlan?.(prev, n, 2);
-  assert.equal(plan(0, 3), 'stop'); assert.equal(plan(1, 2), 'stop');
-  assert.equal(plan(2, 3), 'assume'); assert.equal(plan(5, 1), 'assume');
-  assert.equal(plan(0, 0), 'none'); assert.equal(plan(3, 0), 'none');
-});
-test('the runner counts its earlier design stops on the ticket and hands later questions to the agent', () => {
-  const src = runnerSrc();
-  assert.match(src, /designStopPlan\(/); assert.match(src, /Open design questions: decide each one and list your choice under \*\*Assumptions\*\*/);
-});
 // Qodo's review and the blind review of #126 (cbe00dc)
-test('#126: the PR proof lists the design questions handed to the agent', () => {
-  assert.match(runnerSrc(), /Design questions handed to the agent/);
-});
-test("#126: the skill tells the agent to decide handed-over design questions, not stop", () => {
-  const skill = readFileSync(new URL('../.claude/skills/work-ticket/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /Open design questions/); assert.match(skill, /decide each one/i);
-});
-test('#126 (blind Low): only the runner\'s own NOT DONE stop comments count as design stops', () => {
-  assert.match(runnerSrc(), /c\.body\.startsWith\('\*\*NOT DONE\.\*\*'\) && \/decide\(s\)\? the design/);
-});
-test("#126 6c0d7b41: when design questions were handed over, the PR description carries the agent's Assumptions", () => {
-  assert.match(runnerSrc(), /\(s\.designAssumptions \|\| \[\]\)\.length && assumptions\(agentFile\(s, 'report\.md'\)\)/);
-});
 test('#126 (blind, reproduced): a bold **Assumptions** section, as the skill writes it, is read for the PR description', () => {
   const line = runnerSrc().split('\n').find((l) => l.startsWith('const assumptions = '));
   const assumptions = new Function(`${line.replace(/^const assumptions = /, 'return ')}`)();
@@ -1248,8 +1215,7 @@ test('Wisdom: a statement that holds but at another line is "moved", counted as 
   const w = lib.wisdomVerdict({ claims: [{ claim: 'openJoin is at :2398', verdict: 'moved', file: 'web/index.html', line: 2, quote: 'function openJoin() {', note: 'it is at 2527' }] }, lines);
   assert.equal(w.state, 'proceed'); assert.equal(w.wrong.length, 0); assert.equal(w.moved?.length, 1); assert.equal(w.held.length, 1);
 });
-test('both Wisdom prompts ask for "moved" when only the location is out of date', () => {
-  assert.match(runnerSrc(), /holds\|moved\|wrong\|unverified/);
+test('the Wisdom prompt asks for "moved" when only the location is out of date', () => {
   assert.match(readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8'), /holds\|moved\|wrong\|unverified/);
 });
 // #169 (1 Dec): intake marked it ready, then the build lane's own Wisdom check found one more question
@@ -1263,9 +1229,6 @@ test('a ticket whose latest intake says ready has passed intake; anyone else\'s 
   assert.equal(lib.passedIntake([ready, asked], 169, 'jtbinith', 'the ticket'), false, 'the latest intake counts');
   assert.equal(lib.passedIntake([{ ...ready, user: { login: 'someone' } }], 169, 'jtbinith', 'the ticket'), false);
   assert.equal(lib.passedIntake([ready], 170, 'jtbinith', 'the ticket'), false);
-});
-test('the build lane hands design questions to the agent for a ticket that passed intake', () => {
-  assert.match(runnerSrc(), /buildWisdomPlan\(\{ passedIntake: passedIntake\(issueComments\(n\), n, OWNER, issue\(n\)\.body\)/);
 });
 // #169 (1 Dec, 12:03): my push of #225, whose commit messages mention #169, added "referenced" events to
 // the ticket during its Wisdom run and stopped it. A mention from elsewhere isn't the agent
@@ -1285,14 +1248,14 @@ test('an /agent retry on the ticket with no commits since the base starts the ru
   assert.equal(lib.retryRestarts?.({ ...s, head: 'c'.repeat(40) }, base), false, 'pushed before');
   assert.equal(lib.retryRestarts?.({}, base), false, 'no base recorded');
 });
-test('a restart goes through the same steps as a pickup: the Wisdom check or its skip, then the work agent', () => {
+test('a restart goes through the same steps as a pickup: the intake check as notes, then the work agent', () => {
   const src = runnerSrc();
   const resume = src.slice(src.indexOf('// a run that stopped before its first push'), src.indexOf("checkAndPush(n, s, 'owner retry on the ticket')"));
   assert.match(resume, /retryRestarts\(s, head\(s\)\)/);
   assert.match(resume, /startWork\(n, s\)/);
   const start = src.match(/function startWork\(n, s\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(start, /s\.proofs = \[\]/, 'nothing kept from an earlier start');
-  assert.match(start, /skipBuildWisdom\(/); assert.match(start, /wisdomCheck\(n, s\)/); assert.match(start, /agent\(n, s, 'work'/);
+  assert.match(start, /putAgentFile\(s, 'wisdom\.md', /); assert.match(start, /agent\(n, s, 'work'/);
   const pickup = src.slice(src.indexOf('const ready = openTickets('));
   assert.ok(pickup.indexOf('startWork(n, s)') > 0 && pickup.indexOf('startWork(n, s)') < pickup.indexOf("checkAndPush(n, s, 'first push')"), 'a pickup uses it too');
 });
@@ -1448,10 +1411,6 @@ test('#228: the skill asks for proposed rule or skill changes under their own he
   const skill = readFileSync(new URL('../.claude/skills/work-ticket/SKILL.md', import.meta.url), 'utf8');
   assert.match(skill, /under a \*\*Proposed rule or skill changes\*\* heading/);
   assert.equal(lib.reportNotes('**Proposed rule or skill changes**\n- Add a rule for X\n')[0]?.kind, 'rule');
-});
-test('#228 (Low): a restarted Wisdom check never reads the last attempt\'s result', () => {
-  const src = runnerSrc(), w = src.slice(src.indexOf('function wisdomCheck('), src.indexOf("agent(n, s, 'wisdom'"));
-  assert.match(w, /rmSync\(join\(s\.dir, '\.agent', 'wisdom\.json'\), \{ force: true \}\)/);
 });
 test('#228 round 2: a proposed rule or skill change is found under any heading, Assumptions included', () => {
   const n = lib.reportNotes('## Assumptions\n- Toasts show for 3 s\n- Proposed rule change: AGENTS.md should say X\n- **Proposed skill change:** step 4 should say Y\n') ?? [];

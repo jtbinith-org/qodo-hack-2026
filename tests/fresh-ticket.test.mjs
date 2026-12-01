@@ -29,7 +29,7 @@ test('the first pickup and both ways of reopening a run write the ticket afresh,
 });
 test('a stale copy of the ticket is never written: the pickup has no inline ticket.md of its own', () => {
   const s = src();
-  assert.equal((s.match(/putAgentFile\(s, 'ticket\.md'/g) || []).length, 2);   // freshTicket, and the Wisdom check putting back the runner's copy
+  assert.equal((s.match(/putAgentFile\(s, 'ticket\.md'/g) || []).length, 1);   // freshTicket only
 });
 test('the guard reads the live ticket, never the agent\'s copy', () => {
   const f = fnOf('deviceCheck');
