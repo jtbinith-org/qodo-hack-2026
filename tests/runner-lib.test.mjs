@@ -1126,9 +1126,9 @@ test('a head that already passed npm test is not tested again (a retry on the sa
   assert.match(src.slice(c, t), /s\.passedAt === head\(s\)/);
   assert.match(src, /s\.passedAt = head\(s\)/);
 });
-test('the timer checks every 2 minutes, so a retry or an answer is picked up quickly', () => {
+test('the timer checks every 5 minutes, so a retry or an answer is picked up quickly', () => {
   const timer = readFileSync(new URL('../scripts/systemd/qodo-agent.timer', import.meta.url), 'utf8');
-  assert.match(timer, /OnUnitInactiveSec=2min/);
+  assert.match(timer, /OnUnitInactiveSec=5min/);
 });
 
 // Factory v3 step 2b: Qodo's PR review incomplete twice stopped 4 runs (#96, #102, #112, #116).
@@ -1221,7 +1221,7 @@ test('intake.mjs is read-only: the scorers write only their result file, nothing
   assert.match(src, /labelledByMe\(x\.number, L\.triage\)/); assert.match(src, /x\.user\.login === OWNER/);
   assert.match(src, /intake\.lock/, 'its own lock, separate from the build lane');
 });
-test('the intake timer runs every 2 minutes from its own copy of the scripts', () => {
+test('the intake timer runs every 5 minutes from its own copy of the scripts', () => {
   const t = readFileSync(new URL('../scripts/systemd/qodo-intake.timer', import.meta.url), 'utf8'), s = readFileSync(new URL('../scripts/systemd/qodo-intake.service', import.meta.url), 'utf8');
-  assert.match(t, /OnUnitInactiveSec=2min/); assert.match(s, /intake\/intake\.mjs/);
+  assert.match(t, /OnUnitInactiveSec=5min/); assert.match(s, /intake\/intake\.mjs/);
 });

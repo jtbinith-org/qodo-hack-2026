@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs one ticket through the factory without anyone opening a session.
 //
-// A systemd timer runs this every 2 minutes (scripts/systemd/), from the copy on origin/main.
+// A systemd timer runs this every 5 minutes (scripts/systemd/), from the copy on origin/main.
 // Once it picks a ticket up, it stays until the run is done or stopped:
 //   1. pick up: an open issue written by jtbinith and labelled `ready-for-agent` by jtbinith.
 //      A read-only subagent first checks the ticket's claims against main with Codebase Wisdom; the
