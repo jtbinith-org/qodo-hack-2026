@@ -40,10 +40,12 @@ Then label a ticket `ready-for-agent`. Progress is in `~/.local/state/qodo-agent
 
 ## Verify
 ```sh
-npm run test:unit       # every tests/*.test.mjs
-npm run test:browsers   # two-browser test, direct then relay (needs internet)
-npm test                # both
+npm run test:unit            # every tests/*.test.mjs
+npm run test:browsers        # two-browser test, direct then relay, against the room server's stand-in (no internet)
+npm test                     # both
+npm run test:browsers:live   # the same against the real Supabase project: by hand only, once at the end of a piece of work
 ```
+The stand-in (`scripts/room-stand-in.mjs`) uses none of the free plan's Realtime messages. Anything under `web/` that only works with it is a bug: the site has no test-only path.
 
 ## Rules
 Builders follow these rules. Reviewers flag any change that breaks one, even if all tests pass.
@@ -94,7 +96,7 @@ Builders follow these rules. Reviewers flag any change that breaks one, even if 
 - **Rule:** any change to joining, linking or transfer passes `npm run test:browsers` (direct and relay) before it is merged. This includes fixes written by review tools and agents.
 - **Where:** every pull request that touches `web/`.
 - **Why:** on Day 1 a review tool's fix looked right and broke the site twice: it crashed as soon as two devices connected and screens could never join. Only this test caught it.
-- **Checked by:** the test output in the PR description. If a run couldn't happen (for example no internet for the relay run), the PR says so. It never claims a pass it didn't see.
+- **Checked by:** CI runs `npm test` against the room server's stand-in on every PR. Once at the end, `npm run test:browsers:live` runs by hand against the real room server, and its output goes in the PR description. If a run couldn't happen (for example no internet for the live run), the PR says so. It never claims a pass it didn't see.
 
 ### The factory
 
