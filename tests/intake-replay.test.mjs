@@ -86,3 +86,12 @@ test('Qodo #225 (3, 4): changed answers reach ready tickets too, and the log is 
   const save = src.indexOf('saveLog(d, log);   // before'), label = src.indexOf('setLabels(r.n');
   assert.ok(save > 0 && save < label, 'saveLog before the ticket is labelled');
 });
+test('Qodo #225 (8): a PRD conflict I answered "No" stays a conflict until the ticket changes', () => {
+  const l = { open: [], answered: [{ id: 8, tickets: [169], question: 'PRD conflict on C3: … Accept and update the PRD?', answer: 'No: change the ticket to match the PRD', how: 'accepted' }] };
+  const r = decide({ prd: { conflicts: [{ prd: 'C3', why: 'w', reuse: 'D-8' }] } }, ok, l);
+  assert.equal(r.verdict.state, 'needs-decision'); assert.equal(r.prdConflicts.length, 1);
+});
+test('Qodo #225 (9): the blind scorer scores the ticket with its answers applied', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /'answers\.md'/); assert.match(src, /answers in \.agent\/answers\.md/);
+});
