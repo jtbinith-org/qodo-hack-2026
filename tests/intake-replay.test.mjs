@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as lib from '../scripts/runner-lib.mjs';
+import { readFileSync } from 'node:fs';
 
 const ok = { clarity: 1, acceptance: 1, size: '1-4h', independent: true, impact: 2 };
 const files = { 'web/index.html': ['', 'function openJoin() {', "$('joincancel').onclick = closeJoin;", ''], 'web/net.js': ['', 'let pings = 0;', ''] };
@@ -54,4 +55,34 @@ test('replay 5: after intake, a new question or an immaterial wrong statement in
 });
 test('replay 2: a ticket I just labelled is seen, though the label search lags', () => {
   assert.ok(lib.withLabel?.([{ number: 169, labels: [{ name: 'triage' }] }, { number: 170, labels: [] }], 'triage', [170]).map((t) => t.number).join() === '169,170');
+});
+
+// Qodo on #225, test first
+test('Qodo #225 (1): a Wisdom check that verified nothing never marks a ticket ready; intake tries it again', () => {
+  assert.equal(lib.intakeDecide({ A: { rubric: ok, claims: [] }, B: ok, lines, log }).verdict.state, 'retry');
+});
+test('Qodo #225 (2): a ticket edited after intake hasn\'t passed intake', () => {
+  const c = (body) => ({ user: { login: 'jtbinith' }, body: `<!-- intake:169 body:${lib.bodyHash(body)} -->\n**Intake: ready for the agent** · priority 18 (ICE)` });
+  assert.equal(lib.passedIntake([c('the ticket')], 169, 'jtbinith', 'the ticket'), true);
+  assert.equal(lib.passedIntake([c('the ticket')], 169, 'jtbinith', 'the ticket, edited'), false);
+  assert.equal(lib.passedIntake([c('the ticket')], 169, 'jtbinith', 'the ticket\n\n### Decisions (from the Decisions issue #224)\n- **D-1** q → a'), true, 'its Decisions section doesn\'t count');
+});
+test('Qodo #225 (5): a score that isn\'t a number counts as the worst', () => {
+  assert.equal(decide({ rubric: { ...ok, clarity: 'low' } }).verdict.state, 'not-ready');
+  assert.equal(decide({}, { ...ok, acceptance: undefined }).verdict.state, 'not-ready');
+});
+test('Qodo #225 (6): a multiline answer is kept on one line, so it reads back', () => {
+  const body = lib.renderDecisions({ answered: [{ id: 3, tickets: [71], question: 'Who?', answer: 'Any holder.\nNot only the owner.', how: 'decided' }] });
+  assert.equal(lib.readDecisions(body, [], 'jtbinith').answered[0].answer, 'Any holder. Not only the owner.');
+});
+test('Qodo #225 (7): a question already answered is reused even without its D-number', () => {
+  const l = { open: [], answered: [{ id: 4, tickets: [169], question: 'Does JOIN_MAX count from opening?', answer: 'From the latest', how: 'accepted' }] };
+  const r = decide({ questions: [{ question: 'does join_max count from opening?', decides_design: true, recommended: 'r', must_ask: 'what users see', affects: 'acceptance 2' }] }, ok, l);
+  assert.deepEqual(r.reused.map((d) => d.id), [4]); assert.equal(r.open.length, 0);
+});
+test('Qodo #225 (3, 4): changed answers reach ready tickets too, and the log is saved before labels move', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /for \(const t of withLabel\(all, L\.ready\)\)/);
+  const save = src.indexOf('saveLog(d, log);   // before'), label = src.indexOf('setLabels(r.n');
+  assert.ok(save > 0 && save < label, 'saveLog before the ticket is labelled');
 });
