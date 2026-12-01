@@ -1296,3 +1296,43 @@ test('a restart goes through the same steps as a pickup: the Wisdom check or its
   const pickup = src.slice(src.indexOf('const ready = openTickets('));
   assert.ok(pickup.indexOf('startWork(n, s)') > 0 && pickup.indexOf('startWork(n, s)') < pickup.indexOf("checkAndPush(n, s, 'first push')"), 'a pickup uses it too');
 });
+
+// A Qodo finding the factory can't reproduce (its repro passed on this branch) no longer stops the run.
+// It's listed on the PR as disputed, and stays open in Qodo, so qodo-gate stays red until I decide.
+const dsp = (o) => ({ id: 'q1', kind: 'pr', head: 'h1', severity: 'High', title: 'A race in join', ...o });
+test('a disputed finding is listed for the owner to confirm or dismiss in Qodo, once each, for the head asked about', () => {
+  const lines = lib.disputedLines?.([dsp(), dsp({ id: 'l1', kind: 'local' }), dsp({ id: 'q2', title: 'Old one', head: 'h0' })], 'h1') ?? [];
+  assert.deepEqual(lines, ['- Disputed by the factory (its repro passed on this branch): High · A race in join — please confirm or dismiss in Qodo']);
+  assert.equal(lib.disputedLines?.([dsp(), dsp({ id: 'q2', title: 'Old one', head: 'h0' })]).length, 2, 'every head when none is given');
+});
+test('a review whose only open High or Medium findings were disputed on this head carries on, with them still named', () => {
+  const g = { state: 'fix', blocking: [{ id: 'q1', title: 'A race in join' }], lows: [] };
+  const c = lib.carryDisputed?.(g, [dsp()], 'h1');
+  assert.equal(c?.state, 'done'); assert.deepEqual(c?.blocking, []); assert.deepEqual(c?.disputed?.map((f) => f.id), ['q1']);
+  assert.equal(lib.carryDisputed?.({ ...g, blocking: [...g.blocking, { id: 'q9' }] }, [dsp()], 'h1')?.state, 'fix', 'one not disputed still blocks');
+  assert.equal(lib.carryDisputed?.(g, [dsp()], 'h2')?.state, 'fix', 'disputed on another head');
+  assert.equal(lib.carryDisputed?.(g, [dsp({ kind: 'local' })], 'h1')?.state, 'fix', 'a local review id is not the PR finding');
+  assert.equal(lib.carryDisputed?.({ state: 'done', blocking: [], lows: [] }, [], 'h1')?.state, 'done');
+});
+test('qodo-gate stays red while a disputed finding is open in Qodo, even while the blind review runs', () => {
+  const disputed = [{ id: 'q1', title: 'A race in join' }];
+  for (const g of [{ state: 'done', blocking: [], lows: [], disputed }, { state: 'wait', why: 'the blind review is running', disputed }]) {
+    const st = lib.gateStatus(g);
+    assert.equal(st.state, 'failure'); assert.match(st.description, /disputed/);
+  }
+  assert.equal(lib.gateStatus({ state: 'done', blocking: [], lows: [] }).state, 'success');
+});
+test('the done summary says the gate stays red when findings were disputed', () => {
+  assert.match(lib.qodoMet?.('abc1234', { state: 'done', disputed: [{}] }) ?? '', /stays red on abc1234/);
+  assert.match(lib.qodoMet?.('abc1234', { state: 'done' }) ?? '', /^Quality gate met on abc1234: no open High or Medium findings from Qodo/);
+});
+test('the runner no longer stops on a finding it could not reproduce: it carries on and lists it on the PR and in the summary', () => {
+  const src = runnerSrc();
+  assert.doesNotMatch(src, /throw new Stop\(`No repro failed on this branch/);
+  assert.match(src, /g = carryDisputed\(g, s\.disputed, s\.head\);\n\s*if \(g\.state !== 'done'\) gate\(n, s, prHead, g\);/);
+  const stopFn = src.match(/function stop\(n, s, label, why\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(stopFn, /disputedLines\(s\.disputed/);
+  const cp = src.match(/function checkAndPush\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(cp, /const localProof = [^\n]*disputedLines\(/);
+  assert.match(src, /blind review is running`, disputed: g\.disputed \}/);
+});
