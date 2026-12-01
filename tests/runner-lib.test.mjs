@@ -1102,3 +1102,8 @@ test('Qodo on #221 (5): the machine check (with the browser image) runs before e
 test('Qodo on #221 (2): every open PR is read to find an agent one, not just the first 100', () => {
   assert.doesNotMatch(runnerSrc(), /'--state', 'open', '--limit', '100'/);
 });
+test('Qodo on #221 (7): a red branch with no output at all is the branch\'s, and only an explicit pre-existing verdict lets a run go on', () => {
+  assert.equal(lib.redOnMain('', [run(false, out('#suite direct', 'FAIL went direct'))]), 'new');
+  assert.equal(lib.redOnMain('\n\n', [run(false, '')]), 'new');
+  assert.match(runnerSrc(), /if \(verdict === 'pre-existing'\) \{/);
+});
