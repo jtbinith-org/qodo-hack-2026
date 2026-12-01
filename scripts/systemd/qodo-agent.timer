@@ -1,9 +1,9 @@
 [Unit]
-Description=Check the backlog for ready-for-agent tickets every 10 minutes
+Description=Check the backlog for ready-for-agent tickets every 2 minutes
 
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=10min
+OnUnitInactiveSec=2min
 Unit=qodo-agent.service
 
 [Install]

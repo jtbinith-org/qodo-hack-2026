@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs one ticket through the factory without anyone opening a session.
 //
-// A systemd timer runs this every 10 minutes (scripts/systemd/), from the copy on origin/main.
+// A systemd timer runs this every 2 minutes (scripts/systemd/), from the copy on origin/main.
 // Once it picks a ticket up, it stays until the run is done or stopped:
 //   1. pick up: an open issue written by jtbinith and labelled `ready-for-agent` by jtbinith.
 //      A read-only subagent first checks the ticket's claims against main with Codebase Wisdom; the
@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -258,6 +258,12 @@ function mainTestRuns(n) {
     return runs;
   } finally { rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN }); }
 }
+// a test command in the agent's sandbox, read the way npmTest reads it
+function runInSandbox(dir, args) {
+  const r = spawnSync(SANDBOX, args, { cwd: dir, encoding: 'utf8', timeout: LIMITS.testRunMin * 60000 });
+  const out = (r.stdout || '') + (r.stderr || '');
+  return { ok: r.status === 0 && !/^FAIL /m.test(out), out, fails: out.split('\n').filter((l) => /^FAIL |^✖ |AssertionError/.test(l)) };
+}
 function npmTest(dir, { bothSuites = false } = {}) {
   // `npm test` (unit && direct && relay), with a `#suite` line before each browser run so a failure is
   // matched with its suite (redOnMain). bothSuites runs all three whatever the others do
@@ -286,7 +292,10 @@ function proveRed(n, s, base) {
     .map((l) => ({ sha: l.slice(0, 40), subject: l.slice(41) })).filter((c) => /^test(\(.+\))?:/.test(c.subject));
   if (!commits.length) throw new Stop(`No \`test:\` commit since ${base.slice(0, 7)}. Every change starts with a failing test.`);
   const lines = [];
+  s.redProven ||= {};
   for (const c of commits) {
+    // proven red in an earlier round: a commit can't change, so it isn't run again (#217)
+    if (s.redProven?.[c.sha]) { lines.push(s.redProven[c.sha]); continue; }
     const files = sh('git', ['show', '--name-only', '--format=', c.sha], { cwd: s.dir }).split('\n').filter(Boolean);
     const other = files.filter((f) => !f.startsWith('tests/'));
     if (other.length) throw new Stop(`\`${c.sha.slice(0, 7)} ${c.subject}\` changes more than tests: ${other.join(', ')}.`);
@@ -294,14 +303,17 @@ function proveRed(n, s, base) {
     rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN });
     sh('git', ['worktree', 'add', '--detach', dir, c.sha], { cwd: MAIN });
     symlinkSync(join(MAIN, 'node_modules'), join(dir, 'node_modules'));
-    const t = npmTest(dir, { bothSuites: true });
+    // only the changed unit test files when that's all the commit touches; else unit, direct and relay (#217)
+    const how = redCommand(files);
+    const t = how.both ? npmTest(dir, { bothSuites: true }) : runInSandbox(dir, how.args);
     writeFileSync(join(HOME, 'logs', `${n}-red-${c.sha.slice(0, 7)}.log`), t.out);
     sh('git', ['worktree', 'remove', '--force', dir], { cwd: MAIN });
     if (t.ok) throw new Stop(`\`${c.sha.slice(0, 7)} ${c.subject}\` passes on its own, so its tests don't prove anything.`);
     // a red that doesn't name one of the new tests could be a syntax error or the relay being down
     const names = testNames(s, c.sha), named = assertionFailures(t.out, names);
     if (!named.length) throw new Stop(`\`${c.sha.slice(0, 7)} ${c.subject}\` fails, but no assertion fails in one of its new tests (${names.slice(0, 5).map((x) => `"${x}"`).join(', ') || 'none found'}). It may have failed for another reason.\n\n${fence(t.fails.slice(0, 15).join('\n'))}`);
-    lines.push(`- \`${c.sha.slice(0, 7)}\` ${c.subject}: **fails on its own new tests** (${named.length} of ${t.fails.length} failing lines), for example \`${named[0].slice(0, 120)}\``);
+    const line = `- \`${c.sha.slice(0, 7)}\` ${c.subject}: **fails on its own new tests** (${named.length} of ${t.fails.length} failing lines), for example \`${named[0].slice(0, 120)}\``;
+    lines.push(line); s.redProven[c.sha] = line; save(n, s);
     event(n, `red checked: ${c.sha.slice(0, 7)} fails on its own (${t.fails.length} failing lines)`);
   }
   return lines;
@@ -554,6 +566,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (agentFile(s, 'stop.md')) throw new Stop('The agent stopped instead of guessing:\n\n' + agentFile(s, 'stop.md'));
     if (head(s) === (s.head || s.base)) throw new Stop('The agent made no new commits.');
     if (uncommitted(s).length) throw new Stop(`Uncommitted changes before testing: ${uncommitted(s).join(', ')}`);
+    if (s.passedAt === head(s)) break;   // this commit already passed: a retry on the same head isn't tested again (#217)
     const first = npmTest(s.dir);
     writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-npm-test.log`), first.out);
     event(n, `npm test ${first.ok ? 'passed' : 'FAILED'} on ${head(s).slice(0, 7)}`);
@@ -563,7 +576,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (again) { writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-npm-test-rerun.log`), again.out); event(n, `npm test re-run ${again.ok ? 'passed' : 'FAILED'} on ${head(s).slice(0, 7)}`); }
     const t = testRetry(first, again);
     if (t.flaky) { s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: ${t.note.replace(/\n/g, '\n  ')}`]; save(n, s); }
-    if (t.ok) break;
+    if (t.ok) { s.passedAt = head(s); save(n, s); break; }
     // red on main too? Then it isn't this branch's: carry on, with both lists in the PR for me (#217)
     const onMain = mainTestRuns(n, t);
     const verdict = redOnMain(t.out, onMain);

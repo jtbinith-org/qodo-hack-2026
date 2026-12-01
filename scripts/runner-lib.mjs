@@ -599,3 +599,12 @@ export function redOnMain(branchOut, mainRuns) {
   const onMain = new Set((mainRuns || []).filter((r) => !r.ok).flatMap((r) => failSignatures(r.out)));
   return branch.length && branch.every((x) => onMain.has(x)) ? 'pre-existing' : 'new';
 }
+
+// How to red-check one `test:` commit (factory v3, #217). The red check was the factory's biggest
+// machine cost (3.9 h over 65 runs, 13–30 Nov): unit + direct + relay for every test: commit. A commit
+// that changes only unit test files runs just those files. Anything else (the browser test, a helper,
+// a fixture) gets the full check, because it can't be told which suite it affects.
+export function redCommand(files) {
+  const unit = (files || []).filter((f) => /^tests\/[^/]+\.test\.mjs$/.test(f));
+  return unit.length && unit.length === files.length ? { both: false, args: ['node', '--test', '--test-timeout=60000', ...unit] } : { both: true };
+}
