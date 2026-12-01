@@ -1062,25 +1062,43 @@ test('the runner fetches a missing browser image before any test, rather than mi
 
 // Factory v3 step 1b: a red `npm test` is checked on main before the agent is asked to fix it.
 // #61, #96 and #71 each stopped on a step that was already failing on main (#71: #220 changed the
-// header the test expects). Unit failures must match exactly; a browser suite red on main can't judge
-// the branch (it's flaky there), so the run carries on with both lists in the PR for me.
-const run = (ok, fails) => ({ ok, fails, out: fails.join('\n') });
-test('a red npm test whose every failing line also fails on main is pre-existing, whatever the durations and line numbers', () => {
-  const branch = ['FAIL timed out after 30 s at two-browser.mjs:919: header', '✖ a test (3.1ms)'];
-  const main = [run(false, ['FAIL timed out after 30 s at two-browser.mjs:905: header', '✖ a test (2.7ms)'])];
-  assert.equal(lib.redOnMain?.(branch, main), 'pre-existing');
+// header the test expects). Qodo on #221: match each failure with its suite and its assertion, and
+// never let a different failure on main excuse a new one on the branch.
+const out = (...l) => l.join('\n');
+const run = (ok, o) => ({ ok, out: o, fails: o.split('\n').filter((l) => /^FAIL |^✖ /.test(l)) });
+test('every failure that also fails on main, in the same suite with the same assertion, is pre-existing; durations and line numbers don\'t count', () => {
+  const branch = out('✖ a test (3.1ms)', '  AssertionError [ERR_ASSERTION]: header says 2 here', '#suite direct', 'FAIL timed out after 30 s at two-browser.mjs:919: header');
+  const main = out('✖ a test (2.7ms)', '  AssertionError [ERR_ASSERTION]: header says 2 here', '#suite direct', 'FAIL timed out after 30 s at two-browser.mjs:905: header');
+  assert.equal(lib.redOnMain?.(branch, [run(false, main)]), 'pre-existing');
 });
-test('a unit test that fails only on the branch is the branch\'s, even when main is red elsewhere', () => {
-  assert.equal(lib.redOnMain?.(['✖ the new share test (1ms)'], [run(false, ['FAIL timed out after 60 s at two-browser.mjs:597: files'])]), 'new');
-  assert.equal(lib.redOnMain?.(['✖ the new share test (1ms)'], [run(true, [])]), 'new');
+test('Qodo on #221 (1): a different browser failure on main doesn\'t excuse a new one on the branch', () => {
+  assert.equal(lib.redOnMain?.(out('#suite direct', 'FAIL page.click: Timeout 30000ms exceeded.'), [run(false, out('#suite direct', 'FAIL timed out after 60 s at two-browser.mjs:597: files'))]), 'new');
 });
-test('browser lines that differ from main\'s while main\'s browser suite is red too: main-red, not the branch\'s fault', () => {
-  assert.equal(lib.redOnMain?.(['FAIL page.click: Timeout 30000ms exceeded.'], [run(false, ['FAIL timed out after 60 s at two-browser.mjs:597: files'])]), 'main-red');
+test('Qodo on #221 (3): the same test failing on a different assertion, or the same line in the other browser mode, is new', () => {
+  assert.equal(lib.redOnMain?.(out('✖ a test (1ms)', '  AssertionError [ERR_ASSERTION]: expected 3'), [run(false, out('✖ a test (1ms)', '  AssertionError [ERR_ASSERTION]: expected 2'))]), 'new');
+  assert.equal(lib.redOnMain?.(out('#suite direct', 'FAIL went direct'), [run(false, out('#suite direct', 'PASS went direct', '#suite relay', 'FAIL went direct'))]), 'new');
 });
-test('a browser failure with main green is the branch\'s', () => {
-  assert.equal(lib.redOnMain?.(['FAIL page.click: Timeout 30000ms exceeded.'], [run(true, []), run(true, [])]), 'new');
+test('Qodo on #221 (6): a crash with no failing line counts as pre-existing when main crashes the same way', () => {
+  const crash = out('#suite direct', 'Error: browserType.launch: Target page, context or browser has been closed');
+  assert.equal(lib.redOnMain?.(crash, [run(false, crash)]), 'pre-existing');
+  assert.equal(lib.redOnMain?.(crash, [run(false, out('#suite direct', 'Error: something else'))]), 'new');
 });
-test('the runner checks main before it sends a red npm test to the agent', () => {
+test('a unit or browser failure with main green is the branch\'s', () => {
+  assert.equal(lib.redOnMain?.(out('✖ the new share test (1ms)'), [run(true, '')]), 'new');
+  assert.equal(lib.redOnMain?.(out('#suite direct', 'FAIL page.click: Timeout 30000ms exceeded.'), [run(true, ''), run(true, '')]), 'new');
+});
+test('the runner checks main before it sends a red npm test to the agent, and marks each browser suite in the output', () => {
   const src = runnerSrc(), i = src.indexOf('redOnMain('), j = src.indexOf("agent(n, s, 'fix-tests'");
   assert.ok(i > 0 && i < j, 'redOnMain runs before the fix-tests agent');
+  assert.match(src, /#suite direct/); assert.match(src, /#suite relay/);
+});
+test('Qodo on #221 (4): a head pushed while red on main says so, never "passes"', () => {
+  assert.match(runnerSrc(), /mainRedAt === pushed/);
+});
+test('Qodo on #221 (5): the machine check (with the browser image) runs before every test run, a retry\'s too', () => {
+  const src = runnerSrc(), c = src.indexOf('function checkAndPush('), t = src.indexOf('npmTest(s.dir)', c);
+  assert.ok(src.slice(c, t).includes('machineCheck()'), 'machineCheck before the first npmTest in checkAndPush');
+});
+test('Qodo on #221 (2): every open PR is read to find an agent one, not just the first 100', () => {
+  assert.doesNotMatch(runnerSrc(), /'--state', 'open', '--limit', '100'/);
 });
