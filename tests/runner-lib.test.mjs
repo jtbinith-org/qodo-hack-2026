@@ -1252,3 +1252,17 @@ test('both Wisdom prompts ask for "moved" when only the location is out of date'
   assert.match(runnerSrc(), /holds\|moved\|wrong\|unverified/);
   assert.match(readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8'), /holds\|moved\|wrong\|unverified/);
 });
+// #169 (1 Dec): intake marked it ready, then the build lane's own Wisdom check found one more question
+// and stopped it. A ticket that passed intake never stops the build for a design question: the agent
+// decides it and lists it under Assumptions in the PR, where I correct it if needed.
+test('a ticket whose latest intake says ready has passed intake; anyone else\'s comment doesn\'t count', () => {
+  const ready = { user: { login: 'jtbinith' }, body: '<!-- intake:169 -->\n**Intake: ready for the agent** · priority 18 (ICE)' };
+  const asked = { user: { login: 'jtbinith' }, body: '<!-- intake:169 -->\n**Intake: needs your decision** · priority 8 (ICE)' };
+  assert.equal(lib.passedIntake?.([asked, ready], 169, 'jtbinith'), true);
+  assert.equal(lib.passedIntake([ready, asked], 169, 'jtbinith'), false, 'the latest intake counts');
+  assert.equal(lib.passedIntake([{ ...ready, user: { login: 'someone' } }], 169, 'jtbinith'), false);
+  assert.equal(lib.passedIntake([ready], 170, 'jtbinith'), false);
+});
+test('the build lane hands design questions to the agent for a ticket that passed intake', () => {
+  assert.match(runnerSrc(), /passedIntake\(issueComments\(n\), n, OWNER\) \? 'assume' : designStopPlan\(/);
+});
