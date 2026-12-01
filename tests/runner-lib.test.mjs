@@ -1482,11 +1482,15 @@ test('intake skips a ticket that has used its retries and tells me so on the tic
   assert.match(rl, /skipped until its title or text changes/);
 });
 // Qodo on #231
-test('#231: the skip comment comes before the count is saved, and a failed comment is tried again', () => {
+test('#231: a skip comment that wasn\'t posted is posted on a later pass, without running the check again', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
   const rl = src.slice(src.indexOf('const retryLater = '), src.indexOf('\n};\n', src.indexOf('const retryLater = ')));
-  assert.ok(rl.indexOf("gh('issue', 'comment'") < rl.lastIndexOf('saveRetries()'), 'comment first');
-  assert.match(rl, /catch \(e\) \{[^}]*retries\[k\] = INTAKE_RETRIES/);   // not told: one more pass, which tells me
+  assert.match(rl, /retries\[`\$\{k\}:untold`\] = why; saveRetries\(\); tell\(t, k\)/);   // owed first, then told
+  const tell = src.slice(src.indexOf('const tell = '), src.indexOf('\n};\n', src.indexOf('const tell = ')));
+  assert.match(tell, /delete retries\[`\$\{k\}:untold`\]; saveRetries\(\)/);
+  assert.match(tell, /catch \(e\) \{/);
+  assert.match(src, /if \(retries\[`\$\{k\}:untold`\]\) tell\(t, k\);/);   // owed comments, before any check
+  assert.doesNotMatch(rl, /retries\[k\] = INTAKE_RETRIES/, 'a failed comment never re-runs the check');
 });
 test('#231: the retry counts are written whole or not at all (a temp file, then a rename)', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
