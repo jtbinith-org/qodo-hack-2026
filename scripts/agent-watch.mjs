@@ -777,7 +777,14 @@ function continueRun(n, s) {
           sleep(LIMITS.reviewPollSec * 1000); continue;
         }
         // a full Qodo review on this laptop of the PR's whole change stands in, with CI green (#217)
-        const f = fallbackGate({ local: fullLocalReview(n, s), ciOk: ciPassed(s.head) });
+        // one full local review per head: a wait for CI doesn't run it again (#222)
+        if (s.fallbackLocal?.head !== s.head) { s.fallbackLocal = { head: s.head, g: fullLocalReview(n, s) }; save(n, s); }
+        const f = fallbackGate({ local: s.fallbackLocal.g, ciOk: ciPassed(s.head), pr: g });
+        if (f.state === 'wait') {
+          if ((Date.now() - s.waitFrom) / 60000 > LIMITS.reviewWaitMin) throw new Stop(`${f.why} after ${LIMITS.reviewWaitMin} min.`);
+          if (DRY) { console.log(`DRY RUN would wait: ${f.why}`); process.exit(0); }
+          sleep(LIMITS.reviewPollSec * 1000); continue;
+        }
         if (f.state === 'incomplete') throw new Stop(`${g.why}, twice: the runner asked Qodo to review again and the new run was incomplete too (${qodoLatest(s.pr)}), and ${f.why}. Ask Qodo to review it again, then \`/agent retry\`.`);
         if (f.state === 'fix') throw new Stop(`Qodo's PR review was incomplete twice, and the full local review of the PR found ${f.blocking.length} High or Medium: ${listed(f.blocking).join('; ')}. Fix or dismiss them in Qodo, then \`/agent retry\`.`);
         g = f;
