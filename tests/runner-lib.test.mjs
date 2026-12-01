@@ -1225,3 +1225,18 @@ test('the intake timer runs every 5 minutes from its own copy of the scripts', (
   const t = readFileSync(new URL('../scripts/systemd/qodo-intake.timer', import.meta.url), 'utf8'), s = readFileSync(new URL('../scripts/systemd/qodo-intake.service', import.meta.url), 'utf8');
   assert.match(t, /OnUnitInactiveSec=5min/); assert.match(s, /intake\/intake\.mjs/);
 });
+// Intake decides and logs (1 Dec): only questions on the must-ask list wait for me. The rest are decided
+// with the recommended answer, logged in the Decisions issue as the factory's, and correctable with /decide.
+test('intake: only must-ask questions wait for me; the rest are decided by the factory and logged', () => {
+  const qs = [{ question: 'Which clock for pacing?', must_ask: null, recommended: 'performance.now()' }, { question: 'How long do fast pings last?', must_ask: 'what users see', recommended: 'latest of open or push' }];
+  const r = lib.splitQuestions?.(qs);
+  assert.deepEqual(r.ask.map((q) => q.question), ['How long do fast pings last?']);
+  assert.deepEqual(r.decide.map((q) => q.question), ['Which clock for pacing?']);
+  assert.deepEqual(lib.splitQuestions([{ question: 'x', must_ask: 'something made up' }]).ask.length, 0, 'only the listed reasons count');
+  assert.ok(lib.MUST_ASK?.includes('message format'));
+});
+test('decisions: the factory\'s own decisions are logged as such and read back', () => {
+  const body = lib.renderDecisions({ answered: [{ id: 9, tickets: [169], question: 'Which clock?', answer: 'performance.now()', how: 'factory' }] });
+  assert.match(body, /\*\*D-9\*\* \(#169\) Which clock\? → \*\*performance\.now\(\)\*\* \(decided by the factory: \/decide to change it\)/);
+  assert.equal(lib.readDecisions(body, [], 'jtbinith').answered[0].how, 'factory');
+});
