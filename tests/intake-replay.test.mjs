@@ -89,7 +89,11 @@ test('Qodo #225 (3, 4): changed answers reach ready tickets too, and the log is 
 test('Qodo #225 (8): a PRD conflict I answered "No" stays a conflict until the ticket changes', () => {
   const l = { open: [], answered: [{ id: 8, tickets: [169], question: 'PRD conflict on C3: … Accept and update the PRD?', answer: 'No: change the ticket to match the PRD', how: 'accepted' }] };
   const r = decide({ prd: { conflicts: [{ prd: 'C3', why: 'w', reuse: 'D-8' }] } }, ok, l);
-  assert.equal(r.verdict.state, 'needs-decision'); assert.equal(r.prdConflicts.length, 1);
+  // Qodo on #225 (10): it stays tied to D-8, no new question; the ticket goes back for a fix
+  assert.equal(r.verdict.state, 'not-ready'); assert.equal(r.prdConflicts.length, 0, 'no second question for the same conflict');
+  assert.match(r.verdict.why.join(), /D-8/);
+  l.answered[0].answer = 'Yes: update C3';
+  assert.equal(decide({ prd: { conflicts: [{ prd: 'C3', why: 'w', reuse: 'D-8' }] } }, ok, l).verdict.state, 'ready', 'then Yes: ready');
 });
 test('Qodo #225 (9): the blind scorer scores the ticket with its answers applied', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
