@@ -14,10 +14,10 @@
 // When every question of a waiting ticket is answered, it is checked again. Intake never edits a
 // ticket: the build lane gives the agent its decisions from the Decisions issue.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import { allPages, ghIsRead, transientGh, publicText, iceScore, renderDecisions, readDecisions, intakeComment, MUST_ASK, MAX_ASK, intakeDecide, withLabel } from './runner-lib.mjs';
+import { allPages, ghIsRead, transientGh, publicText, iceScore, renderDecisions, readDecisions, intakeComment, MUST_ASK, MAX_ASK, intakeDecide, withLabel, intakeRetry, INTAKE_RETRIES, ticketVersion } from './runner-lib.mjs';
 
 const REPO = 'jtbinith/qodo-hack-2026', OWNER = 'jtbinith';
 const MAIN = join(homedir(), 'qodo-hack-2026');
@@ -111,7 +111,7 @@ function check(t, log) {
     agent(n, dir, 'scorer', PROMPT_B(n), SCORER);
     if (DRY) return null;
     const A = readJson(join(dir, '.agent', 'intake.json')), B = readJson(join(dir, '.agent', 'score.json'));
-    if (!A?.rubric || !B) { event(n, 'a scorer wrote no result: left in triage for the next pass'); return null; }
+    if (!A?.rubric || !B) { retryLater(t, 'a scorer wrote no result'); return null; }
     const root = realpathSync(dir);
     const lines = (f) => { try { const p = realpathSync(resolve(dir, f)); return p.startsWith(root + sep) ? readFileSync(p, 'utf8').split('\n') : null; } catch { return null; } };
     return { n, A, B, main: sh('git', ['rev-parse', 'HEAD'], { cwd: dir }), ...intakeDecide({ A, B, lines, log }) };
@@ -130,11 +130,28 @@ for (const t of withLabel(all, L.needs)) {
 }
 // 2. new and re-checked tickets
 let nextId = Math.max(0, ...log.open.map((q) => q.id), ...log.answered.map((q) => q.id)) + 1;
-for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login === OWNER && labelledByMe(x.number, L.triage)).slice(0, LIMITS.perTick)) {
+const RETRIES = join(HOME, 'intake-retries.json'), retries = readJson(RETRIES) || {};
+const saveRetries = () => { if (DRY) return; writeFileSync(`${RETRIES}.tmp`, JSON.stringify(retries)); renameSync(`${RETRIES}.tmp`, RETRIES); };
+// the skip comment is owed (`:untold`) before it's posted, so a failed post is tried again on a later
+// pass without running the check again (Qodo on #231)
+const tell = (t, k) => {
+  try {
+    write(`tell #${t.number} its check is skipped`, () => gh('issue', 'comment', String(t.number), '-R', REPO, '--body', shown(`Intake couldn't finish checking this ticket ${INTAKE_RETRIES + 1} times (last: ${retries[`${k}:untold`]}), so it's skipped until its title or text changes. Edit the ticket to have it checked again.`)));
+    delete retries[`${k}:untold`]; saveRetries();
+  } catch (e) { event(t.number, "couldn't post the skip comment: a later pass will try again"); }
+};
+const retryLater = (t, why) => {
+  const k = `${t.number}:${ticketVersion(t)}`;
+  if (intakeRetry(retries, t.number, ticketVersion(t))) { saveRetries(); return event(t.number, `${why}: left in triage for the next pass`); }
+  event(t.number, `${why}, ${INTAKE_RETRIES + 1} times on this version of the ticket: skipped until its title or text changes`);
+  retries[`${k}:untold`] = why; saveRetries(); tell(t, k);
+};
+for (const t of withLabel(all, L.triage)) { const k = `${t.number}:${ticketVersion(t)}`; if (retries[`${k}:untold`]) tell(t, k); }
+for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login === OWNER && (retries[`${x.number}:${ticketVersion(x)}`] || 0) <= INTAKE_RETRIES && labelledByMe(x.number, L.triage)).slice(0, LIMITS.perTick)) {
   event(t.number, 'checking');
   const r = check(t, log);
   if (!r) continue;
-  if (r.verdict.state === 'retry') { event(r.n, `the codebase check verified nothing (${r.verdict.why.join('; ')}): left in triage for the next pass`); continue; }
+  if (r.verdict.state === 'retry') { retryLater(t, `the codebase check verified nothing (${r.verdict.why.join('; ')})`); continue; }
   // the same question from another ticket is one entry in the Decisions issue, listing both tickets
   const open = r.open.map((q) => {
     const same = log.open.find((x) => x.question.trim().toLowerCase() === q.question.trim().toLowerCase());

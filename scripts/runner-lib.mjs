@@ -749,6 +749,11 @@ export function intakeComment({ n, body, main, verdict, a, b, ice, wrong = [], u
 // The ticket as I wrote it, without the factory's Decisions section, hashed: an intake verdict counts
 // only for the body it checked (Qodo on #225)
 export const ownText = (body) => String(body || '').replace(/\n*### Decisions \(from the Decisions issue #\d+\)[\s\S]*?(?=\n### |$)/, '').trim();
+// a ticket whose intake check couldn't finish (no result, nothing verified) is tried again on the next
+// pass, at most INTAKE_RETRIES times per version of the ticket: its title and its own text (1 Dec)
+export const INTAKE_RETRIES = 2;
+export const ticketVersion = (t) => bodyHash(`${t.title || ''}\n\n${t.body || ''}`);
+export function intakeRetry(counts, n, version) { const k = `${n}:${version}`; counts[k] = (counts[k] || 0) + 1; return counts[k] <= INTAKE_RETRIES; }
 export const bodyHash = (body) => createHash('sha256').update(ownText(body)).digest('hex').slice(0, 12);
 export function passedIntake(comments, n, owner, body) {
   const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n}`));
