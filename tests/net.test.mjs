@@ -906,6 +906,23 @@ test('when the time keeper changes, A settles again with the new one: SETTLE_PIN
   assert.equal(ts[SETTLE_PINGS] - ts[SETTLE_PINGS - 1], PING_CALM, 'then calm');
 });
 
+test('the time keeper changes during a join burst: SETTLE_PINGS pings to the new one, then one every PING_JOIN, not the rest of the burst (#169)', async () => {
+  const devs = {};
+  for (const id of ['L', 'B', 'A']) { devs[id] = joinRoom({ room: 'r', id, name: id.toLowerCase(), size: { w: 400, h: 800 } }); await tick(1); }
+  await tick(45000);
+  const { L, A } = devs;
+  A.joining(true);
+  await tick(PING_TICK);   // one burst ping sent, JOIN_BURST - 1 still to send
+  const log = pingLog();
+  L.leave(); delete presence.L; sync();
+  const t = Date.now();
+  assert.equal(A.leader, 'B');
+  await tick(SETTLE_PINGS * PING_TICK + 3 * PING_JOIN);
+  const ts = pingsOf(log, 'A', t);
+  assert.deepEqual(gaps(ts.slice(0, SETTLE_PINGS)), every(SETTLE_PINGS - 1, PING_TICK), 'SETTLE_PINGS pings PING_TICK apart');
+  assert.deepEqual(gaps(ts.slice(SETTLE_PINGS - 1)), every(ts.length - SETTLE_PINGS, PING_JOIN), 'then one every PING_JOIN while joining');
+});
+
 test('the time keeper sends no pings, whatever joining says (#169)', async () => {
   const { L } = await calmRoom();
   const log = pingLog();
