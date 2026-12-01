@@ -1453,3 +1453,14 @@ test('#228 (Low): a restarted Wisdom check never reads the last attempt\'s resul
   const src = runnerSrc(), w = src.slice(src.indexOf('function wisdomCheck('), src.indexOf("agent(n, s, 'wisdom'"));
   assert.match(w, /rmSync\(join\(s\.dir, '\.agent', 'wisdom\.json'\), \{ force: true \}\)/);
 });
+test('#228 round 2: a proposed rule or skill change is found under any heading, Assumptions included', () => {
+  const n = lib.reportNotes('## Assumptions\n- Toasts show for 3 s\n- Proposed rule change: AGENTS.md should say X\n- **Proposed skill change:** step 4 should say Y\n') ?? [];
+  assert.deepEqual(n.map((x) => x.kind), ['rule', 'rule']);
+  assert.match(n[0].text, /AGENTS\.md should say X/);
+});
+test('#228 round 2: a mixed local review keeps its disputes, and the push lists every one from this push\'s range', () => {
+  const src = runnerSrc();
+  assert.doesNotMatch(src, /local\.disputed = lplan\.fix\.length \? \[\] :/);
+  assert.match(src, /kind: 'local', head: head\(s\), since: s\.head \|\| s\.base/);
+  assert.match(src, /const localDisputed = \(s\.disputed \|\| \[\]\)\.filter\(\(d\) => d\.kind === 'local' && d\.since === \(s\.head \|\| s\.base\)\)/);
+});
