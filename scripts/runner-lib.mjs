@@ -630,3 +630,66 @@ export const keepsFallback = (statuses) => {
   const g = (statuses || []).find((x) => x && x.context === 'qodo-gate');   // newest first, as GitHub lists them
   return !!g && g.state === 'success' && /^Quality gate met by a full local review/.test(g.description || '');
 };
+
+// ---- the intake lane (factory v3, #217) ----
+// A ticket is checked before any code: Codebase Wisdom against main, two independent rubric scorers
+// (scales from SWE-bench Verified, rubric in docs/TESTING.md), the PRD, and the decisions I've already
+// made. The worse scorer counts. Ready only when every line passes and nothing is open.
+const SIZES = ['<15m', '15m-1h', '1-4h', '>4h'];
+const worse = (a, b, k) => Math.max(Number(a?.[k] ?? 3), Number(b?.[k] ?? 3));
+export function intakeVerdict({ a, b, wrong = [], open = [], prdConflicts = [] }) {
+  const why = [];
+  const clarity = worse(a, b, 'clarity'), acceptance = worse(a, b, 'acceptance');
+  const size = SIZES[Math.max(SIZES.indexOf(a?.size), SIZES.indexOf(b?.size))] || '>4h';
+  if (clarity > 1) why.push(`unclear (clarity ${clarity} of 3)`);
+  if (acceptance > 1) why.push(`acceptance would reject reasonable solutions or can't be tested (${acceptance} of 3)`);
+  if (!(a?.independent && b?.independent)) why.push('not independent: a blocker, a guarded file or another ticket first');
+  if (wrong.length) why.push(`${wrong.length} statement${wrong.length > 1 ? 's' : ''} about the code ${wrong.length > 1 ? 'are' : 'is'} wrong`);
+  if (why.length) return { state: 'not-ready', why, size };
+  if (size === '>4h') return { state: 'split', why: ['too big for one PR (over 4 h)'], size };
+  if (open.length || prdConflicts.length) return { state: 'needs-decision', why: [open.length && `${open.length} open question${open.length > 1 ? 's' : ''}`, prdConflicts.length && `${prdConflicts.length} PRD conflict${prdConflicts.length > 1 ? 's' : ''}`].filter(Boolean), size };
+  return { state: 'ready', why: [], size };
+}
+// ICE: impact 1–3 x confidence 1–3 (ready 3, a decision away 2, else 1) x ease 1–3 (from the size)
+export function iceScore({ impact, verdict, size }) {
+  const confidence = verdict === 'ready' ? 3 : verdict === 'needs-decision' ? 2 : 1;
+  const ease = { '<15m': 3, '15m-1h': 3, '1-4h': 2 }[size] || 1;
+  return Math.max(1, Math.min(3, Number(impact) || 1)) * confidence * ease;
+}
+// The Decisions issue: open questions as tick boxes (tick = accept the recommended answer), then the log.
+const tix = (t) => `(${t.map((x) => `#${x}`).join(', ')})`;
+export function renderDecisions({ open = [], answered = [] }) {
+  return ['Questions the intake lane found, with a recommended answer each. **Tick a box** to accept it, or comment `/decide D-<n>: <your answer>`. An answer here is never asked for again: the intake lane reuses it, citing its number.', '',
+    '## Open', ...(open.length ? open.map((d) => `- [ ] **D-${d.id}** ${tix(d.tickets)} ${d.question} → Recommended: ${d.recommended}`) : ['None.']), '',
+    '## Decided', ...(answered.length ? answered.map((d) => `- **D-${d.id}** ${tix(d.tickets)} ${d.question} → **${d.answer}**${d.how === 'decided' ? ' (my answer)' : ''}`) : ['None yet.'])].join('\n');
+}
+export function readDecisions(body, comments = [], owner) {
+  const open = [], answered = [];
+  for (const l of String(body || '').split('\n')) {
+    let m = /^- \[( |x|X)\] \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → Recommended: (.*)$/.exec(l);
+    if (m) { const d = { id: +m[2], tickets: (m[3].match(/\d+/g) || []).map(Number), question: m[4] }; (m[1] === ' ' ? open.push({ ...d, recommended: m[5] }) : answered.push({ ...d, answer: m[5], how: 'accepted' })); continue; }
+    m = /^- \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → \*\*(.*)\*\*( \(my answer\))?$/.exec(l);
+    if (m) answered.push({ id: +m[1], tickets: (m[2].match(/\d+/g) || []).map(Number), question: m[3], answer: m[4], how: m[5] ? 'decided' : 'accepted' });
+  }
+  // my `/decide D-n: …` comments, oldest first, so the latest wins; nobody else's count
+  for (const c of comments) {
+    if (c.user !== owner) continue;
+    const m = /^\/decide D-(\d+):\s*([\s\S]+)$/.exec(String(c.body || '').trim()); if (!m) continue;
+    const id = +m[1], i = open.findIndex((d) => d.id === id), known = i >= 0 ? open.splice(i, 1)[0] : answered.find((d) => d.id === id);
+    if (!known) continue;
+    const rest = answered.filter((d) => d.id !== id);
+    answered.length = 0; answered.push(...rest, { ...known, answer: m[2].trim(), how: 'decided' });
+  }
+  answered.sort((x, y) => x.id - y.id);
+  return { open, answered };
+}
+const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
+export function intakeComment({ n, verdict, a, b, ice, wrong = [], open = [], reused = [], prdConflicts = [], held = 0 }) {
+  const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
+  return [`<!-- intake:${n} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
+    '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
+    `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
+    ...(open.length ? ['', '**Questions for you** (answer in the Decisions issue):', ...open.map((d) => `- **D-${d.id}** ${d.question} → Recommended: ${d.recommended}`)] : []),
+    ...(prdConflicts.length ? ['', '**PRD conflicts** (always yours to decide):', ...prdConflicts.map((p) => `- ${p.prd}: ${p.why}`)] : []),
+    ...(reused.length ? ['', '**Already decided, reused:**', ...reused.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : [])].join('\n');
+}
