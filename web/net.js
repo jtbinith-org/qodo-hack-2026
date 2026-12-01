@@ -85,7 +85,9 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     if (s.leader === id) { s.offset = 0; s.rtt = 0; }
     if (prev !== s.leader) {
       s.samples = [];
-      if (s.leader !== id) settleLeft = SETTLE_PINGS;   // settle with the new time keeper (#169)
+      // settle with the new time keeper (#169). Settling pings every tick with fresh samples, so a join burst
+      // still under way is over: after settling, joining goes back to every PING_JOIN (Qodo on #169)
+      if (s.leader !== id) { settleLeft = SETTLE_PINGS; burstLeft = 0; }
       // someone else keeps time: a list this device made while it thought it was alone doesn't count. The list
       // from the host before is kept until the new one's comes, so members aren't sent to the waiting screen. Ask for it
       if (s.leader !== id && prev === id) s.admits = { open: false, ids: [], names: [], no: [] };
