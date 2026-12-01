@@ -174,6 +174,7 @@ export function createDemoNet({ room, id, name, size }) {
     signal: () => {}, leave: () => {}, pairHello: () => {}, askMove: () => {}, answerMove: () => {}, unmove: () => {},
     unjoin: () => {},
     push: () => { emit('pushed', {}); },   // joining screens by tapping isn't part of the demo
+    joining: () => {},   // nor is the clock that pairs the taps (#169)
   };
   return s;
 }
