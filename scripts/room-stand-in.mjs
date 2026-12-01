@@ -19,7 +19,8 @@ export const STAND_IN_PRESENCE_LAG = 100;     // ms from a change in presence to
 export const STAND_IN_SUBSCRIBE_LAG = 10;     // ms from subscribe to SUBSCRIBED
 export const STAND_IN_MAX_BYTES = 256 * 1024; // the free plan's largest message (UTF-8 JSON)
 
-const SUPABASE = /\.supabase\.co\//;
+// any address on a *.supabase.co host, with or without a port (Qodo on #223): by host, not by text
+const SUPABASE = (url) => { try { const h = new URL(String(url)).hostname; return h === 'supabase.co' || h.endsWith('.supabase.co'); } catch { return false; } };
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 
 export function createHub() {
@@ -70,6 +71,7 @@ export function createHub() {
   function connect(deliver) {
     const page = {
       channels: new Map(),   // channel id -> channel, for this page's documents
+      gone: new Set(),       // channel ids that left with a document that went away
       broadcast: lane(deliver, STAND_IN_LAG),
       presence: lane(deliver, STAND_IN_PRESENCE_LAG),
       status: lane(deliver, STAND_IN_SUBSCRIBE_LAG),
@@ -99,10 +101,12 @@ export function createHub() {
     return {
       // a message from the page code. A page's own mistakes are problems, never a crash of the test process
       out(m) {
+        if (m?.op === 'refused') return problems.push(`the page asked for something the stand-in doesn't fake: ${String(m.what).slice(0, 200)}`);
         const op = m && Object.hasOwn(ops, m.op) ? m.op : null;
         if (!op) return problems.push(`the page sent something the stand-in doesn't know: ${JSON.stringify(m)?.slice(0, 200)}`);
         if (op === 'join') return ops.join(m);
         const c = page.channels.get(m.ch);
+        if (!c && page.gone.has(m.ch)) return;   // its document is going away: the channel left with it (Qodo on #223)
         if (!c) return problems.push(`${op} on a channel that never subscribed (supabase-js would use REST, which the stand-in doesn't fake: #168)`);
         if (!c.left) ops[op](c, m);
       },
@@ -110,6 +114,7 @@ export function createHub() {
       // all its channels leave at once, and each room it was in gets one sync
       disconnect() {
         const gone = [...page.channels.values()].filter((c) => !c.left), rooms = new Map();
+        for (const id of page.channels.keys()) page.gone.add(id);
         page.channels.clear();
         for (const c of gone) { remove(c); if (c.meta !== undefined) rooms.set(c.topic, c.key); }
         for (const [topic, key] of rooms) syncAll(topic, key);
@@ -135,7 +140,8 @@ export function pageCode(win) {
   // a handler that throws is reported as the page's own error, as a real socket's would be
   const run = (f, ...a) => { try { f(...a); } catch (e) { setTimeout(() => { throw e; }); } };
   win.__roomIn = (list) => { for (const m of list) open.get(m.ch)?.(m); };
-  const fake = (what) => new Error(`the room server's stand-in doesn't fake ${what} (scripts/room-stand-in.mjs)`);
+  // thrown in the page and recorded as a stand-in problem, so a device check STOPs rather than FAILs (Qodo on #223)
+  const fake = (what) => { out({ op: 'refused', what }); return new Error(`the room server's stand-in doesn't fake ${what} (scripts/room-stand-in.mjs)`); };
 
   function createClient(url, key) {
     if (typeof url !== 'string' || typeof key !== 'string') throw fake('createClient without a url and a key');
@@ -198,7 +204,8 @@ export async function useStandIn(context, hub) {
   // registered before the stand-in's own route, so vendor/supabase.js is answered by the stand-in whatever its address
   await context.route(SUPABASE, (r) => { leak(`a request to ${r.request().url()}`); return r.abort(); });
   await context.routeWebSocket(SUPABASE, (ws) => { leak(`a WebSocket to ${ws.url()}`); ws.close(); });
-  await context.route('**/vendor/supabase.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: `(${pageCode})(window);\n` }));
+  // only the test's own 127.0.0.1 server's copy is swapped; a vendor script from anywhere else goes to the leak check (Qodo on #223)
+  await context.route('**/vendor/supabase.js', (r) => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.fulfill({ status: 200, contentType: 'text/javascript', body: `(${pageCode})(window);\n` }) : r.fallback()));
   const links = new Map();   // page -> its link to the hub
   const linkOf = (page) => {
     let link = links.get(page);
