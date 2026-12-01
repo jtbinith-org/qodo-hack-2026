@@ -142,7 +142,8 @@ test('a channel without a presence key gets a random one and isn\'t in presence 
   mock.timers.tick(STAND_IN_PRESENCE_LAG);
   const keys = Object.keys(a.ch.presenceState());
   assert.equal(keys.length, 3);
-  assert.ok(keys.every((k) => typeof k === 'string' && k.length >= 8), `random keys: ${keys}`);
+  const random = keys.filter((k) => k !== 'dev-a');
+  assert.ok(random.length === 2 && random[0] !== random[1] && random.every((k) => k.length >= 8), `two random keys: ${random}`);
 });
 
 test('leaving removes the device from presence and sends sync again', () => {

@@ -10,16 +10,22 @@
 //
 //   node tests/two-browser.mjs           direct device-to-device path (WebRTC)
 //   node tests/two-browser.mjs --relay   force the end-to-end encrypted relay path
+//   --live                               use the real room server (Supabase Realtime): by hand only (npm run test:browsers:live)
 //
-// Needs internet access (rooms run over Supabase Realtime). Serves web/ on 127.0.0.1 only.
+// By default the room server is a stand-in in this process (scripts/room-stand-in.mjs, #180): no internet and none
+// of the free plan's Realtime messages. The run fails if any page reaches *.supabase.co or the stand-in records a
+// problem. Everything else is real: heap's code, WebRTC between the windows, seal.js and check.js. Serves web/ on 127.0.0.1 only.
 import { chromium } from 'playwright';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { serve } from './serve.mjs';
 import { iphoneJpeg, heicFile, exifr, sizedJpeg } from './jpeg-fixtures.mjs';
 import { solveLayout, overlapCount } from '../web/layout.js';
+import { createHub, useStandIn } from '../scripts/room-stand-in.mjs';
 
 const RELAY = process.argv.includes('--relay');
+const LIVE = process.argv.includes('--live');
+const hub = LIVE ? null : createHub();
 const server = await serve(0);
 const BASE = `http://127.0.0.1:${server.address().port}/index.html`;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -30,13 +36,19 @@ let failed = false;
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${what}`); if (!ok) failed = true; };
 
 const browser = await chromium.launch();
+// every window's browser context: on the stand-in unless --live
+async function newContext(options) {
+  const context = await browser.newContext(options);
+  if (hub) await useStandIn(context, hub);
+  return context;
+}
 // an invite link opens the name screen with the saved name filled in (the link joins once it's confirmed)
 async function enter(page) {
   const named = await page.waitForFunction(() => document.getElementById('s-name')?.hidden === false && document.getElementById('yourname').value, null, { timeout: 10000 }).then(() => true, () => false);
   if (named) await page.click('#go');
 }
 async function device(w, h, { at = room, init, relay = RELAY } = {}) {
-  const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
+  const page = await (await newContext({ viewport: { width: w, height: h } })).newPage();
   page.on('pageerror', (e) => { console.log('page error:', e.message); failed = true; });
   // every test device has a name of its own, as a person would after their first visit (#156)
   await page.addInitScript((n) => { try { if (!localStorage.getItem('heap-name')) localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, 'T' + Math.random().toString(36).slice(2, 8));
@@ -644,9 +656,9 @@ try {
   // and Invite shows a QR code drawn on the device and the ?room=CODE&auto link, which joins
   // the same room. A join that fails before it's live shows the lobby again with the code filled in
   const inv = code(), invUrl = `${BASE}?room=${inv}&auto`;
-  const off127 = [];   // requests to anywhere but this page's server and the room server
+  const off127 = [];   // requests to anywhere but this page's server (and, with --live, the room server)
   const I1 = await device(900, 600, { at: inv });
-  I1.on('request', (r) => { const h = new URL(r.url()).hostname; if (h !== '127.0.0.1' && !h.endsWith('.supabase.co')) off127.push(r.url()); });
+  I1.on('request', (r) => { const h = new URL(r.url()).hostname; if (h !== '127.0.0.1' && !(LIVE && h.endsWith('.supabase.co'))) off127.push(r.url()); });
   await until(I1, () => window.__t && window.__t.net.status === 'live');
   const where = (page) => page.evaluate(() => { const on = (id) => document.getElementById(id)?.hidden === false;
     return { url: location.href, room: sessionStorage.getItem('room'), lobby: on('lobby'), invite: on('top'), net: window.__t?.net?.room || null }; });
@@ -676,7 +688,7 @@ try {
   check(copied === invUrl, `Copy puts the link on the clipboard (${copied === invUrl})`);
   check(off127.length === 0, `the QR code is made on the device: no request outside 127.0.0.1 and the room server (${off127.length ? off127.join(', ') : 'none'})`);
   // scanning the QR code opens the link: that page joins the same room without typing the code
-  const I2 = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const I2 = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await I2.addInitScript(() => { try { localStorage.setItem('heap-name', 'Returning'); } catch {} });   // been here before: a link asks for the name, filled in, then joins
   I2.on('pageerror', (e) => { console.log('page error:', e.message); failed = true; });
   await I2.goto(box.link);
@@ -850,7 +862,7 @@ try {
   const nr = code();
   const N1 = await device(390, 700, { at: nr });
   await until(N1, () => window.__t && window.__t.net.status === 'live', null, 20000);
-  const N2 = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const N2 = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await N2.goto(`${BASE}?room=${nr}&auto`); await new Promise((r) => setTimeout(r, 1500));
   const n0 = await N2.evaluate(() => ({ lobby: document.getElementById('lobby')?.hidden === false, code: document.getElementById('code')?.value, joined: !!window.__t,
     asked: document.activeElement?.id === 'yourname', step: document.getElementById('s-name')?.hidden === false }));
@@ -862,7 +874,7 @@ try {
     `a first visit asks for a name instead of joining (lobby ${n0.lobby}, code filled ${n0.code === nr}, joined ${n0.joined}, on the name screen ${n0.step}, name box focused ${n0.asked}), and the other device sees "Ada Lovelace" (${named}), remembered (${keptName})`);
   await N1.context().close(); await N2.context().close();
   // Start a heap (#156): the name screen, then straight into the heap with the invite sheet open on its code
-  const S = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const S = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await S.addInitScript(() => { try { localStorage.setItem('heap-name', 'Host'); } catch {} });
   await S.goto(BASE); await new Promise((r) => setTimeout(r, 800));
   await S.click('#herostart', { timeout: 3000 }).catch(() => {});
@@ -875,7 +887,7 @@ try {
   // the invite sheet shows who's in the heap: just the host at first, then the guest once they join
   const inHeap = () => S.evaluate(() => [...document.querySelectorAll('#inroom li')].map((li) => li.textContent));
   const hostAlone = await inHeap();
-  const G = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const G = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await G.addInitScript(() => { try { localStorage.setItem('heap-name', 'Guest'); } catch {} });
   await G.goto(`${BASE}?room=${s1.tiles}&auto`);
   const linkAsk = await G.evaluate(() => ({ step: document.getElementById('s-name')?.hidden === false, name: document.getElementById('yourname').value })).catch(() => ({}));
@@ -942,7 +954,7 @@ try {
   await joinModeOpen(S); await joinModeOpen(G);
   await S.click('#joinmode .strip[data-edge="R"]'); await G.click('#joinmode .strip[data-edge="L"]');
   await until(S, () => window.__t.net.joins.length === 1 && document.getElementById('joinmode').hidden, null, 15000);
-  const T3 = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const T3 = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await T3.addInitScript(() => { try { localStorage.setItem('heap-name', 'Third'); } catch {} });
   await T3.goto(`${BASE}?room=${s1.tiles}&auto`); await enter(T3);
   await until(S, () => !document.getElementById('askbox').hidden, null, 15000); await S.click('#letin');
@@ -1000,7 +1012,7 @@ try {
   const cancelled = await until(S, () => document.getElementById('joinmode').hidden, null, 3000).then(() => true, () => false);
   check(noMatch && cancelled, `a tap with no other screen says "No match" with Try again (${noMatch}), and Cancel closes join mode (${cancelled})`);
   // 1.3: typing a code for a heap nobody is in goes back to the code screen and says so
-  const NF = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const NF = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await NF.addInitScript(() => { try { localStorage.setItem('heap-name', 'Typo'); } catch {} });
   await NF.goto(BASE);
   await NF.click('#herojoin'); await NF.fill('#code', 'ZZZZZ22222'); await NF.click('#f button'); await NF.click('#go');
@@ -1030,7 +1042,7 @@ try {
   await S.click('#joinpair');
   const pairLink = await until(S, () => /&pair=/.test(document.getElementById('pairlink').value), null, 5000).then(() => S.evaluate(() => [document.getElementById('pairlink').value, document.querySelector('#pairbox h2').textContent]), () => ['', '']);
   await S.click('#pairclose'); await sheetsDown(S);
-  const P2 = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  const P2 = await (await newContext({ viewport: { width: 1280, height: 800 } })).newPage();
   await P2.goto(pairLink[0]);
   const pairName = await until(P2, () => document.getElementById('s-name')?.hidden === false && document.getElementById('yourname').value, null, 10000).then(() => P2.evaluate(() => document.getElementById('yourname').value), () => '');
   await P2.click('#go');
@@ -1060,7 +1072,7 @@ try {
   const sawAfter = await S.evaluate(() => [...window.__t.prints.values()].some((p) => p.name === 'after.jpg'));
   check(hiddenNow && !sawAfter, `after S blocks G, G's photos are gone from S (${hiddenNow}) and a new one doesn't arrive (${!sawAfter})`);
   // 1.5: someone else called Guest is sent back to pick another name; 1.7: Not now turns a device away
-  const D2 = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const D2 = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await D2.addInitScript(() => { try { localStorage.setItem('heap-name', 'guest'); } catch {} });
   await D2.goto(`${BASE}?room=${s1.tiles}&auto`); await enter(D2);
   const taken = await until(D2, () => document.getElementById('s-name')?.hidden === false && !document.getElementById('nameerr').hidden, null, 20000).then(() => D2.evaluate(() => document.getElementById('nameerr').textContent), () => '');
@@ -1082,7 +1094,7 @@ try {
     `ending asks "${endAsk}"; G sees "${endLine[0]}" with adding off (${endLine[1]}), then "${endedSaid}"`);
   await G.context().close();
   // #160 review: on a short phone the whole invite sheet can be reached; a toast goes after its time; the glyph is sharp after Back
-  const SP = await (await browser.newContext({ viewport: { width: 375, height: 560 } })).newPage();
+  const SP = await (await newContext({ viewport: { width: 375, height: 560 } })).newPage();
   await SP.addInitScript(() => { try { localStorage.setItem('heap-name', 'Short'); } catch {} });
   await SP.goto(BASE); await SP.click('#herostart'); await SP.click('#go');
   await until(SP, () => !document.getElementById('invitebox').hidden && window.__t?.net.status === 'live', null, 20000);
@@ -1097,7 +1109,7 @@ try {
   const toastGone = await SP.evaluate(() => getComputedStyle(document.getElementById('toast')).opacity === '0');
   check(fits && closed && toastGone, `on a short phone the invite sheet fits (${fits}) and Close can be reached (${closed}); a toast goes after its time (${toastGone})`);
   await SP.context().close();
-  const GL = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+  const GL = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await GL.goto(`${BASE}?room=ABCDEFGHJK&auto`);
   await until(GL, () => document.getElementById('s-name')?.hidden === false, null, 10000);
   await GL.click('#setupclose');
@@ -1106,7 +1118,7 @@ try {
   await GL.context().close();
   await S.context().close();
   // 2D.9, 2D.10: the host leaves: the other device is told, and it's the host now
-  const hostPage = async (n) => { const p = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage(); await p.addInitScript((n) => { try { localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, n); return p; };
+  const hostPage = async (n) => { const p = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage(); await p.addInitScript((n) => { try { localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, n); return p; };
   const X = await hostPage('Xena'); await X.goto(BASE); await X.click('#herostart'); await X.click('#go');
   await until(X, () => window.__t?.net.status === 'live' && !document.getElementById('invitebox').hidden, null, 20000);
   const xc = await X.evaluate(() => [...document.querySelectorAll('#invcode span')].map((x) => x.textContent).join(''));
@@ -1117,7 +1129,7 @@ try {
   check(hostNow[0] === 'Xena left, so you look after the heap.' && hostNow[1], `when the host leaves, the other device is told (${hostNow[1]}) and sees "You’re the host now": "${hostNow[0]}"`);
   await Y.context().close();
   // L1, L2: on a laptop the actions sit in the top bar, and a deck opens full width with Picked on the right
-  const W1 = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  const W1 = await (await newContext({ viewport: { width: 1280, height: 800 } })).newPage();
   await W1.addInitScript(() => { try { localStorage.setItem('heap-name', 'Wide'); } catch {} });
   await W1.goto(BASE); await W1.click('#herostart'); await W1.click('#go');
   await until(W1, () => window.__t?.net.status === 'live' && !document.getElementById('invitebox').hidden, null, 20000);
@@ -1151,7 +1163,7 @@ try {
     `the deck reads "${deckBtn}"; M opens the map (${mapByKey}) and Esc closes it (${mapClosed}); ? lists ${keys} shortcuts; its actions say "${acts[0]}" (no Hide for my own: ${acts[1]}) and pick them ("${pickedAll}"); the list view shows ${JSON.stringify(rows)}`);
   await W1.context().close();
   // 2D.5 and 2D.13: two phones. M1 hosts; M2 can hold only a tiny amount (memcap), so a photo it asks for waits
-  const mPage = async (n, q = '') => { const p = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage(); await p.addInitScript((n) => { try { localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, n); p._q = q; return p; };
+  const mPage = async (n, q = '') => { const p = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage(); await p.addInitScript((n) => { try { localStorage.setItem('heap-name', n); localStorage.setItem('heap-open', '1'); } catch {} }, n); p._q = q; return p; };
   const M1 = await mPage('Mo'); await M1.goto(BASE); await M1.click('#herostart'); await M1.click('#go');
   await until(M1, () => window.__t?.net.status === 'live' && !document.getElementById('invitebox').hidden, null, 20000);
   const mc = await M1.evaluate(() => [...document.querySelectorAll('#invcode span')].map((x) => x.textContent).join(''));
@@ -1173,6 +1185,12 @@ try {
 } catch (e) {
   check(false, e.message.split('\n')[0]);
 } finally {
+  // what the run would have cost on the real room server (counted as Supabase counts), and anything the stand-in refused
+  if (hub) {
+    const c = hub.counts(), top = (o) => Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, n]) => `${k} ${n}`).join(', ');
+    console.log(`room stand-in: ${c.total} messages (${top(c.byEvent)}); busiest second ${c.busiestSecond.messages} at ${c.busiestSecond.at}; busiest devices ${top(c.byDevice)}`);
+    check(hub.problems.length === 0, `no page reached Supabase and the stand-in saw no problem (${hub.problems.length ? hub.problems.slice(0, 5).join(' | ') : 'none'})`);
+  }
   await browser.close(); server.close();
 }
 process.exit(failed ? 1 : 0);
