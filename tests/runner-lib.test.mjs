@@ -1463,6 +1463,8 @@ test('#228 round 2: a mixed local review keeps its disputes, and the push lists 
   assert.doesNotMatch(src, /local\.disputed = lplan\.fix\.length \? \[\] :/);
   assert.match(src, /kind: 'local', head: head\(s\), since: s\.head \|\| s\.base/);
   assert.match(src, /const localDisputed = \(s\.disputed \|\| \[\]\)\.filter\(\(d\) => d\.kind === 'local' && d\.since === \(s\.head \|\| s\.base\)\)/);
+});
+
 // intake's retry limit (1 Dec; from the parked #229, with Qodo's two findings on it fixed)
 test('intake retries a ticket whose check could not finish at most twice per version of it, title included', () => {
   const c = {}, v = lib.ticketVersion?.({ title: 'A', body: 'b' });
@@ -1478,8 +1480,9 @@ test('intake skips a ticket that has used its retries and tells me so on the tic
   assert.match(src, /intake-retries\.json/);
   assert.match(src, /\(retries\[`\$\{x\.number\}:\$\{ticketVersion\(x\)\}`\] \|\| 0\) <= INTAKE_RETRIES/);
   const rl = src.slice(src.indexOf('const retryLater = '), src.indexOf('\n};\n', src.indexOf('const retryLater = ')));
-  assert.match(rl, /gh\('issue', 'comment'/);
-  assert.match(rl, /skipped until its title or text changes/);
+  assert.match(rl, /tell\(t, k\)/);
+  const tell = src.slice(src.indexOf('const tell = '), src.indexOf('\n};\n', src.indexOf('const tell = ')));
+  assert.match(tell, /gh\('issue', 'comment'/); assert.match(tell, /skipped until its title or text changes/);
 });
 // Qodo on #231
 test('#231: a skip comment that wasn\'t posted is posted on a later pass, without running the check again', () => {

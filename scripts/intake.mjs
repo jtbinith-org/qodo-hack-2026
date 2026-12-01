@@ -132,15 +132,21 @@ for (const t of withLabel(all, L.needs)) {
 let nextId = Math.max(0, ...log.open.map((q) => q.id), ...log.answered.map((q) => q.id)) + 1;
 const RETRIES = join(HOME, 'intake-retries.json'), retries = readJson(RETRIES) || {};
 const saveRetries = () => { if (DRY) return; writeFileSync(`${RETRIES}.tmp`, JSON.stringify(retries)); renameSync(`${RETRIES}.tmp`, RETRIES); };
-const retryLater = (t, why) => {
-  const k = `${t.number}:${ticketVersion(t)}`, again = intakeRetry(retries, t.number, ticketVersion(t));
-  if (again) { saveRetries(); return event(t.number, `${why}: left in triage for the next pass`); }
-  try {   // tell me before the count that skips it is saved (Qodo on #231)
-    write(`tell #${t.number} its check is skipped`, () => gh('issue', 'comment', String(t.number), '-R', REPO, '--body', shown(`Intake couldn't finish checking this ticket ${INTAKE_RETRIES + 1} times (last: ${why}), so it's skipped until its title or text changes. Edit the ticket to have it checked again.`)));
-    event(t.number, `${why}, ${INTAKE_RETRIES + 1} times on this version of the ticket: skipped until its title or text changes`);
-  } catch (e) { retries[k] = INTAKE_RETRIES; event(t.number, `${why}; couldn't post the skip comment, so one more pass will try`); }
-  saveRetries();
+// the skip comment is owed (`:untold`) before it's posted, so a failed post is tried again on a later
+// pass without running the check again (Qodo on #231)
+const tell = (t, k) => {
+  try {
+    write(`tell #${t.number} its check is skipped`, () => gh('issue', 'comment', String(t.number), '-R', REPO, '--body', shown(`Intake couldn't finish checking this ticket ${INTAKE_RETRIES + 1} times (last: ${retries[`${k}:untold`]}), so it's skipped until its title or text changes. Edit the ticket to have it checked again.`)));
+    delete retries[`${k}:untold`]; saveRetries();
+  } catch (e) { event(t.number, "couldn't post the skip comment: a later pass will try again"); }
 };
+const retryLater = (t, why) => {
+  const k = `${t.number}:${ticketVersion(t)}`;
+  if (intakeRetry(retries, t.number, ticketVersion(t))) { saveRetries(); return event(t.number, `${why}: left in triage for the next pass`); }
+  event(t.number, `${why}, ${INTAKE_RETRIES + 1} times on this version of the ticket: skipped until its title or text changes`);
+  retries[`${k}:untold`] = why; saveRetries(); tell(t, k);
+};
+for (const t of withLabel(all, L.triage)) { const k = `${t.number}:${ticketVersion(t)}`; if (retries[`${k}:untold`]) tell(t, k); }
 for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login === OWNER && (retries[`${x.number}:${ticketVersion(x)}`] || 0) <= INTAKE_RETRIES && labelledByMe(x.number, L.triage)).slice(0, LIMITS.perTick)) {
   event(t.number, 'checking');
   const r = check(t, log);
