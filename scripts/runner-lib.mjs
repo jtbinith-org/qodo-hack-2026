@@ -699,9 +699,9 @@ export function readDecisions(body, comments = [], owner) {
   return { open, answered };
 }
 const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
-export function intakeComment({ n, body, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
+export function intakeComment({ n, body, main, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
   const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
-  return [`<!-- intake:${n}${body !== undefined ? ` body:${bodyHash(body)}` : ''} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
+  return [`<!-- intake:${n}${body !== undefined ? ` body:${bodyHash(body)}` : ''}${main ? ` main:${main}` : ''} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
     '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
     `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
     ...(moved.length ? ['', `**Small corrections** (line numbers out of date, or details that don't change what gets built; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
@@ -721,7 +721,7 @@ export const bodyHash = (body) => createHash('sha256').update(ownText(body)).dig
 export function passedIntake(comments, n, owner, body) {
   const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n}`));
   const last = String(mine.at(-1)?.body || '');
-  const checked = /^<!-- intake:\d+ body:([0-9a-f]{12}) -->/.exec(last)?.[1];
+  const checked = /^<!-- intake:\d+ body:([0-9a-f]{12})[ >]/.exec(last)?.[1];
   return /\*\*Intake: ready for the agent\*\*/.test(last) && !!checked && checked === bodyHash(body);
 }
 
@@ -768,3 +768,15 @@ export const withLabel = (issues, label, justSet = []) => (issues || []).filter(
 // a ticket's own events: a mention from a commit or another issue anywhere isn't the agent (#169, 1 Dec)
 const MENTIONS = new Set(['referenced', 'cross-referenced', 'mentioned', 'subscribed', 'unsubscribed']);
 export const ownEvents = (events) => (events || []).filter((e) => !MENTIONS.has(e?.event));
+
+// the main commit the latest intake checked (Qodo on #226)
+export function intakeMain(comments, n, owner) {
+  const last = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n}`)).at(-1);
+  return /^<!-- intake:\d+[^>]* main:([0-9a-f]{7,40})/.exec(String(last?.body || ''))?.[1] || null;
+}
+// the build lane skips its Wisdom check only when intake passed this exact ticket text on the main
+// commit the build starts from; if main moved, the check runs (it only advises after intake)
+export function skipBuildWisdom({ comments, n, owner, body, base }) {
+  const m = intakeMain(comments, n, owner);
+  return passedIntake(comments, n, owner, body) && !!m && !!base && base.startsWith(m);
+}

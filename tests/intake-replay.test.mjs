@@ -86,7 +86,7 @@ test('slimmer (1 Dec): intake never edits a ticket; the build lane gives the age
   assert.match(run, /function freshTicket[\s\S]*?ticketDecisions\(/, 'the agent reads them from the Decisions issue');
 });
 test('slimmer (1 Dec): a ticket that passed intake skips the build lane\'s Wisdom check', () => {
-  assert.match(readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8'), /if \(passedIntake\(issueComments\(n\), n, OWNER, issue\(n\)\.body\)\) \{ event\(n, 'Wisdom check skipped/);
+  assert.match(readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8'), /if \(skipBuildWisdom\(\{ comments: ic, n, owner: OWNER, body: issue\(n\)\.body, base: s\.base \}\)\) \{[\s\S]*?\n    else wisdomCheck\(n, s\);/);
 });
 test('the log is saved before labels move (Qodo on #225)', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
