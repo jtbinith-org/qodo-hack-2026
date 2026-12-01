@@ -1472,3 +1472,12 @@ test('a ready ticket that intake has not passed, or that changed since, goes bac
   assert.ok(i > 0 && i < pickup.indexOf('worktree'), 'checked before the worktree');
   assert.match(pickup.slice(i, i + 400), /setLabels\(n, \[L\.triage\], \[L\.ready\]\)/);
 });
+// Qodo on #232
+test('#232: a run only starts work from an intake check of the ticket as it is now', () => {
+  const start = runnerSrc().match(/function startWork\(n, s\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(start, /if \(!passedIntake\(ic, n, OWNER, issue\(n\)\.body\)\) throw new Stop\(/);
+  assert.ok(start.indexOf('passedIntake(') < start.indexOf("putAgentFile(s, 'wisdom.md'"), 'checked before its notes are used');
+});
+test('#232: the triage label the runner hands tickets back with is created if it is missing', () => {
+  assert.match(runnerSrc(), /\[L\.triage\]: \['0E8A16', 'Intake lane: check this ticket before any code'\]/);
+});
