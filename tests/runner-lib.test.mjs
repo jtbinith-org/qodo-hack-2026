@@ -1107,3 +1107,74 @@ test('Qodo on #221 (7): a red branch with no output at all is the branch\'s, and
   assert.equal(lib.redOnMain('\n\n', [run(false, '')]), 'new');
   assert.match(runnerSrc(), /if \(verdict === 'pre-existing'\) \{/);
 });
+
+// Factory v3 step 2: faster runs. The red check was the biggest machine cost (3.9 h over 65 runs,
+// 13–30 Nov): it ran unit + direct + relay for every test: commit on every round.
+test('a test: commit that changes only unit test files is red-checked with just those files', () => {
+  assert.deepEqual(lib.redCommand?.(['tests/share.test.mjs', 'tests/check.test.mjs']), { both: false, args: ['node', '--test', '--test-timeout=60000', 'tests/share.test.mjs', 'tests/check.test.mjs'] });
+});
+test('a test: commit that touches the browser test, or any other test file, gets the full red check', () => {
+  assert.deepEqual(lib.redCommand?.(['tests/two-browser.mjs']), { both: true });
+  assert.deepEqual(lib.redCommand?.(['tests/share.test.mjs', 'tests/fixtures/x.jpg']), { both: true });
+});
+test('a test: commit proven red once is not run again in a later round (its commit can\'t change)', () => {
+  const src = runnerSrc(), red = src.match(/function proveRed[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(red, /s\.redProven\?\.\[c\.sha\]/); assert.match(red, /redCommand\(/);
+});
+test('a head that already passed npm test is not tested again (a retry on the same commit)', () => {
+  const src = runnerSrc(), c = src.indexOf('function checkAndPush('), t = src.indexOf('npmTest(s.dir)', c);
+  assert.match(src.slice(c, t), /s\.passedAt === head\(s\)/);
+  assert.match(src, /s\.passedAt = head\(s\)/);
+});
+test('the timer checks every 2 minutes, so a retry or an answer is picked up quickly', () => {
+  const timer = readFileSync(new URL('../scripts/systemd/qodo-agent.timer', import.meta.url), 'utf8');
+  assert.match(timer, /OnUnitInactiveSec=2min/);
+});
+
+// Factory v3 step 2b: Qodo's PR review incomplete twice stopped 4 runs (#96, #102, #112, #116).
+// Fallback: a full Qodo review on this laptop of the PR's whole change (main..head). Clean, with CI
+// green: the run goes on, and the PR says which review the gate used. Anything else still stops.
+test('a clean full local review of the PR with CI green stands in for an incomplete PR review', () => {
+  const done = { state: 'done', blocking: [], lows: [] };
+  assert.equal(lib.fallbackGate?.({ local: done, ciOk: true })?.state, 'done');
+  assert.equal(lib.fallbackGate?.({ local: done, ciOk: false })?.state, 'incomplete', 'CI not green');
+  assert.equal(lib.fallbackGate?.({ local: { state: 'fix', blocking: [{ id: 'x' }], lows: [] }, ciOk: true })?.state, 'fix', 'findings still block');
+  assert.equal(lib.fallbackGate?.({ local: { state: 'incomplete', why: 'x' }, ciOk: true })?.state, 'incomplete');
+});
+test('Qodo on #222 (1): CI still running is a wait, never a pass', () => {
+  const done = { state: 'done', blocking: [], lows: [] };
+  assert.equal(lib.fallbackGate({ local: done, ciOk: 'pending' }).state, 'wait');
+});
+test('Qodo on #222 (2): High or Medium findings the incomplete PR review still has open keep blocking', () => {
+  const done = { state: 'done', blocking: [], lows: [] }, open = { state: 'incomplete', blocking: [{ id: 'p1', title: 'x' }] };
+  const f = lib.fallbackGate({ local: done, ciOk: true, pr: open });
+  assert.equal(f.state, 'fix'); assert.deepEqual(f.blocking.map((x) => x.id), ['p1']);
+  const both = lib.fallbackGate({ local: { state: 'fix', blocking: [{ id: 'p1' }, { id: 'l1' }], lows: [] }, ciOk: true, pr: open });
+  assert.deepEqual(both.blocking.map((x) => x.id), ['p1', 'l1'], 'one entry per finding');
+});
+test('Qodo on #222 (3): a gate met by the fallback says so, and qodo-gate.mjs --post keeps it rather than undoing it', () => {
+  const f = lib.fallbackGate({ local: { state: 'done', blocking: [], lows: [] }, ciOk: true });
+  assert.match(lib.gateStatus(f).description, /^Quality gate met by a full local review/);
+  const fell = [{ context: 'qodo-gate', state: 'success', description: lib.gateStatus(f).description }];
+  assert.equal(lib.keepsFallback?.(fell), true);
+  assert.equal(lib.keepsFallback?.([{ context: 'qodo-gate', state: 'success', description: 'Quality gate met: no open High or Medium, 0 Lows flagged' }]), false);
+  assert.equal(lib.keepsFallback?.([]), false);
+  const g = readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8');
+  assert.match(g, /keepFallback\(\{ g, statuses: statusesOf\(head\) \}\)/);   // narrowed by (4)
+});
+test('the runner falls back to a full local review before it stops on a twice-incomplete PR review', () => {
+  const src = runnerSrc(), i = src.indexOf('fallbackGate('), j = src.indexOf("twice: the runner asked Qodo to review again");
+  assert.ok(i > 0 && i < j, 'fallbackGate before the twice-incomplete stop');
+  assert.match(src, /'review', '--base', mergeBase/);
+});
+test('Qodo on #222 (4): the fallback\'s green is kept only while the PR review is still incomplete with nothing open', () => {
+  const fell = [{ context: 'qodo-gate', state: 'success', description: 'Quality gate met by a full local review: no open High or Medium, 0 Lows flagged' }];
+  assert.equal(lib.keepFallback?.({ g: { state: 'incomplete', blocking: [] }, statuses: fell }), true);
+  assert.equal(lib.keepFallback({ g: { state: 'fix', blocking: [{ id: 'x' }] }, statuses: fell }), false, 'a completed review with blockers posts its failure');
+  assert.equal(lib.keepFallback({ g: { state: 'incomplete', blocking: [{ id: 'x' }] }, statuses: fell }), false, 'an incomplete review that names a blocker posts it');
+  assert.equal(lib.keepFallback({ g: { state: 'incomplete', blocking: [] }, statuses: [] }), false);
+  assert.match(readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8'), /keepFallback\(\{ g, statuses: statusesOf\(head\) \}\)/);
+});
+test('Qodo on #222 (5): only a complete local review is kept for the head, so a retry after a Qodo hiccup runs it again', () => {
+  assert.match(runnerSrc(), /\['done', 'fix'\]\.includes\(s\.fallbackLocal\?\.g\?\.state\)/);
+});

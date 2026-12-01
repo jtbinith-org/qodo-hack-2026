@@ -207,7 +207,7 @@ const blockingWhy = (bs) => {
 };
 export function gateStatus(g, who) {
   const n = (k) => `${k} Low${k === 1 ? '' : 's'} flagged`;
-  const [state, description] = g.state === 'done' ? ['success', `Quality gate met: no open High or Medium, ${n(g.lows.length)}`]
+  const [state, description] = g.state === 'done' ? ['success', `Quality gate met${g.via ? ` by ${g.via}` : ''}: no open High or Medium, ${n(g.lows.length)}`]
     : g.state === 'fix' ? ['failure', `NOT DONE: ${blockingWhy(g.blocking)}, ${n(g.lows.length)}`]
     : g.state === 'wait' ? ['pending', `Waiting: ${g.why}`]
     : g.state === 'incomplete' && g.blocking?.length && g.also ? ['failure', `NOT DONE: ${blockingWhy(g.blocking)}; ${g.also}`]
@@ -599,3 +599,34 @@ export function redOnMain(branchOut, mainRuns) {
   const onMain = new Set((mainRuns || []).filter((r) => !r.ok).flatMap((r) => failSignatures(r.out)));
   return branch.length && branch.every((x) => onMain.has(x)) ? 'pre-existing' : 'new';
 }
+
+// How to red-check one `test:` commit (factory v3, #217). The red check was the factory's biggest
+// machine cost (3.9 h over 65 runs, 13–30 Nov): unit + direct + relay for every test: commit. A commit
+// that changes only unit test files runs just those files. Anything else (the browser test, a helper,
+// a fixture) gets the full check, because it can't be told which suite it affects.
+export function redCommand(files) {
+  const unit = (files || []).filter((f) => /^tests\/[^/]+\.test\.mjs$/.test(f));
+  return unit.length && unit.length === files.length ? { both: false, args: ['node', '--test', '--test-timeout=60000', ...unit] } : { both: true };
+}
+
+// Qodo's PR review incomplete twice (4 stops, 13–30 Nov): a full Qodo review on this laptop of the
+// PR's whole change stands in (#217). It counts only when it's complete and clean and CI passed. The
+// High or Medium findings the incomplete PR review still has open keep blocking, with the local
+// review's own (Qodo on #222). CI still running is a wait. Returns the verdict to use.
+export function fallbackGate({ local, ciOk, pr }) {
+  if (!local || local.state === 'incomplete' || local.state === 'wait') return { state: 'incomplete', why: `the full local review didn't complete either${local?.why ? ` (${local.why})` : ''}` };
+  const seen = new Set(), blocking = [...(pr?.blocking || []), ...(local.blocking || [])].filter((f) => !seen.has(f.id) && seen.add(f.id));
+  if (blocking.length) return { state: 'fix', blocking, lows: local.lows || [] };
+  if (ciOk === 'pending') return { state: 'wait', why: 'CI is still running on the head' };
+  if (ciOk !== true) return { state: 'incomplete', why: "CI hasn't passed on the head" };
+  return { ...local, via: 'a full local review' };
+}
+// --post keeps it only while the PR review is still incomplete and names nothing open: a completed
+// review, or one that names a High or Medium, posts its own verdict (Qodo on #222)
+export const keepFallback = ({ g, statuses }) => g?.state === 'incomplete' && !(g.blocking || []).length && keepsFallback(statuses);
+// qodo-gate.mjs --post can't re-run the runner's full local review, so it keeps a gate met that way
+// rather than undoing it from the incomplete PR review (Qodo on #222)
+export const keepsFallback = (statuses) => {
+  const g = (statuses || []).find((x) => x && x.context === 'qodo-gate');   // newest first, as GitHub lists them
+  return !!g && g.state === 'success' && /^Quality gate met by a full local review/.test(g.description || '');
+};

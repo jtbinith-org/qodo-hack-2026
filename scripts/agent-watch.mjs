@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs one ticket through the factory without anyone opening a session.
 //
-// A systemd timer runs this every 10 minutes (scripts/systemd/), from the copy on origin/main.
+// A systemd timer runs this every 2 minutes (scripts/systemd/), from the copy on origin/main.
 // Once it picks a ticket up, it stays until the run is done or stopped:
 //   1. pick up: an open issue written by jtbinith and labelled `ready-for-agent` by jtbinith.
 //      A read-only subagent first checks the ticket's claims against main with Codebase Wisdom; the
@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -258,6 +258,12 @@ function mainTestRuns(n) {
     return runs;
   } finally { rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN }); }
 }
+// a test command in the agent's sandbox, read the way npmTest reads it
+function runInSandbox(dir, args) {
+  const r = spawnSync(SANDBOX, args, { cwd: dir, encoding: 'utf8', timeout: LIMITS.testRunMin * 60000 });
+  const out = (r.stdout || '') + (r.stderr || '');
+  return { ok: r.status === 0 && !/^FAIL /m.test(out), out, fails: out.split('\n').filter((l) => /^FAIL |^✖ |AssertionError/.test(l)) };
+}
 function npmTest(dir, { bothSuites = false } = {}) {
   // `npm test` (unit && direct && relay), with a `#suite` line before each browser run so a failure is
   // matched with its suite (redOnMain). bothSuites runs all three whatever the others do
@@ -286,7 +292,10 @@ function proveRed(n, s, base) {
     .map((l) => ({ sha: l.slice(0, 40), subject: l.slice(41) })).filter((c) => /^test(\(.+\))?:/.test(c.subject));
   if (!commits.length) throw new Stop(`No \`test:\` commit since ${base.slice(0, 7)}. Every change starts with a failing test.`);
   const lines = [];
+  s.redProven ||= {};
   for (const c of commits) {
+    // proven red in an earlier round: a commit can't change, so it isn't run again (#217)
+    if (s.redProven?.[c.sha]) { lines.push(s.redProven[c.sha]); continue; }
     const files = sh('git', ['show', '--name-only', '--format=', c.sha], { cwd: s.dir }).split('\n').filter(Boolean);
     const other = files.filter((f) => !f.startsWith('tests/'));
     if (other.length) throw new Stop(`\`${c.sha.slice(0, 7)} ${c.subject}\` changes more than tests: ${other.join(', ')}.`);
@@ -294,14 +303,17 @@ function proveRed(n, s, base) {
     rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN });
     sh('git', ['worktree', 'add', '--detach', dir, c.sha], { cwd: MAIN });
     symlinkSync(join(MAIN, 'node_modules'), join(dir, 'node_modules'));
-    const t = npmTest(dir, { bothSuites: true });
+    // only the changed unit test files when that's all the commit touches; else unit, direct and relay (#217)
+    const how = redCommand(files);
+    const t = how.both ? npmTest(dir, { bothSuites: true }) : runInSandbox(dir, how.args);
     writeFileSync(join(HOME, 'logs', `${n}-red-${c.sha.slice(0, 7)}.log`), t.out);
     sh('git', ['worktree', 'remove', '--force', dir], { cwd: MAIN });
     if (t.ok) throw new Stop(`\`${c.sha.slice(0, 7)} ${c.subject}\` passes on its own, so its tests don't prove anything.`);
     // a red that doesn't name one of the new tests could be a syntax error or the relay being down
     const names = testNames(s, c.sha), named = assertionFailures(t.out, names);
     if (!named.length) throw new Stop(`\`${c.sha.slice(0, 7)} ${c.subject}\` fails, but no assertion fails in one of its new tests (${names.slice(0, 5).map((x) => `"${x}"`).join(', ') || 'none found'}). It may have failed for another reason.\n\n${fence(t.fails.slice(0, 15).join('\n'))}`);
-    lines.push(`- \`${c.sha.slice(0, 7)}\` ${c.subject}: **fails on its own new tests** (${named.length} of ${t.fails.length} failing lines), for example \`${named[0].slice(0, 120)}\``);
+    const line = `- \`${c.sha.slice(0, 7)}\` ${c.subject}: **fails on its own new tests** (${named.length} of ${t.fails.length} failing lines), for example \`${named[0].slice(0, 120)}\``;
+    lines.push(line); s.redProven[c.sha] = line; save(n, s);
     event(n, `red checked: ${c.sha.slice(0, 7)} fails on its own (${t.fails.length} failing lines)`);
   }
   return lines;
@@ -380,6 +392,16 @@ function wisdomCheck(n, s) {
 // the tree is clean here): the code the push makes public a minute later. No complete result stops the run.
 // (On a detached HEAD Qodo can't keep a checkpoint and reports its finding inventory incomplete;
 // the factory's worktree is always on its agent/<N>-… branch, where it is complete.)
+// Qodo's review on this laptop of the PR's whole change, from where it branched off main (#217)
+function fullLocalReview(n, s) {
+  const mergeBase = sh('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: s.dir }), at = head(s);
+  const r = spawnSync(QODO_BIN, ['review', '--base', mergeBase, '--ticket', `https://github.com/${REPO}/issues/${n}`, '--json'], { cwd: s.dir, env: QODO_ENV, encoding: 'utf8', timeout: LIMITS.localReviewMin * 60000, killSignal: 'SIGKILL' });
+  writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-full-local-review.json`), `${r.stdout || ''}\n${r.stderr || ''}`);
+  let out = null; try { out = JSON.parse(r.stdout); } catch { out = { readError: `qodo review exit ${r.status}${r.error ? ' ' + r.error.code : ''}` }; }
+  const g = gateVerdict(localRead(out, at, { status: r.status }), at);
+  event(n, `full local review of ${mergeBase.slice(0, 7)}..${at.slice(0, 7)}: ${g.state}, ${g.blocking?.length ?? 0} High or Medium, ${g.lows?.length ?? 0} Low`);
+  return g;
+}
 function localReview(n, s) {
   const base = s.head || s.base, at = head(s);
   const r = spawnSync(QODO_BIN, ['review', '--base', base, '--ticket', `https://github.com/${REPO}/issues/${n}`, '--json'], { cwd: s.dir, env: QODO_ENV, encoding: 'utf8', timeout: LIMITS.localReviewMin * 60000, killSignal: 'SIGKILL' });
@@ -554,6 +576,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (agentFile(s, 'stop.md')) throw new Stop('The agent stopped instead of guessing:\n\n' + agentFile(s, 'stop.md'));
     if (head(s) === (s.head || s.base)) throw new Stop('The agent made no new commits.');
     if (uncommitted(s).length) throw new Stop(`Uncommitted changes before testing: ${uncommitted(s).join(', ')}`);
+    if (s.passedAt === head(s)) break;   // this commit already passed: a retry on the same head isn't tested again (#217)
     const first = npmTest(s.dir);
     writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-npm-test.log`), first.out);
     event(n, `npm test ${first.ok ? 'passed' : 'FAILED'} on ${head(s).slice(0, 7)}`);
@@ -563,7 +586,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (again) { writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-npm-test-rerun.log`), again.out); event(n, `npm test re-run ${again.ok ? 'passed' : 'FAILED'} on ${head(s).slice(0, 7)}`); }
     const t = testRetry(first, again);
     if (t.flaky) { s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: ${t.note.replace(/\n/g, '\n  ')}`]; save(n, s); }
-    if (t.ok) break;
+    if (t.ok) { s.passedAt = head(s); save(n, s); break; }
     // red on main too? Then it isn't this branch's: carry on, with both lists in the PR for me (#217)
     const onMain = mainTestRuns(n, t);
     const verdict = redOnMain(t.out, onMain);
@@ -753,7 +776,24 @@ function continueRun(n, s) {
           if (DRY) { console.log(`DRY RUN would wait for Qodo's new review`); process.exit(0); }
           sleep(LIMITS.reviewPollSec * 1000); continue;
         }
-        throw new Stop(`${g.why}, twice: the runner asked Qodo to review again and the new run was incomplete too (${qodoLatest(s.pr)}). Ask Qodo to review it again, then \`/agent retry\`.`);
+        // a full Qodo review on this laptop of the PR's whole change stands in, with CI green (#217)
+        // one full local review per head: a wait for CI doesn't run it again (#222)
+        // a complete verdict is kept for the head; an incomplete one (a Qodo hiccup) is run again next time (#222)
+        if (s.fallbackLocal?.head !== s.head || !['done', 'fix'].includes(s.fallbackLocal?.g?.state)) { s.fallbackLocal = { head: s.head, g: fullLocalReview(n, s) }; save(n, s); }
+        const f = fallbackGate({ local: s.fallbackLocal.g, ciOk: ciPassed(s.head), pr: g });
+        if (f.state === 'wait') {
+          if ((Date.now() - s.waitFrom) / 60000 > LIMITS.reviewWaitMin) throw new Stop(`${f.why} after ${LIMITS.reviewWaitMin} min.`);
+          if (DRY) { console.log(`DRY RUN would wait: ${f.why}`); process.exit(0); }
+          sleep(LIMITS.reviewPollSec * 1000); continue;
+        }
+        if (f.state === 'incomplete') throw new Stop(`${g.why}, twice: the runner asked Qodo to review again and the new run was incomplete too (${qodoLatest(s.pr)}), and ${f.why}. Ask Qodo to review it again, then \`/agent retry\`.`);
+        if (f.state === 'fix') throw new Stop(`Qodo's PR review was incomplete twice, and the full local review of the PR found ${f.blocking.length} High or Medium: ${listed(f.blocking).join('; ')}. Fix or dismiss them in Qodo, then \`/agent retry\`.`);
+        g = f;
+        if (s.fellBack !== s.head) {
+          s.fellBack = s.head;
+          s.proofs = [...(s.proofs || []), `**Gate checked by a full local Qodo review** on ${s.head.slice(0, 7)}: Qodo's PR review was incomplete twice, so the runner ran \`qodo review\` on the PR's whole change (\`main..${s.head.slice(0, 7)}\`): no open High or Medium, and CI passed. The blind review still runs.`];
+          save(n, s); event(n, `Qodo's PR review of ${s.head.slice(0, 7)} incomplete twice: a full local review stands in, clean`);
+        }
       }
       if (g.state === 'done') {
         // Gate 4: Qodo found nothing open, so a blind reviewer reviews the same head before it's green
