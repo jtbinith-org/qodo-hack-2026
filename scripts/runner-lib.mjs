@@ -475,10 +475,6 @@ export function designQuestions(result) {
   const blocking = qs.filter((q) => q && typeof q === 'object' && q.decides_design === true && typeof q.question === 'string' && q.question.trim());
   return { blocking, other: qs.filter((q) => !blocking.includes(q)) };
 }
-// How a run treats Wisdom's design questions, given how many design stops this ticket has had: stop
-// for the owner until `limit` stops, then hand them to the agent as assumptions to decide and list
-// (Day 10, #72: three stops in a row, each with finer questions).
-export const designStopPlan = (prevStops, count, limit) => (!count ? 'none' : prevStops < limit ? 'stop' : 'assume');
 
 // A GitHub error worth one more try: a 5xx from GitHub or a dropped connection (Day 10: an HTTP 504
 // and an "error connecting to api.github.com" each stopped a run). A 4xx is a real answer.
@@ -791,13 +787,6 @@ export function intakeDecide({ A, B, lines, log }) {
   const corrections = [...(w.moved || []), ...(w.minor || [])];
   return { w, open, decide, reused, prdConflicts, corrections, verdict };
 }
-// The build lane's Wisdom check (#217): after intake, it only advises. A material wrong statement still
-// stops the build; a new question or an immaterial correction goes to the agent (#169, 1 Dec).
-export function buildWisdomPlan({ passedIntake, questions, materialWrong }) {
-  if (materialWrong) return 'stop';
-  if (passedIntake) return 'proceed';
-  return questions ? 'ask' : 'proceed';
-}
 // Tickets with a label: GitHub's list can lag just behind a label I set, so those set in this pass are
 // added by number (#169, 1 Dec)
 export const withLabel = (issues, label, justSet = []) => (issues || []).filter((t) => (t.labels || []).some((l) => (l.name || l) === label) || justSet.includes(t.number));
@@ -806,17 +795,6 @@ export const withLabel = (issues, label, justSet = []) => (issues || []).filter(
 const MENTIONS = new Set(['referenced', 'cross-referenced', 'mentioned', 'subscribed', 'unsubscribed']);
 export const ownEvents = (events) => (events || []).filter((e) => !MENTIONS.has(e?.event));
 
-// the main commit the latest intake checked (Qodo on #226)
-export function intakeMain(comments, n, owner) {
-  const last = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n}`)).at(-1);
-  return /^<!-- intake:\d+[^>]* main:([0-9a-f]{7,40})/.exec(String(last?.body || ''))?.[1] || null;
-}
-// the build lane skips its Wisdom check only when intake passed this exact ticket text on the main
-// commit the build starts from; if main moved, the check runs (it only advises after intake)
-export function skipBuildWisdom({ comments, n, owner, body, base }) {
-  const m = intakeMain(comments, n, owner);
-  return passedIntake(comments, n, owner, body) && !!m && !!base && base.startsWith(m);
-}
 
 // ---- found-by: factory tickets ----
 // What a run finds that isn't its ticket's goes to a ticket of its own, so nothing is lost: a finding
