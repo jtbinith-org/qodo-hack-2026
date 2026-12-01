@@ -80,9 +80,16 @@ test('Qodo #225 (7): a question already answered is reused even without its D-nu
   const r = decide({ questions: [{ question: 'does join_max count from opening?', decides_design: true, recommended: 'r', must_ask: 'what users see', affects: 'acceptance 2' }] }, ok, l);
   assert.deepEqual(r.reused.map((d) => d.id), [4]); assert.equal(r.open.length, 0);
 });
-test('Qodo #225 (3, 4): changed answers reach ready tickets too, and the log is saved before labels move', () => {
+test('slimmer (1 Dec): intake never edits a ticket; the build lane gives the agent the decisions from the Decisions issue', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8'), run = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /'issue', 'edit', String\(t\.number\)/, 'no ticket body edits');
+  assert.match(run, /function freshTicket[\s\S]*?ticketDecisions\(/, 'the agent reads them from the Decisions issue');
+});
+test('slimmer (1 Dec): a ticket that passed intake skips the build lane\'s Wisdom check', () => {
+  assert.match(readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8'), /if \(skipBuildWisdom\(\{ comments: ic, n, owner: OWNER, body: issue\(n\)\.body, base: s\.base \}\)\) \{[\s\S]*?\n    else wisdomCheck\(n, s\);/);
+});
+test('the log is saved before labels move (Qodo on #225)', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
-  assert.match(src, /for \(const t of withLabel\(all, L\.ready\)\)/);
   const save = src.indexOf('saveLog(d, log);   // before'), label = src.indexOf('setLabels(r.n');
   assert.ok(save > 0 && save < label, 'saveLog before the ticket is labelled');
 });
@@ -98,4 +105,25 @@ test('Qodo #225 (8): a PRD conflict I answered "No" stays a conflict until the t
 test('Qodo #225 (9): the blind scorer scores the ticket with its answers applied', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
   assert.match(src, /'answers\.md'/); assert.match(src, /answers in \.agent\/answers\.md/);
+});
+// Qodo on #226
+test('Qodo #226 (2): the intake comment records the main commit it checked; the build skips Wisdom only on that commit', () => {
+  const body = 'the ticket', c = { user: { login: 'jtbinith' }, body: lib.intakeComment({ n: 9, body, main: 'abc1234def', verdict: { state: 'ready', why: [] }, a: ok, b: ok, ice: 18 }) };
+  assert.equal(lib.intakeMain?.([c], 9, 'jtbinith'), 'abc1234def');
+  assert.equal(lib.skipBuildWisdom?.({ comments: [c], n: 9, owner: 'jtbinith', body, base: 'abc1234def' }), true);
+  assert.equal(lib.skipBuildWisdom({ comments: [c], n: 9, owner: 'jtbinith', body, base: 'fff0000aaa' }), false, 'main moved since intake');
+});
+test('Qodo #226 (1, 3): on the skip path the agent gets the intake check as its Wisdom notes, and an old factory Decisions section is dropped locally', () => {
+  const run = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.match(run, /putAgentFile\(s, 'wisdom\.md', /); assert.match(run, /ownText\(t\.body\)/);
+});
+test('Qodo #226 (4): my decisions in a ticket have their own heading and are fact-checked; only the factory\'s section is skipped', () => {
+  for (const f of ['2-feature', '3-enhancement', '5-bug']) assert.match(readFileSync(new URL(`../.github/ISSUE_TEMPLATE/${f}.yml`, import.meta.url), 'utf8'), /label: My decisions/);
+  for (const s of ['agent-watch.mjs', 'intake.mjs']) assert.match(readFileSync(new URL(`../scripts/${s}`, import.meta.url), 'utf8'), /"### Decisions \(from the Decisions issue/, s);
+});
+test('Qodo #226 (5, 6): a reused decision is linked to the ticket that reused it, and unverified claims reach the agent', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /for \(const q of r\.reused\) if \(!q\.tickets\.includes\(r\.n\)\) q\.tickets\.push\(r\.n\);/);
+  const c = lib.intakeComment({ n: 9, verdict: { state: 'ready', why: [] }, a: ok, b: ok, ice: 18, unverified: [{ claim: 'pings stop on leave', file: 'web/net.js', line: 3, why: "its quote isn't at the cited line" }] });
+  assert.match(c, /Couldn't verify[\s\S]*pings stop on leave/);
 });

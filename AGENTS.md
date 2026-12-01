@@ -21,6 +21,9 @@ Every device in a room is a stranger: anyone with the room code can send anythin
 | `scripts/runner-lib.mjs` | The runner's pure helpers (finding test names, red checks, `/agent` commands), unit tested in `tests/runner-lib.test.mjs` |
 | `scripts/agent-watch.mjs` | Works a `ready-for-agent` ticket without anyone opening a session. A systemd timer (`scripts/systemd/`) runs it every 5 minutes |
 
+## Tickets
+Short and precise, about 1,500 characters: the outcome, Given/When/Then acceptance, and only the decisions on the must-ask list (what users see, security or privacy and heap's security rules, data loss or anything hard to undo, money or quota, message format, a PRD conflict, scope). Name functions and elements, never line numbers: they move. No implementation steps. Label it `triage`: the intake lane checks it, asks me only must-ask questions in the Decisions issue and decides the rest.
+
 ## Docs
 Requirements: `docs/PRD.md`. Design and message types: `docs/ARCHITECTURE.md`. Threats: `docs/THREAT-MODEL.md`. Tests: `docs/TESTING.md`. Every ticket cites its PRD ID (for example S6) and every PR names the IDs it covers. Tickets are worked with the `work-ticket` skill (`.claude/skills/work-ticket/`).
 
@@ -99,6 +102,11 @@ Builders follow these rules. Reviewers flag any change that breaks one, even if 
 - **Checked by:** CI runs `npm test` against the room server's stand-in on every PR. Once at the end, `npm run test:browsers:live` runs by hand against the real room server, and its output goes in the PR description. If a run couldn't happen (for example no internet for the live run), the PR says so. It never claims a pass it didn't see.
 
 ### The factory
+
+**8. Stop only for what's mine to decide** (the Decide-and-Log Rule)
+- **Rule:** an agent stops only when the acceptance can't be observed or contradicts these rules or the PRD, for a must-ask choice the ticket doesn't settle (what users see, security or privacy, data loss, money or quota, message format, scope), for an open blocker or a file it may not edit, or for a bug that doesn't reproduce. Everything else it decides and lists under Assumptions in its report and the PR description, where I correct it.
+- **Why:** "the agent stopped instead of guessing" was the biggest cause of stops left after the runner's false alarms (8 of about 50, 13–30 Nov).
+- **Checked by:** the work-ticket skill's table (step 1); in review, any stop for something the table says to decide.
 
 **7. The runner trusts what GitHub shows, not its own notes** (the Fresh Read Rule)
 - **Rule:** the runner decides from what GitHub shows now, all of it: every page of comments, events and labels, read with `allPages`. What it saves between runs (counts, markers like `lastAsk` and `pushedAt`, local files like `<n>-pr-body.md`) is only a note. When a note and GitHub disagree, GitHub wins. Nothing is marked posted, read or done until GitHub shows it happened.
