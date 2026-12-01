@@ -132,6 +132,20 @@ test('a channel that joins gets the room\'s presence in a sync of its own', () =
   assert.deepEqual(b.ch.presenceState(), { 'dev-a': [{ name: 'A' }] });
 });
 
+// found by the two-browser run: the real server sends the room's presence with the join's reply, so a page that
+// has just joined learns who is here (and that it keeps time, when alone) at once, not STAND_IN_PRESENCE_LAG later
+test('the joining channel\'s own sync comes straight after SUBSCRIBED, not STAND_IN_PRESENCE_LAG later', () => {
+  const hub = createHub();
+  const a = join(page(hub), 'heap:ONE', { key: 'dev-a', sync: true });
+  a.ch.track({ name: 'A' });
+  mock.timers.tick(STAND_IN_PRESENCE_LAG);
+  const order = [], ch = page(hub).client.channel('heap:ONE', { config: { broadcast: { self: false }, presence: { key: 'dev-b' } } });
+  ch.on('presence', { event: 'sync' }, () => order.push(Object.keys(ch.presenceState()).join()));
+  ch.subscribe((s) => order.push(s));
+  mock.timers.tick(STAND_IN_SUBSCRIBE_LAG);
+  assert.deepEqual(order, ['SUBSCRIBED', 'dev-a']);
+});
+
 test('a channel without a presence key gets a random one and isn\'t in presence until it tracks', () => {
   const hub = createHub();
   const a = join(page(hub), 'heap:ONE', { key: 'dev-a', sync: true }), s = join(page(hub), 'heap:ONE', { sync: true }), t = join(page(hub), 'heap:ONE', { sync: true });
