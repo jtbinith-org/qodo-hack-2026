@@ -743,7 +743,8 @@ export function intakeDecide({ A, B, lines, log }) {
   const named = fresh.map((q) => (String(q.affects || '').trim() ? q : { ...q, must_ask: null }));
   const { ask: open, decide } = splitQuestions(named);
   const prdConflicts = [];
-  for (const c of Array.isArray(A?.prd?.conflicts) ? A.prd.conflicts.filter((c) => c && c.prd) : []) { const d = reuse(c.reuse); if (d) { if (!reused.includes(d)) reused.push(d); } else prdConflicts.push(c); }
+  // only an answer that accepts the conflict settles it: "No …" means the ticket has to change (Qodo on #225)
+  for (const c of Array.isArray(A?.prd?.conflicts) ? A.prd.conflicts.filter((c) => c && c.prd) : []) { const d = reuse(c.reuse); if (d && !/^\s*no\b/i.test(d.answer)) { if (!reused.includes(d)) reused.push(d); } else prdConflicts.push(c); }
   let verdict = intakeVerdict({ a: A?.rubric, b: B, wrong: w.wrong || [], open, prdConflicts });
   if (verdict.state === 'needs-decision' && open.length > MAX_ASK) verdict = { ...verdict, state: 'not-ready', why: [`${open.length} questions only I can answer: the ticket needs more detail first`] };
   const corrections = [...(w.moved || []), ...(w.minor || [])];
