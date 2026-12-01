@@ -768,3 +768,187 @@ test('a listener that leaves during an event: listeners after it don’t hear th
   await settle();
   assert.deepEqual(later, [], 'a listener after the leave heard the event');
 });
+
+// --- calm clock sync (C3, N3, #169): a device that isn't the time keeper pings it every PING_TICK while
+// settling and for JOIN_BURST pings when joining starts from calm, every PING_JOIN while joining, and every
+// PING_CALM otherwise. The values are the ticket's, so the test says what the site does
+const PING_TICK = 500, SETTLE_PINGS = 20, JOIN_BURST = 4, PING_JOIN = 2000, PING_CALM = 30000, JOIN_LINGER = 10000, JOIN_MAX = 120000;
+// every ping sent from now on: { from, to, at }
+const pingLog = () => { const log = []; bus.drop = (event, p) => { if (event === 'ping') log.push({ from: p.from, to: p.to, at: Date.now() }); return false; }; return log; };
+const pingsOf = (log, who, after = -Infinity) => log.filter((p) => p.from === who && p.at > after).map((p) => p.at);
+const gaps = (ts) => ts.slice(1).map((t, i) => t - ts[i]);
+const every = (n, gap) => Array(n).fill(gap);
+// a ping every PING_JOIN until `until`, the last within PING_JOIN of it, then the next PING_CALM after that one
+function fastThenCalm(ts, until, what) {
+  const fast = ts.filter((t) => t < until), calm = ts.filter((t) => t >= until);
+  assert.ok(fast.length >= 2, what + ': fast pings');
+  assert.deepEqual(gaps(fast), every(fast.length - 1, PING_JOIN), what + ': one every PING_JOIN');
+  assert.ok(fast.at(-1) >= until - PING_JOIN, what + ': fast until the end');
+  assert.equal(calm[0] - fast.at(-1), PING_CALM, what + ': then calm');
+}
+// a join burst: the first ping within PING_TICK of `t`, then JOIN_BURST in all, PING_TICK apart
+function burst(ts, t, what) {
+  assert.ok(ts[0] - t <= PING_TICK, what + ': pings within PING_TICK');
+  assert.deepEqual(gaps(ts.slice(0, JOIN_BURST)), every(JOIN_BURST - 1, PING_TICK), what + ': JOIN_BURST pings PING_TICK apart');
+}
+// L keeps time and A has been calm a while
+async function calmRoom() {
+  const devs = await room();
+  await tick(45000);
+  assert.equal(typeof devs.A.joining, 'function', 'joinRoom has joining(on)');
+  return devs;
+}
+
+test('a device that has just arrived pings SETTLE_PINGS times PING_TICK apart, then PING_CALM after the last (C3, #169)', async () => {
+  const log = pingLog();
+  await room();
+  await tick(45000);
+  const mine = log.filter((p) => p.from === 'A'), a = mine.map((p) => p.at);
+  assert.ok(mine.every((p) => p.to === 'L'), 'to the time keeper');
+  assert.deepEqual(gaps(a.slice(0, SETTLE_PINGS)), every(SETTLE_PINGS - 1, PING_TICK), 'SETTLE_PINGS pings PING_TICK apart');
+  assert.equal(a[SETTLE_PINGS] - a[SETTLE_PINGS - 1], PING_CALM, 'the next one PING_CALM after the last of them');
+});
+
+test('a settled device with nothing joining sends 20 pings in 10 minutes, not 300 (N3, #169)', async () => {
+  await room();
+  await tick(15000);
+  const log = pingLog();
+  await tick(600000);
+  assert.equal(pingsOf(log, 'A').length, 20);
+});
+
+test('joining(true) from calm clears the samples, pings within PING_TICK, JOIN_BURST pings, then one every PING_JOIN (#169)', async () => {
+  const { A } = await calmRoom();
+  assert.ok(A.samples.length > 0);
+  const log = pingLog(), t = Date.now(), offset = A.offset;
+  A.joining(true);
+  assert.equal(A.samples.length, 0, 'the samples are cleared');
+  deliver('A', 'pong', { to: 'A', t0: t - 1000, t1: t + 99999 });   // a reply to a ping sent before the clear
+  assert.equal(A.samples.length, 0, 'a reply to a ping from before the clear is dropped');
+  assert.equal(A.offset, offset, 'offset keeps its last value until a fresh reply');
+  await tick(5000);
+  assert.ok(A.samples.length > 0, 'fresh replies are used');
+  const n = A.samples.length;
+  A.joining(true);   // the same value again changes nothing: no new clear, no new burst
+  assert.equal(A.samples.length, n, 'a second joining(true) clears nothing');
+  await tick(15000);
+  const a = pingsOf(log, 'A', t);
+  burst(a, t, 'joining(true)');
+  assert.deepEqual(gaps(a.slice(JOIN_BURST - 1)), every(a.length - JOIN_BURST, PING_JOIN), 'then one every PING_JOIN while join mode is open');
+  assert.ok(a.length >= 10);
+});
+
+test('joining(false) keeps PING_JOIN pings for JOIN_LINGER, then PING_CALM after the last (#169)', async () => {
+  const { A } = await calmRoom();
+  const log = pingLog();
+  A.joining(true);
+  await tick(5000);
+  const t = Date.now();
+  A.joining(false);
+  A.joining(false);   // twice changes nothing
+  await tick(45000);
+  const before = pingsOf(log, 'A').filter((x) => x <= t).at(-1);
+  fastThenCalm([before, ...pingsOf(log, 'A', t)], t + JOIN_LINGER, 'after joining(false)');
+});
+
+test('a push without join mode pings fast for JOIN_LINGER after it (#169)', async () => {
+  const { A } = await calmRoom();
+  const log = pingLog(), t = Date.now();
+  A.push('L', 400);
+  await tick(45000);
+  const a = pingsOf(log, 'A', t);
+  burst(a, t, 'a push from calm');
+  fastThenCalm(a.slice(JOIN_BURST - 1), t + JOIN_LINGER, 'after a push');
+});
+
+test('join mode open JOIN_MAX with no push goes calm; a push makes it fast again (#169)', async () => {
+  const { A } = await calmRoom();
+  const log = pingLog(), t = Date.now();
+  A.joining(true);
+  await tick(JOIN_MAX + 40000);
+  const a = pingsOf(log, 'A', t);
+  burst(a, t, 'joining(true)');
+  fastThenCalm(a.slice(JOIN_BURST - 1), t + JOIN_MAX, 'join mode left open');
+  const t2 = Date.now();
+  A.push('L', 400);
+  await tick(3000);
+  burst(pingsOf(log, 'A', t2), t2, 'a push after JOIN_MAX');
+});
+
+test('join mode capped by JOIN_MAX: closing it stays calm, opening it again is fast (#169)', async () => {
+  const { A } = await calmRoom();
+  A.joining(true);
+  await tick(JOIN_MAX + 40000);
+  const log = pingLog(), t = Date.now();
+  A.joining(false);
+  await tick(JOIN_LINGER + 5000);
+  assert.ok(pingsOf(log, 'A', t).length <= 1, 'closing a capped join screen: calm, no JOIN_LINGER');
+  const t2 = Date.now();
+  A.joining(true);
+  await tick(3000);
+  burst(pingsOf(log, 'A', t2), t2, 'opening join mode again');
+});
+
+test('when the time keeper changes, A settles again with the new one: SETTLE_PINGS pings, then calm (#169)', async () => {
+  const devs = {};
+  for (const id of ['L', 'B', 'A']) { devs[id] = joinRoom({ room: 'r', id, name: id.toLowerCase(), size: { w: 400, h: 800 } }); await tick(1); }
+  await tick(45000);
+  const { L, A } = devs;
+  assert.equal(A.leader, 'L');
+  const log = pingLog();
+  L.leave(); delete presence.L; sync();
+  const t = Date.now();
+  assert.equal(A.leader, 'B');
+  await tick(45000);
+  const mine = log.filter((p) => p.from === 'A' && p.at > t), ts = mine.map((p) => p.at);
+  assert.ok(mine.every((p) => p.to === 'B'), 'to the new time keeper');
+  assert.deepEqual(gaps(ts.slice(0, SETTLE_PINGS)), every(SETTLE_PINGS - 1, PING_TICK), 'SETTLE_PINGS pings PING_TICK apart');
+  assert.equal(ts[SETTLE_PINGS] - ts[SETTLE_PINGS - 1], PING_CALM, 'then calm');
+});
+
+test('the time keeper sends no pings, whatever joining says (#169)', async () => {
+  const { L } = await calmRoom();
+  const log = pingLog();
+  L.joining(true); L.push('R', 400);
+  await tick(20000);
+  L.joining(false);
+  await tick(20000);
+  assert.deepEqual(pingsOf(log, 'L'), []);
+});
+
+test('a device that isn’t live sends no pings, even joining (#169)', async () => {
+  const { A } = await calmRoom();
+  chOf('A').report('CHANNEL_ERROR');
+  assert.notEqual(A.status, 'live');
+  const log = pingLog();
+  A.joining(true);
+  await tick(40000);
+  assert.deepEqual(pingsOf(log, 'A'), []);
+});
+
+test('after leave() nothing is sent and joining() does nothing (#169, #204)', async () => {
+  const { A } = await calmRoom();
+  A.leave();
+  const log = pingLog(), n = A.samples.length;
+  assert.equal(A.joining(true), undefined);
+  assert.equal(A.samples.length, n, 'joining after leave clears nothing');
+  await tick(40000);
+  assert.deepEqual(pingsOf(log, 'A'), []);
+});
+
+test('after 5 calm minutes, with a clock gone off while asleep, two devices that open join mode and push 300 ms apart join first try (C3, #169)', async () => {
+  const { A, B } = await room();
+  await tick(300000);
+  assert.equal(typeof A.joining, 'function', 'joinRoom has joining(on)');
+  // A's phone slept: its clock samples are 5 s off, and so is its offset
+  for (const x of A.samples) x.off += 5000;
+  A.offset += 5000;
+  A.joining(true); B.joining(true);
+  await tick(1000);
+  A.push('R', 400);
+  await tick(300);
+  B.push('L', 400);
+  await tick(5000);
+  assert.deepEqual(names(A), ['joined A-B']);
+  assert.deepEqual(names(B), ['joined A-B']);
+});
