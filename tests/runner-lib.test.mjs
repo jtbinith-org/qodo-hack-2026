@@ -1160,7 +1160,7 @@ test('Qodo on #222 (3): a gate met by the fallback says so, and qodo-gate.mjs --
   assert.equal(lib.keepsFallback?.([{ context: 'qodo-gate', state: 'success', description: 'Quality gate met: no open High or Medium, 0 Lows flagged' }]), false);
   assert.equal(lib.keepsFallback?.([]), false);
   const g = readFileSync(new URL('../scripts/qodo-gate.mjs', import.meta.url), 'utf8');
-  assert.match(g, /keepsFallback\(statusesOf\(head\)\)/);
+  assert.match(g, /keepFallback\(\{ g, statuses: statusesOf\(head\) \}\)/);   // narrowed by (4)
 });
 test('the runner falls back to a full local review before it stops on a twice-incomplete PR review', () => {
   const src = runnerSrc(), i = src.indexOf('fallbackGate('), j = src.indexOf("twice: the runner asked Qodo to review again");

@@ -778,7 +778,8 @@ function continueRun(n, s) {
         }
         // a full Qodo review on this laptop of the PR's whole change stands in, with CI green (#217)
         // one full local review per head: a wait for CI doesn't run it again (#222)
-        if (s.fallbackLocal?.head !== s.head) { s.fallbackLocal = { head: s.head, g: fullLocalReview(n, s) }; save(n, s); }
+        // a complete verdict is kept for the head; an incomplete one (a Qodo hiccup) is run again next time (#222)
+        if (s.fallbackLocal?.head !== s.head || !['done', 'fix'].includes(s.fallbackLocal?.g?.state)) { s.fallbackLocal = { head: s.head, g: fullLocalReview(n, s) }; save(n, s); }
         const f = fallbackGate({ local: s.fallbackLocal.g, ciOk: ciPassed(s.head), pr: g });
         if (f.state === 'wait') {
           if ((Date.now() - s.waitFrom) / 60000 > LIMITS.reviewWaitMin) throw new Stop(`${f.why} after ${LIMITS.reviewWaitMin} min.`);

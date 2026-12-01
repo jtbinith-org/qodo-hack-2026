@@ -621,6 +621,9 @@ export function fallbackGate({ local, ciOk, pr }) {
   if (ciOk !== true) return { state: 'incomplete', why: "CI hasn't passed on the head" };
   return { ...local, via: 'a full local review' };
 }
+// --post keeps it only while the PR review is still incomplete and names nothing open: a completed
+// review, or one that names a High or Medium, posts its own verdict (Qodo on #222)
+export const keepFallback = ({ g, statuses }) => g?.state === 'incomplete' && !(g.blocking || []).length && keepsFallback(statuses);
 // qodo-gate.mjs --post can't re-run the runner's full local review, so it keeps a gate met that way
 // rather than undoing it from the incomplete PR review (Qodo on #222)
 export const keepsFallback = (statuses) => {

@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { gateVerdict, gateStatus, gateLine, mayPostSuccess, acceptLocalOnly, keepsFallback } from './runner-lib.mjs';
+import { gateVerdict, gateStatus, gateLine, mayPostSuccess, acceptLocalOnly, keepFallback } from './runner-lib.mjs';
 
 export const REPO = 'jtbinith/qodo-hack-2026', CONTEXT = 'qodo-gate';
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5 * 60000, killSignal: 'SIGKILL', ...opts }).trim();
@@ -65,7 +65,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const { head, g, status, accepted } = checkGate(pr);
   console.log(gateLine({ pr, head, status, g, accepted }));
   if (process.argv.includes('--post')) {
-    if (status.state !== 'success' && keepsFallback(statusesOf(head))) { console.log(`not posted: the runner's gate on ${head.slice(0, 7)} was met by a full local review (Qodo's PR review was incomplete twice), which this command can't re-check`); process.exit(0); }
+    if (status.state !== 'success' && keepFallback({ g, statuses: statusesOf(head) })) { console.log(`not posted: the runner's gate on ${head.slice(0, 7)} was met by a full local review (Qodo's PR review was incomplete twice), which this command can't re-check`); process.exit(0); }
     if (status.state === 'success' && !mayPostSuccess(statusesOf(head))) { console.log(`not posted: the blind review of ${head.slice(0, 7)} hasn't passed (its blind-review status is pending or failed)`); process.exit(1); }
     console.log(`posted ${CONTEXT} = ${postGate(head, status)} on ${head.slice(0, 7)}`);
   }
