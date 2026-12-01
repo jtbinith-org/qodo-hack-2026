@@ -1410,3 +1410,8 @@ test('the runner raises found things from all three sources, through write(), la
   assert.ok(notes > 0 && notes < cp.indexOf("write(`push "), 'report notes are raised before the push');
   assert.match(cp, /const proof = [^\n]*raisedLine\(notes\)/);
 });
+test('a run working a found-by ticket that meets the same thing again leaves it alone: it is that ticket\'s own subject', () => {
+  const pr = lib.foundPrint('web/net.js', 'A race in join');
+  const p = lib.foundPlan({ candidates: [fc()], open: [{ number: 301, body: `<!-- found:${pr} from:#169 -->\nx` }], from: 301 });
+  assert.deepEqual([p.open.length, p.comment.length, p.rollup.items.length], [0, 0, 0]);
+});
