@@ -106,3 +106,18 @@ test('Qodo #225 (9): the blind scorer scores the ticket with its answers applied
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
   assert.match(src, /'answers\.md'/); assert.match(src, /answers in \.agent\/answers\.md/);
 });
+// Qodo on #226
+test('Qodo #226 (2): the intake comment records the main commit it checked; the build skips Wisdom only on that commit', () => {
+  const body = 'the ticket', c = { user: { login: 'jtbinith' }, body: lib.intakeComment({ n: 9, body, main: 'abc1234def', verdict: { state: 'ready', why: [] }, a: ok, b: ok, ice: 18 }) };
+  assert.equal(lib.intakeMain?.([c], 9, 'jtbinith'), 'abc1234def');
+  assert.equal(lib.skipBuildWisdom?.({ comments: [c], n: 9, owner: 'jtbinith', body, base: 'abc1234def' }), true);
+  assert.equal(lib.skipBuildWisdom({ comments: [c], n: 9, owner: 'jtbinith', body, base: 'fff0000aaa' }), false, 'main moved since intake');
+});
+test('Qodo #226 (1, 3): on the skip path the agent gets the intake check as its Wisdom notes, and an old factory Decisions section is dropped locally', () => {
+  const run = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.match(run, /putAgentFile\(s, 'wisdom\.md', /); assert.match(run, /ownText\(t\.body\)/);
+});
+test('Qodo #226 (4): my decisions in a ticket have their own heading and are fact-checked; only the factory\'s section is skipped', () => {
+  for (const f of ['2-feature', '3-enhancement', '5-bug']) assert.match(readFileSync(new URL(`../.github/ISSUE_TEMPLATE/${f}.yml`, import.meta.url), 'utf8'), /label: My decisions/);
+  for (const s of ['agent-watch.mjs', 'intake.mjs']) assert.match(readFileSync(new URL(`../scripts/${s}`, import.meta.url), 'utf8'), /"### Decisions \(from the Decisions issue/, s);
+});
