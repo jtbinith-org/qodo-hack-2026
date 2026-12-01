@@ -81,3 +81,8 @@ test('the unattended section says only a material wrong claim stops a run before
   assert.match(unattended(), /A material claim/);
   assert.doesNotMatch(unattended(), /A claim proven wrong stops the run/);
 });
+test('the intake check reads what each must-ask reason means from rule 8, not from its own copy', () => {
+  const src = readFileSync(file('scripts/intake.mjs'), 'utf8');
+  assert.match(src, /AGENTS\.md rule 8/);
+  assert.doesNotMatch(src, /"hard to undo" is/);
+});
