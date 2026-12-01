@@ -79,10 +79,14 @@ test('any request or WebSocket to *.supabase.co is recorded in hub.problems, and
   await p.goto(BASE);
   await p.evaluate(async () => {
     await fetch('https://leak-check.supabase.co/rest/v1/').catch(() => {});
+    await fetch('https://leak-port.supabase.co:4443/rest/v1/').catch(() => {});   // an explicit port (Qodo on #223)
+    await new Promise((ok) => { const s = document.createElement('script'); s.src = 'https://leak-vendor.supabase.co/vendor/supabase.js'; s.onload = s.onerror = ok; document.head.append(s); setTimeout(ok, 2000); });   // a remote vendor script (Qodo on #223)
     await new Promise((ok) => { const ws = new WebSocket('wss://leak-check.supabase.co/realtime/v1/websocket'); ws.onclose = ws.onerror = () => ok(); setTimeout(ok, 2000); });
   });
   await new Promise((r) => setTimeout(r, 200));
   assert.ok(hub.problems.some((x) => /request/i.test(x) && x.includes('leak-check.supabase.co/rest')), `a request: ${JSON.stringify(hub.problems)}`);
   assert.ok(hub.problems.some((x) => /websocket/i.test(x) && x.includes('leak-check.supabase.co/realtime')), `a WebSocket: ${JSON.stringify(hub.problems)}`);
+  assert.ok(hub.problems.some((x) => x.includes('leak-port.supabase.co:4443')), `a request on a port: ${JSON.stringify(hub.problems)}`);
+  assert.ok(hub.problems.some((x) => x.includes('leak-vendor.supabase.co/vendor/supabase.js')), `a remote vendor script: ${JSON.stringify(hub.problems)}`);
   await ctx.close();
 });

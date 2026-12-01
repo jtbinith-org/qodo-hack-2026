@@ -264,6 +264,24 @@ test('a send on a channel that never subscribed is recorded in hub.problems (sup
   assert.match(hub.problems[0], /subscribe/);
 });
 
+// Qodo on #223 (4): a page that is navigating away can still send for a moment; its channels left
+// with it, so that isn't a problem. A channel that never joined still is
+test('a send from a channel that left with its document is dropped quietly; one that never joined is a problem', () => {
+  const hub = createHub(), p = page(hub);
+  const ch = p.client.channel('heap:ONE', { config: { broadcast: { self: false } } });
+  ch.subscribe(() => {}); mock.timers.tick(STAND_IN_SUBSCRIBE_LAG);
+  p.link.disconnect();
+  ch.send({ type: 'broadcast', event: 'hi', payload: {} });
+  assert.deepEqual(hub.problems, [], 'a late send from a page that is going away');
+  p.link.out({ op: 'send', ch: 'never-joined', event: 'hi', payload: '{}' });
+  assert.equal(hub.problems.length, 1);
+});
+// Qodo on #223 (5): anything the stand-in doesn't fake is a stand-in problem (a STOP in the device check), not only a page error
+test('a call the stand-in doesn\'t fake is recorded in hub.problems as well as thrown', () => {
+  const hub = createHub(), p = page(hub);
+  assert.throws(() => p.client.channel('heap:ONE', { config: {} }).on('postgres_changes', {}, () => {}), /doesn't fake/);
+  assert.ok(hub.problems.some((x) => /doesn't fake/.test(x) && /postgres_changes/.test(x)), JSON.stringify(hub.problems));
+});
 // The live site gets no test-only code path, and the default runs never reach the real project
 const root = fileURLToPath(new URL('../', import.meta.url));
 const files = (dir) => readdirSync(dir).flatMap((f) => { const p = path(dir, f); return statSync(p).isDirectory() ? files(p) : [p]; });

@@ -54,6 +54,8 @@ async function enter(page) {
 const FLICK_GAP = 12;   // ms between moves, well inside the 50 ms the page looks at
 async function flick(page, [x0, y0], path) {
   await page.mouse.move(x0, y0); await page.mouse.down();
+  // the real press went through the browser's hit-testing and captured the pointer on the canvas (Qodo on #223)
+  check(await page.evaluate(() => document.getElementById('c').hasPointerCapture(1)), 'a real press on the canvas captures the pointer before a flick');
   await page.evaluate(([path, gap]) => {
     const spin = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
     const ev = (type, [x, y]) => dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, pointerType: 'mouse', clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1, bubbles: true }));
