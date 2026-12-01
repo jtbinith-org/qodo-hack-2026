@@ -192,11 +192,13 @@ export function createPeers({ myId, table, signal, forceRelay = false, present =
     }).catch((e) => console.warn('bad relay frame from', from, e));
     return L.rx;
   }
-  // The peer's current hold, or a new one that lives ABSENT_RELAY_TTL from now
+  // The peer's current hold, or a new one that lives ABSENT_RELAY_TTL from now. An expired hold
+  // stays in L.away until returned(), so every later frame of the same absence is dropped: a new
+  // hold mid-absence would use the end of the stream after losing its middle (#124)
   function awayHold(L) {
     if (L.away) return L.away;
     const h = L.away = { list: [], bytes: 0, live: true };
-    h.timer = setTimeout(() => { h.live = false; if (L.away === h) L.away = null; }, ABSENT_RELAY_TTL);
+    h.timer = setTimeout(() => { h.live = false; h.list = []; h.bytes = 0; }, ABSENT_RELAY_TTL);
     return h;
   }
   // A frame whose hold has expired or been released, or that doesn't fit, is dropped and takes no slot
