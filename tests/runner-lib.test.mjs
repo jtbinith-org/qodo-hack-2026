@@ -1213,3 +1213,15 @@ test('intake comment: one table of the rubric, then what needs me, in plain word
   assert.match(c, /^<!-- intake:169 -->/); assert.match(c, /\*\*Intake: needs your decision\*\*/);
   assert.match(c, /D-14/); assert.match(c, /D-3.*Any holder/); assert.match(c, /openJoin is at :2398/); assert.match(c, /priority 8/);
 });
+test('intake.mjs is read-only: the scorers write only their result file, nothing is committed or pushed, only my triage label counts', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /Edit\(\/\$\{dir\}\/\.agent\/intake\.json\)/); assert.match(src, /Edit\(\/\$\{dir\}\/\.agent\/score\.json\)/);
+  assert.match(src, /const SCORER = \{ tools: 'Read,Glob,Grep,Write'/, 'the blind scorer has no shell and no Qodo');
+  assert.doesNotMatch(src, /\['(push|commit)'/, 'never runs git push or git commit');
+  assert.match(src, /labelledByMe\(x\.number, L\.triage\)/); assert.match(src, /x\.user\.login === OWNER/);
+  assert.match(src, /intake\.lock/, 'its own lock, separate from the build lane');
+});
+test('the intake timer runs every 2 minutes from its own copy of the scripts', () => {
+  const t = readFileSync(new URL('../scripts/systemd/qodo-intake.timer', import.meta.url), 'utf8'), s = readFileSync(new URL('../scripts/systemd/qodo-intake.service', import.meta.url), 'utf8');
+  assert.match(t, /OnUnitInactiveSec=2min/); assert.match(s, /intake\/intake\.mjs/);
+});
