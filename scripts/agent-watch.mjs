@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts, disputedLines, carryDisputed, qodoMet } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -342,10 +342,11 @@ function stop(n, s, label, why) {
   const has = issue(n).labels.map((l) => l.name);
   const report = s ? agentFile(s, 'report.md') : '', unchecked = label === L.done && s ? uncheckedCriteria(prBody(n, s)) : [];
   setLabels(n, [label, ...(unchecked.length ? [L.manual] : [])], [L.working, L.ready].filter((l) => has.includes(l)));
-  const assumed = assumptions(report);
+  const assumed = assumptions(report), disputed = s ? disputedLines(s.disputed, s.head) : [];
   comment(n, `${stopTitle(label)} ${why}\n\n` +
     (unchecked.length ? `**Needs your check by hand** (the agent couldn't check these itself):\n${unchecked.map((u) => `- [ ] ${u}`).join('\n')}\n\n` : '') +
     (assumed ? `**Assumptions the agent made** (the ticket didn't say):\n${assumed}\n\n` : '') +
+    (disputed.length ? `**Disputed by the factory** (no repro failed on this branch; Qodo keeps them open, so \`qodo-gate\` stays red until you confirm or dismiss each in Qodo):\n${disputed.join('\n')}\n\n` : '') +
     (s ? `Agent runs: ${s.runs} · review rounds: ${s.round}/${LIMITS.reviewRounds} · instruction rounds: ${s.commentRounds}/${LIMITS.commentRounds} · retries: ${s.retryRounds || 0}/${LIMITS.retryRounds}` + (s.pr ? ` · PR #${s.pr}` : '') : '') +
     (s?.pr ? `\n\nOn PR #${s.pr}: comment \`/agent <what to change>\` for another round (up to ${LIMITS.commentRounds}), or \`/agent retry\` if the runner itself was wrong (up to ${LIMITS.retryRounds}).` : '') +
     (report ? `\n\n<details><summary>Agent report</summary>\n\n${report}\n</details>` : ''));
@@ -621,7 +622,9 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
   if (local.g.state === 'fix' && !ownerRound) {
     // only what this branch introduced or the ticket asks for goes to a local fix round (scopeCheck)
     const lplan = scopeCheck(n, s, local.g.blocking.map((f) => ({ id: f.id, title: decodeEntities(f.title), severity: severityOf(f), where: `${f.location?.file_path || '?'}:${f.location?.start_line || '?'}`, text: decodeEntities(f.description || ''), localReviewId: f.local_review_id || local.ids[f.id] })), 'local');
-    if (!lplan.fix.length && lplan.unproven.length) throw new Stop(`No repro failed on this branch for ${lplan.unproven.length} of the local review's High or Medium findings: ${listed(local.g.blocking.filter((f) => lplan.unproven.includes(f.id))).join('; ')}. Nothing was pushed. Dismiss them in Qodo if they're wrong, then \`/agent retry\` on the ticket.`);
+    // one whose repro passed here is disputed, not a stop: it's pushed with a note, and the PR review sees it again
+    local.disputed = lplan.fix.length ? [] : local.g.blocking.filter((f) => lplan.unproven.includes(f.id)).map((f) => ({ id: f.id, kind: 'local', head: head(s), severity: severityOf(f), title: decodeEntities(f.title) }));
+    if (local.disputed.length) { s.disputed = [...(s.disputed || []), ...local.disputed]; save(n, s); event(n, `local review of ${head(s).slice(0, 7)}: ${local.disputed.length} disputed, no repro failed here (${listed(local.g.blocking.filter((f) => lplan.unproven.includes(f.id))).join('; ')}): pushing with a note`); }
     local.g = lplan.fix.length ? { ...local.g, blocking: local.g.blocking.filter((f) => lplan.fix.includes(f.id)) } : { ...local.g, state: 'done', blocking: [] };
   }
   if (local.g.state === 'fix') {
@@ -634,7 +637,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (head(s) === before) throw new Stop(`The agent made no commit for the ${local.g.blocking.length} High or Medium findings from Qodo's local review: it judged them wrong or stopped by the stopping rule, and its report below says which. Nothing was pushed. A disputed finding stays open until you decide: dismiss it in Qodo, then label the ticket again.${lowsReport(local.g)}`);
     return checkAndPush(n, s, why, { ownerRound });   // tests, red check and local review again on the fixed commits
   }
-  const localProof = `- Qodo's local review of the unpushed commits (${(s.head || s.base).slice(0, 7)}..${head(s).slice(0, 7)}): no open High or Medium${local.g.lows.length ? `, ${local.g.lows.length} Low flagged` : ''}${s.localRounds ? ` after ${s.localRounds} local fix round${s.localRounds > 1 ? 's' : ''}` : ''}.`;
+  const localProof = `- Qodo's local review of the unpushed commits (${(s.head || s.base).slice(0, 7)}..${head(s).slice(0, 7)}): no open High or Medium${local.disputed?.length ? ' the factory could reproduce' : ''}${local.g.lows.length ? `, ${local.g.lows.length} Low flagged` : ''}${s.localRounds ? ` after ${s.localRounds} local fix round${s.localRounds > 1 ? 's' : ''}` : ''}.${local.disputed?.length ? `\n${disputedLines(local.disputed).map((l) => `  ${l}`).join('\n')}` : ''}`;
   write(`push ${head(s).slice(0, 7)} to ${s.branch}`, () => sh('git', ['push', '-u', 'origin', `HEAD:refs/heads/${s.branch}`], { cwd: s.dir }));
   const pushed = head(s);
   s.localRounds = 0;   // each push gets its own local fix rounds (Qodo on #107)
@@ -765,6 +768,8 @@ function continueRun(n, s) {
           }
         }
       }
+      // findings disputed on this head stay open in Qodo: the run carries on to the blind review, qodo-gate red
+      g = carryDisputed(g, s.disputed, s.head);
       if (g.state !== 'done') gate(n, s, prHead, g);   // the ruleset requires it: only a met gate lets the PR merge
       if (g.state === 'moved') throw new Stop(`${g.why}. Someone pushed to the branch outside the run, so the runner won't mark it done.`);
       if (g.state === 'wait') {
@@ -807,7 +812,7 @@ function continueRun(n, s) {
       }
       if (g.state === 'done') {
         // Gate 4: Qodo found nothing open, so a blind reviewer reviews the same head before it's green
-        gate(n, s, prHead, { state: 'wait', why: `Qodo's gate is met on ${s.head.slice(0, 7)}; the blind review is running` });
+        gate(n, s, prHead, { state: 'wait', why: `Qodo's gate is met on ${s.head.slice(0, 7)}; the blind review is running`, disputed: g.disputed });
         write(`set blind-review on ${prHead.slice(0, 7)} to pending`, () => postBlind(prHead, { state: 'pending', description: 'The blind review is running' }));
         const b = blindReview(n, s);
         write(`set blind-review on ${prHead.slice(0, 7)} to ${b.state === 'done' ? 'success' : 'failure'}`, () => postBlind(prHead, b.state === 'done'
@@ -817,7 +822,7 @@ function continueRun(n, s) {
           publish(n, s);   // the blind review's proof goes on the PR before the run ends (Qodo on #107)
           gate(n, s, prHead, g);
           event(n, `quality gate met on ${s.head.slice(0, 7)}: no open High or Medium findings from Qodo or the blind review, ${g.lows.length} Low flagged`);
-          return stop(n, s, L.done, `Quality gate met on ${s.head.slice(0, 7)}: no open High or Medium findings from Qodo, and the blind review reproduced none. PR #${s.pr} is ready for you to review and merge.${lowsReport(g, findingTypes(q?.body))}${b.report}`);
+          return stop(n, s, L.done, `${qodoMet(s.head.slice(0, 7), g)}, and the blind review reproduced none. PR #${s.pr} is ready for you to review and merge.${lowsReport(g, findingTypes(q?.body))}${b.report}`);
         }
         // the blind review's findings bring their own repros: run them on main, defer what was there already
         const bplan = scopeCheck(n, s, b.blocking.map((f, i) => ({ id: `blind-${i}`, title: f.title, severity: f.severity || 'Medium', where: `${f.file}:${f.line}`, text: f.why, repro: f.repro })), 'blind');
@@ -839,7 +844,7 @@ function continueRun(n, s) {
           write(`set blind-review on ${prHead.slice(0, 7)} to success`, () => postBlind(prHead, { state: 'success', description: `Nothing this branch introduced: ${bplan.defer.length} reproduced finding${bplan.defer.length === 1 ? '' : 's'} deferred (pre-existing)` }));   // (Qodo on #120)
           gate(n, s, prHead, g); publish(n, s);
           event(n, `quality gate met on ${s.head.slice(0, 7)}: the blind review's reproduced findings were all there on main already (deferred)`);
-          return stop(n, s, L.done, `Quality gate met on ${s.head.slice(0, 7)}: no open High or Medium findings from Qodo, and what the blind review reproduced was there on main already (deferred, listed on the PR). PR #${s.pr} is ready for you to review and merge.${lowsReport(g, findingTypes(q?.body))}${b.report}`);
+          return stop(n, s, L.done, `${qodoMet(s.head.slice(0, 7), g)}, and what the blind review reproduced was there on main already (deferred, listed on the PR). PR #${s.pr} is ready for you to review and merge.${lowsReport(g, findingTypes(q?.body))}${b.report}`);
         }
         gate(n, s, prHead, { state: 'fix', blocking: b.blocking, lows: [] });
         if (s.round >= LIMITS.reviewRounds)
@@ -856,8 +861,14 @@ function continueRun(n, s) {
       // only what this branch introduced or the ticket asks for is fixed; the rest is deferred (scopeCheck)
       const plan = scopeCheck(n, s, g.blocking.map((f) => ({ id: f.id, title: decodeEntities(f.title), severity: severityOf(f), where: `${f.location?.file_path || '?'}:${f.location?.start_line || '?'}`, text: decodeEntities(f.description || '') })), 'pr');
       if (!plan.fix.length) {
-        if (plan.unproven.length) throw new Stop(`No repro failed on this branch for ${plan.unproven.length} of Qodo's High or Medium findings: ${listed(g.blocking.filter((f) => plan.unproven.includes(f.id))).join('; ')}. They stay open until you decide: dismiss them in Qodo, or comment \`/agent …\` on PR #${s.pr}.`);
-        publish(n, s); continue;   // all deferred: read the gate again
+        // one whose repro passed here is disputed, not a stop: Qodo keeps it open (qodo-gate red) and the run carries on
+        if (plan.unproven.length) {
+          const disputed = g.blocking.filter((f) => plan.unproven.includes(f.id)).map((f) => ({ id: f.id, kind: 'pr', head: s.head, severity: severityOf(f), title: decodeEntities(f.title) }));
+          s.disputed = [...(s.disputed || []), ...disputed];
+          s.proofs = [...(s.proofs || []), `**Disputed by the factory** on ${s.head.slice(0, 7)}: no repro failed on this branch for ${disputed.length} of Qodo's High or Medium findings, so the run carried on. Qodo keeps them open, so \`qodo-gate\` stays red until you decide.\n${disputedLines(disputed).join('\n')}`]; save(n, s);
+          event(n, `Qodo's review of ${s.head.slice(0, 7)}: ${disputed.length} disputed, no repro failed here (${listed(g.blocking.filter((f) => plan.unproven.includes(f.id))).join('; ')}): carrying on`);
+        }
+        publish(n, s); continue;   // all deferred or disputed: read the gate again
       }
       g = { ...g, blocking: g.blocking.filter((f) => plan.fix.includes(f.id)) };
       // the round limit counts only what needs fixing, after the scope check (Qodo on #120)

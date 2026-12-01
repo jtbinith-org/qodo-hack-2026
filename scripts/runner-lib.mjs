@@ -208,7 +208,9 @@ const blockingWhy = (bs) => {
 };
 export function gateStatus(g, who) {
   const n = (k) => `${k} Low${k === 1 ? '' : 's'} flagged`;
-  const [state, description] = g.state === 'done' ? ['success', `Quality gate met${g.via ? ` by ${g.via}` : ''}: no open High or Medium, ${n(g.lows.length)}`]
+  // a finding the factory disputed is still open in Qodo: red until the owner confirms or dismisses it
+  const [state, description] = g.disputed?.length ? ['failure', `NOT DONE: ${g.disputed.length} High or Medium open, disputed by the factory: confirm or dismiss in Qodo`]
+    : g.state === 'done' ? ['success', `Quality gate met${g.via ? ` by ${g.via}` : ''}: no open High or Medium, ${n(g.lows.length)}`]
     : g.state === 'fix' ? ['failure', `NOT DONE: ${blockingWhy(g.blocking)}, ${n(g.lows.length)}`]
     : g.state === 'wait' ? ['pending', `Waiting: ${g.why}`]
     : g.state === 'incomplete' && g.blocking?.length && g.also ? ['failure', `NOT DONE: ${blockingWhy(g.blocking)}; ${g.also}`]
@@ -387,6 +389,26 @@ export function scopePlan(ids, j, onBranch, onMain) {
   }
   return out;
 }
+
+// A High or Medium whose repro passed on this branch is disputed, not a stop: the run carries on and the
+// PR lists it, while Qodo keeps it open, so qodo-gate stays red until the owner confirms or dismisses it.
+// Items: { id, kind: 'local'|'pr', head, severity, title }.
+export function disputedLines(list, head) {
+  const seen = new Set();
+  return (list || []).filter((d) => (!head || d.head === head) && !seen.has(d.title) && seen.add(d.title))
+    .map((d) => `- Disputed by the factory (its repro passed on this branch): ${d.severity ? `${d.severity} · ` : ''}${d.title} — please confirm or dismiss in Qodo`);
+}
+// A PR review whose only open High or Medium findings were all disputed on this head goes on to the blind
+// review as if met, with them still named, so the gate posts them red (gateStatus)
+export function carryDisputed(g, disputed, head) {
+  if (g?.state !== 'fix' || !g.blocking?.length) return g;
+  const ids = new Set((disputed || []).filter((d) => d.kind === 'pr' && d.head === head).map((d) => d.id));
+  return g.blocking.every((f) => ids.has(f.id)) ? { ...g, state: 'done', blocking: [], disputed: g.blocking } : g;
+}
+// how a finished run's summary starts: met, or red only for the disputed findings
+export const qodoMet = (sha, g) => (g?.disputed?.length
+  ? `Qodo's gate stays red on ${sha}: its only open High or Medium findings are the ${g.disputed.length} the factory disputed (listed below)`
+  : `Quality gate met on ${sha}: no open High or Medium findings from Qodo`);
 
 // Gate 6 converges (Day 10: 1 of 6 PRs reached green, each new blind round found one more edge case in
 // code an earlier round had already reviewed). After the first round, a reproduced finding whose repro
