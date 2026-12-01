@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -280,9 +280,16 @@ const putAgentFile = (s, f, text) => { mkdirSync(join(s.dir, '.agent'), { recurs
 // The ticket for the agent, from GitHub as it is now (Rule 7): at the first pickup and every time a
 // run is reopened, never a copy saved earlier. On #72 a reopened run kept the 23 Nov copy, without
 // the owner's new Decision (the factory's first device-check run, 26 Nov).
+// this ticket's decisions from the Decisions issue (the intake lane's): mine and the factory's, one line each
+function ticketDecisions(n) {
+  const d = openTickets('decisions').find((i) => i.user.login === OWNER);
+  if (!d) return [];
+  return readDecisions(d.body, issueComments(d.number).map((c) => ({ user: c.user.login, body: c.body })), OWNER).answered.filter((q) => q.tickets.includes(n));
+}
 function freshTicket(n, s) {
-  const t = issue(n);
-  putAgentFile(s, 'ticket.md', `# #${t.number} ${t.title}\n${t.html_url}\nWritten by ${t.user.login}. Labels: ${t.labels.map((l) => l.name).join(', ')}\n\n${t.body}\n`);
+  const t = issue(n), dec = ticketDecisions(n);
+  const decided = dec.length ? `\n\n### Decisions (from the Decisions issue)\n${dec.map((q) => `- D-${q.id}: ${q.question} → ${q.answer}${q.how === 'factory' ? ' (the factory\'s; the owner can change it)' : ''}`).join('\n')}\n` : '';
+  putAgentFile(s, 'ticket.md', `# #${t.number} ${t.title}\n${t.html_url}\nWritten by ${t.user.login}. Labels: ${t.labels.map((l) => l.name).join(', ')}\n\n${t.body}\n${decided}`);
 }
 
 const testNames = (s, sha) => namesInDiff(sh('git', ['show', '--format=', '-U0', sha], { cwd: s.dir }));
@@ -951,7 +958,9 @@ try {
     symlinkSync(join(MAIN, 'node_modules'), join(s.dir, 'node_modules'));
     s.base = head(s); save(n, s);
     freshTicket(n, s);
-    wisdomCheck(n, s);
+    // the intake lane already checked this ticket against main: no second Wisdom check (1 Dec)
+    if (passedIntake(issueComments(n), n, OWNER, issue(n).body)) { event(n, 'Wisdom check skipped: the intake lane checked this ticket'); s.proofs = [...(s.proofs || []), `**Ticket checked by the intake lane** before any code: Codebase Wisdom against main and two independent scorers, in its intake comment on #${n}. Its decisions are in the Decisions issue.`]; save(n, s); }
+    else wisdomCheck(n, s);
     agent(n, s, 'work', `Work ticket #${n} using the skill at .claude/skills/work-ticket/SKILL.md. This is an unattended run: follow its "Unattended runs" section. The ticket is in .agent/ticket.md.`);
     checkAndPush(n, s, 'first push');
     continueRun(n, s);

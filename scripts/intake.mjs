@@ -11,8 +11,8 @@
 //   4. One comment on the ticket says what was found. Ready → `ready-for-agent`; open questions →
 //      `needs-decision` until I answer; anything else → the ticket needs a fix or a split.
 // Answers: tick a box in the Decisions issue (accept the recommendation) or comment `/decide D-<n>: …`.
-// When every question of a waiting ticket is answered, the answers go into the ticket and it is
-// checked again.
+// When every question of a waiting ticket is answered, it is checked again. Intake never edits a
+// ticket: the build lane gives the agent its decisions from the Decisions issue.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
@@ -118,15 +118,6 @@ function check(t, log) {
   } finally { rmSync(dir, { recursive: true, force: true }); sh('git', ['worktree', 'prune'], { cwd: MAIN }); }
 }
 
-// the ticket's decisions (mine and the factory's) in one section of its body, so the build lane's agent reads them
-function writeDecisions(t, list, dn) {
-  if (!list.length) return;
-  const section = `### Decisions (from the Decisions issue #${dn})\n${list.map((q) => `- **D-${q.id}** ${q.question} → ${q.answer}${q.how === 'factory' ? ' (the factory\'s)' : ''}`).join('\n')}`;
-  const body = (t.body || '').replace(/\n*### Decisions \(from the Decisions issue #\d+\)[\s\S]*?(?=\n### |$)/, '') + `\n\n${section}\n`;
-  if (body !== t.body) write(`write ${list.length} decisions into #${t.number}`, () => gh('issue', 'edit', String(t.number), '-R', REPO, '--body', body));
-  t.body = body;
-}
-
 // ---- a pass ----
 const d = decisionsIssue(), log = readLog(d);
 // 1. answers in: a waiting ticket whose questions are all answered gets the answers and is checked again
@@ -135,13 +126,7 @@ for (const t of withLabel(all, L.needs)) {
   const mine = log.open.filter((q) => q.tickets.includes(t.number));
   const done = log.answered.filter((q) => q.tickets.includes(t.number));
   if (mine.length || !done.length) continue;
-  writeDecisions(t, done, d.number);
   setLabels(t.number, [L.triage], [L.needs]); justSet.push(t.number); event(t.number, `all ${done.length} questions answered: checked again`);
-}
-// 1b. an answer I changed with /decide reaches a ticket that's already ready, or anywhere else (Qodo on #225)
-for (const t of withLabel(all, L.ready)) {
-  const mine = log.answered.filter((q) => q.tickets.includes(t.number));
-  if (mine.length && /### Decisions \(from the Decisions issue #\d+\)/.test(t.body || '')) writeDecisions(t, mine, d.number);
 }
 // 2. new and re-checked tickets
 let nextId = Math.max(0, ...log.open.map((q) => q.id), ...log.answered.map((q) => q.id)) + 1;
@@ -164,7 +149,6 @@ for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login ===
   saveLog(d, log);   // before the comment and labels, so a pass cut short never leaves a waiting ticket without its questions (Qodo on #225)
   upsertComment(r.n, intakeComment({ n: r.n, body: t.body, verdict: r.verdict, a: r.A.rubric, b: r.B, ice, held: r.w.held?.length || 0,
     wrong: (r.w.wrong || []).map((c) => ({ claim: `${c.claim} (\`${c.file}:${c.line}\`)`, correction: c.note })), moved: r.corrections.map((c) => `${c.claim} → ${c.verdict === 'moved' ? `now \`${c.file}:${c.line}\`` : c.note || 'see the code'}`), open, decided, reused: r.reused, prdConflicts: r.prdConflicts }));
-  writeDecisions(t, [...r.reused, ...log.answered.filter((q) => q.tickets.includes(r.n) && !r.reused.includes(q))], d.number);
   const label = { ready: L.ready, 'needs-decision': L.needs, 'not-ready': L.fix, split: L.split }[r.verdict.state];
   setLabels(r.n, [label], [L.triage]);
   event(r.n, `${r.verdict.state}, priority ${ice}${r.verdict.why.length ? `: ${r.verdict.why.join('; ')}` : ''}`);
