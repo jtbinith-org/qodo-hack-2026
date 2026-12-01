@@ -238,17 +238,18 @@ export function statusChange(last, sha, { state, description }) {
 // investigator run). Its word isn't enough: a claim counts as held or wrong only if its quote is really
 // in the cited file within 3 lines of the cited line (`lines(file)` returns the file's lines, or null).
 // A claim proven wrong stops the run. One it couldn't prove goes on to the agent as an assumption.
-const VERDICTS = new Set(['holds', 'wrong']);
+// moved: the statement holds, only its line number is out of date (the quote proves it at the new line)
+const VERDICTS = new Set(['holds', 'moved', 'wrong']);
 const inRepo = (f) => typeof f === 'string' && f !== '' && !f.startsWith('/') && !f.split(/[\\/]/).includes('..');
 export function wisdomVerdict(result, lines) {
   const claims = result && typeof result === 'object' && Array.isArray(result.claims) ? result.claims.filter((c) => c && typeof c === 'object') : [];
   if (!claims.length) return { state: 'invalid', why: 'the Wisdom check returned no claims, so it checked nothing', held: [], wrong: [], unverified: [] };
-  const out = { held: [], wrong: [], unverified: [] };
+  const out = { held: [], moved: [], wrong: [], unverified: [] };
   for (const c of claims) {
     const quote = typeof c.quote === 'string' ? c.quote.trim() : '', line = Number(c.line);
     const text = inRepo(c.file) && Number.isInteger(line) && line > 0 && quote.length >= 8 ? lines(c.file) : null;
     const proven = !!text && text.slice(Math.max(0, line - 4), line + 3).some((l) => l.includes(quote));
-    if (proven && VERDICTS.has(c.verdict)) (c.verdict === 'holds' ? out.held : out.wrong).push(c);
+    if (proven && VERDICTS.has(c.verdict)) { if (c.verdict === 'wrong') out.wrong.push(c); else { out.held.push(c); if (c.verdict === 'moved') out.moved.push(c); } }
     else out.unverified.push({ ...c, why: !VERDICTS.has(c.verdict) ? 'not checked' : 'its quote isn\'t at the cited line' });
   }
   return { state: out.wrong.length ? 'stop' : 'proceed', ...out };
@@ -692,11 +693,12 @@ export function readDecisions(body, comments = [], owner) {
   return { open, answered };
 }
 const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
-export function intakeComment({ n, verdict, a, b, ice, wrong = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
+export function intakeComment({ n, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
   const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
   return [`<!-- intake:${n} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
     '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
     `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
+    ...(moved.length ? ['', `**Line numbers out of date** (the code is there and does what the ticket says; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
     ...(open.length ? ['', '**Questions for you** (answer in the Decisions issue):', ...open.map((d) => `- **D-${d.id}** ${d.question} → Recommended: ${d.recommended}`)] : []),
     ...(prdConflicts.length ? ['', '**PRD conflicts** (always yours to decide):', ...prdConflicts.map((p) => `- ${p.prd}: ${p.why}`)] : []),
     ...(decided.length ? ['', '**Decided by the factory** (not on the must-ask list; `/decide D-<n>: …` in the Decisions issue to change one):', ...decided.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : []),
