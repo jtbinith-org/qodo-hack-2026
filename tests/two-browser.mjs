@@ -47,6 +47,21 @@ async function enter(page) {
   const named = await page.waitForFunction(() => document.getElementById('s-name')?.hidden === false && document.getElementById('yourname').value, null, { timeout: 10000 }).then(() => true, () => false);
   if (named) await page.click('#go');
 }
+// A flick with its own clock: a real mouse press, then the moves and the let-go dispatched inside the
+// page FLICK_GAP ms apart. The page reads a flick's speed from its last 50 ms of moves
+// (web/flick.js), so moves sent one by one from here could arrive further apart on a busy machine and
+// read as no flick at all (the stand-in runs of 1 Dec failed 2 of 3 this way). Chromium's mouse is pointer 1.
+const FLICK_GAP = 12;   // ms between moves, well inside the 50 ms the page looks at
+async function flick(page, [x0, y0], path) {
+  await page.mouse.move(x0, y0); await page.mouse.down();
+  await page.evaluate(([path, gap]) => {
+    const spin = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
+    const ev = (type, [x, y]) => dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, pointerType: 'mouse', clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1, bubbles: true }));
+    for (const pt of path) { spin(gap); ev('pointermove', pt); }
+    spin(gap); ev('pointerup', path[path.length - 1]);
+  }, [path, FLICK_GAP]);
+  await page.mouse.up();   // the real button comes up too; the page has already let go
+}
 async function device(w, h, { at = room, init, relay = RELAY } = {}) {
   const page = await (await newContext({ viewport: { width: w, height: h } })).newPage();
   page.on('pageerror', (e) => { console.log('page error:', e.message); failed = true; });
@@ -292,9 +307,7 @@ try {
   const k4BId = await B.evaluate(() => window.__t.id);
   const k4FlickPid = await A.evaluate((b) => { const t = window.__t, d = t.decks().find((d) => d.owner === t.id && d.pids.length > 1), p = t.prints.get(d.pids[0]);
     p.anchor = t.id; p.x = 560; p.y = 260; t.prints.delete(p.pid); t.prints.set(p.pid, p); t.peers.send(b, { t: 'move', pid: p.pid, anchor: p.anchor, x: p.x, y: p.y, final: true }); return p.pid; }, k4BId);
-  await A.mouse.move(635, 335); await A.mouse.down();
-  for (const x of [650, 670, 695, 720]) await A.mouse.move(x, 335);
-  await A.mouse.up();
+  await flick(A, [635, 335], [650, 670, 695, 720].map((x) => [x, 335]));
   const k4Flew = await until(B, (pid) => window.__t.files.has(pid) && window.__t.prints.get(pid).anchor === window.__t.id, k4FlickPid, 60000).then(() => true, () => false);
   const k4Snack = await B.evaluate(() => ({ shown: !document.getElementById('snack').hidden, text: document.getElementById('snacktext').textContent }));
   const k4SentSaid = await until(A, () => document.getElementById('toast').textContent.startsWith('Sent to'), null, 15000).then(() => toastOf(A), () => toastOf(A));   // once B has it
@@ -306,9 +319,7 @@ try {
   // 2A.8: let go where no screen is joined: the photo comes back and Send to… lists B; choosing B sends it
   const k4Lost = await A.evaluate(() => { const t = window.__t, d = t.decks().find((d) => d.owner === t.id && d.pids.length > 1); return d.pids[0]; });
   await A.evaluate((pid) => { const t = window.__t, p = t.prints.get(pid); p.anchor = t.id; p.x = 150; p.y = 300; t.prints.delete(pid); t.prints.set(pid, p); }, k4Lost);
-  await A.mouse.move(225, 370); await A.mouse.down();   // flicked left and let go on A: it glides off the edge, where nothing is joined
-  for (const x of [200, 170, 130, 95, 70]) await A.mouse.move(x, 370);
-  await A.mouse.up();
+  await flick(A, [225, 370], [200, 170, 130, 95, 70].map((x) => [x, 370]));   // flicked left and let go on A: it glides off the edge, where nothing is joined
   const k4SendUp = await until(A, () => !document.getElementById('sendbox').hidden, null, 5000).then(() => true, () => false);
   const k4Back = await A.evaluate((pid) => { const t = window.__t, p = t.prints.get(pid); return t.screenAt(...t.world(p).map((v, i) => v + (i ? p.h : p.w) / 2)) === t.id; }, k4Lost);
   const k4Rows = await A.evaluate(() => [...document.querySelectorAll('#sendlist button')].map((b) => b.textContent));
@@ -330,7 +341,7 @@ try {
   for (const [n, pid] of two.entries()) {
     await A.evaluate(([pid, y]) => { const t = window.__t, p = t.prints.get(pid); p.anchor = t.id; p.x = 560; p.y = y; t.prints.delete(pid); t.prints.set(pid, p); }, [pid, 80 + n * 220]);
     const y0 = 80 + n * 220 + 75;
-    await A.mouse.move(635, y0); await A.mouse.down(); for (const x of [650, 670, 695, 720]) await A.mouse.move(x, y0); await A.mouse.up();
+    await flick(A, [635, y0], [650, 670, 695, 720].map((x) => [x, y0]));
   }
   const bothLanded = await until(B, (ps) => ps.every((pid) => window.__t.files.has(pid)), two, 60000).then(() => true, () => false);
   const dk = await A.evaluate(() => { const t = window.__t, d = t.decks().find((d) => d.owner === t.id && d.pids.length > 1); if (!d) return null; const [wx, wy] = t.world(d.top), me = t.layout.pos[t.id]; return { x: wx - me[0] + 75, y: wy - me[1] + 75 }; });
