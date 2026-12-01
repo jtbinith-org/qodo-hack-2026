@@ -1059,3 +1059,28 @@ test('a machine without the browser image is not ready, and says so without path
 test('the runner fetches a missing browser image before any test, rather than mid-test', () => {
   assert.match(runnerSrc(), /docker', \['image', 'inspect', IMAGE\]/); assert.match(runnerSrc(), /docker', \['pull', IMAGE\]/);
 });
+
+// Factory v3 step 1b: a red `npm test` is checked on main before the agent is asked to fix it.
+// #61, #96 and #71 each stopped on a step that was already failing on main (#71: #220 changed the
+// header the test expects). Unit failures must match exactly; a browser suite red on main can't judge
+// the branch (it's flaky there), so the run carries on with both lists in the PR for me.
+const run = (ok, fails) => ({ ok, fails, out: fails.join('\n') });
+test('a red npm test whose every failing line also fails on main is pre-existing, whatever the durations and line numbers', () => {
+  const branch = ['FAIL timed out after 30 s at two-browser.mjs:919: header', '✖ a test (3.1ms)'];
+  const main = [run(false, ['FAIL timed out after 30 s at two-browser.mjs:905: header', '✖ a test (2.7ms)'])];
+  assert.equal(lib.redOnMain?.(branch, main), 'pre-existing');
+});
+test('a unit test that fails only on the branch is the branch\'s, even when main is red elsewhere', () => {
+  assert.equal(lib.redOnMain?.(['✖ the new share test (1ms)'], [run(false, ['FAIL timed out after 60 s at two-browser.mjs:597: files'])]), 'new');
+  assert.equal(lib.redOnMain?.(['✖ the new share test (1ms)'], [run(true, [])]), 'new');
+});
+test('browser lines that differ from main\'s while main\'s browser suite is red too: main-red, not the branch\'s fault', () => {
+  assert.equal(lib.redOnMain?.(['FAIL page.click: Timeout 30000ms exceeded.'], [run(false, ['FAIL timed out after 60 s at two-browser.mjs:597: files'])]), 'main-red');
+});
+test('a browser failure with main green is the branch\'s', () => {
+  assert.equal(lib.redOnMain?.(['FAIL page.click: Timeout 30000ms exceeded.'], [run(true, []), run(true, [])]), 'new');
+});
+test('the runner checks main before it sends a red npm test to the agent', () => {
+  const src = runnerSrc(), i = src.indexOf('redOnMain('), j = src.indexOf("agent(n, s, 'fix-tests'");
+  assert.ok(i > 0 && i < j, 'redOnMain runs before the fix-tests agent');
+});
