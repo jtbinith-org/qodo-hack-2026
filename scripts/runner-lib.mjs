@@ -396,7 +396,9 @@ export function scopePlan(ids, j, onBranch, onMain) {
 export function disputedLines(list, head) {
   const seen = new Set();
   return (list || []).filter((d) => (!head || d.head === head) && !seen.has(d.title) && seen.add(d.title))
-    .map((d) => `- Disputed by the factory (its repro passed on this branch): ${d.severity ? `${d.severity} · ` : ''}${d.title} — please confirm or dismiss in Qodo`);
+    .map((d) => d.kind === 'local'
+      ? `- Disputed by the factory in the local review (its repro passed on this branch): ${d.severity ? `${d.severity} · ` : ''}${d.title}. Qodo's PR review checks it again.`
+      : `- Disputed by the factory (its repro passed on this branch): ${d.severity ? `${d.severity} · ` : ''}${d.title} — please confirm or dismiss in Qodo`);
 }
 // A PR review whose only open High or Medium findings were all disputed on this head goes on to the blind
 // review as if met, with them still named, so the gate posts them red (gateStatus)
@@ -408,7 +410,7 @@ export function carryDisputed(g, disputed, head) {
 // how a finished run's summary starts: met, or red only for the disputed findings
 // the end of a done message: disputed findings need my call in Qodo before the PR can merge
 export const readyLine = (pr, g) => (g?.disputed?.length
-  ? `PR #${pr} needs your call on ${g.disputed.length} disputed finding${g.disputed.length === 1 ? '' : 's'}: confirm or dismiss each in Qodo, then it can merge.`
+  ? `PR #${pr} needs your call on ${g.disputed.length} disputed finding${g.disputed.length === 1 ? '' : 's'}: confirm or dismiss each in Qodo, then post the gate again with \`node scripts/qodo-gate.mjs ${pr} --post\`.`
   : `PR #${pr} is ready for you to review and merge.`);
 export const qodoMet = (sha, g) => (g?.disputed?.length
   ? `Qodo's gate stays red on ${sha}: its only open High or Medium findings are the ${g.disputed.length} the factory disputed (listed below)`
@@ -832,7 +834,8 @@ const fenced = (t) => { const f = t.includes('```') ? '~~~~' : '```'; return `${
 export function foundBody(c, how = 'new') {
   const where = [`ticket #${c.ticket}`, c.pr && `PR #${c.pr}`, c.commit && `commit ${String(c.commit).slice(0, 7)}`, c.qodoId && `Qodo finding \`${c.qodoId}\``, c.file && `\`${c.file}\``].filter(Boolean).join(', ');
   return [foundMarker(c.print || foundPrint(c.file, c.title), c.ticket), (LEAD[how] || LEAD.new)(c.ticket), '', `**What:** ${String(c.what || c.title).slice(0, 2000)}`,
-    ...(c.evidence ? ['', '**Evidence:**', fenced(String(c.evidence).slice(0, 3000))] : []), '', `**Where:** ${where}`, '', `**Why it isn't fixed in #${c.ticket}:** ${c.why || "it isn't part of that ticket."}`]
+    ...(c.evidence ? ['', '**Evidence:**', fenced(String(c.evidence).slice(0, 3000))] : []), '', `**Where:** ${where}`, '', `**Why it isn't fixed in #${c.ticket}:** ${c.why || "it isn't part of that ticket."}`,
+    ...(how === 'new' || how === 'rollup' ? ['', 'Label it `triage` if it should be built: the factory never builds its own tickets without me.'] : [])]
     .filter((l) => l !== null).join('\n');
 }
 export const foundRollup = (items, from) => [rollupMarker(from), `More than ${FOUND_CAP} things found while working #${from}, so the rest are here, one section each. Split out any that needs its own ticket.`,

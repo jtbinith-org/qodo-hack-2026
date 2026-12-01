@@ -166,7 +166,7 @@ function raiseFound(n, s, candidates) {
     const mine = allPages((page) => ghJson('api', `repos/${REPO}/issues?state=open&per_page=100&page=${page}`)).filter((x) => !x.pull_request && x.user.login === OWNER);
     const read = {}, texts = (num) => (read[num] ??= [mine.find((i) => i.number === num)?.body || '', ...issueComments(num).map((c) => c.body)]);
     const plan = foundPlan({ candidates: candidates.map((c) => ({ ticket: n, pr: s.pr, ...c })), open: mine, from: n, since: s.startedAt, texts });
-    const create = (title, body) => Number(write(`open a found-by ticket: ${title}`, () => gh('issue', 'create', '-R', REPO, '--title', shown(title), '--body', shown(body), '--label', 'triage', '--label', L.found), 'https://github.com/x/issues/0').trim().split('\n').pop().split('/').pop());
+    const create = (title, body) => Number(write(`open a found-by ticket: ${title}`, () => gh('issue', 'create', '-R', REPO, '--title', shown(title), '--body', shown(body), '--label', L.found), 'https://github.com/x/issues/0').trim().split('\n').pop().split('/').pop());
     const r = { raised: plan.open.map((c) => create(c.title.length > 80 ? `${c.title.slice(0, 79)}…` : c.title, foundBody(c))), noted: [] };
     for (const x of plan.comment) { comment(x.number, foundBody(x.c, x.how)); r.noted.push(x.number); }
     if (plan.rollup.items.length) {
@@ -367,7 +367,7 @@ function stop(n, s, label, why) {
   const has = issue(n).labels.map((l) => l.name);
   const report = s ? agentFile(s, 'report.md') : '', unchecked = label === L.done && s ? uncheckedCriteria(prBody(n, s)) : [];
   setLabels(n, [label, ...(unchecked.length ? [L.manual] : [])], [L.working, L.ready].filter((l) => has.includes(l)));
-  const assumed = assumptions(report), disputed = s ? disputedLines(s.disputed, s.head) : [];
+  const assumed = assumptions(report), disputed = s ? disputedLines((s.disputed || []).filter((d) => d.kind === 'pr'), s.head) : [];
   comment(n, `${stopTitle(label)} ${why}\n\n` +
     (unchecked.length ? `**Needs your check by hand** (the agent couldn't check these itself):\n${unchecked.map((u) => `- [ ] ${u}`).join('\n')}\n\n` : '') +
     (assumed ? `**Assumptions the agent made** (the ticket didn't say):\n${assumed}\n\n` : '') +
@@ -389,6 +389,7 @@ List every statement the ticket makes about the existing code or behaviour (what
 The only shell commands you can run are \`qodo --version\` and \`qodo read …\`, each on its own (no pipes, no \`cd\`): anything else needs approval nobody can give. Write only .agent/wisdom.json: {"claims":[{"claim":"…","verdict":"holds|moved|wrong|unverified","file":"web/x.js","line":12,"quote":"…","note":"…","material":true}],"questions":[{"question":"…","decides_design":true|false,"why":"…"}]}. Mark a question decides_design only if its answer changes what has to be built: a behaviour the acceptance doesn't settle, such as what happens on a race, a late or lost message, or a failure. Not wording or details.. Change no other file and make no commits.`;
 function wisdomCheck(n, s) {
   const before = head(s), ticket = agentFile(s, 'ticket.md');
+  rmSync(join(s.dir, '.agent', 'wisdom.json'), { force: true });   // a restart never reads the last attempt's result (Qodo on #228)
   agent(n, s, 'wisdom', WISDOM_PROMPT(n), WISDOM);
   putAgentFile(s, 'ticket.md', ticket);   // the work agent reads the ticket the runner wrote, whatever this run did (Qodo on #107)
   if (head(s) !== before) throw new Stop('The Wisdom check made commits. It may only read.');

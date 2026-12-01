@@ -1331,7 +1331,7 @@ test('the runner no longer stops on a finding it could not reproduce: it carries
   assert.doesNotMatch(src, /throw new Stop\(`No repro failed on this branch/);
   assert.match(src, /g = carryDisputed\(g, s\.disputed, s\.head\);\n\s*if \(g\.state !== 'done'\) gate\(n, s, prHead, g\);/);
   const stopFn = src.match(/function stop\(n, s, label, why\) \{[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(stopFn, /disputedLines\(s\.disputed/);
+  assert.match(stopFn, /disputedLines\(\(s\.disputed/);
   const cp = src.match(/function checkAndPush\([\s\S]*?\n\}/)?.[0] || '';
   assert.match(cp, /const localProof = [^\n]*disputedLines\(/);
   assert.match(src, /blind review is running`, disputed: g\.disputed \}/);
@@ -1392,12 +1392,12 @@ test('the agent report\'s proposed rule or skill changes and "not in this ticket
   assert.ok(notes.every((x) => x.title.length <= 80));
   assert.deepEqual(lib.reportNotes?.('## Assumptions\n- x\n'), []);
 });
-test('the runner raises found things from all three sources, through write(), labelled triage and found-by: factory, never ready-for-agent', () => {
+test('the runner raises found things from all three sources, through write(), labelled found-by: factory only, never triage or ready-for-agent (Qodo on #228)', () => {
   const src = runnerSrc();
   const raise = src.match(/function raiseFound\(n, s, candidates\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(raise, /allPages\(\(page\) => ghJson\('api', `repos\/\$\{REPO\}\/issues\?state=open&per_page=100&page=\$\{page\}`\)\)/, 'every page of open issues');
   assert.match(raise, /x\.user\.login === OWNER/, 'only my own issues are searched for fingerprints');
-  assert.match(raise, /write\([^\n]*gh\('issue', 'create', [^\n]*'--label', 'triage', '--label', L\.found\)/);
+  assert.match(raise, /write\([^\n]*gh\('issue', 'create', [^\n]*'--label', L\.found\)/);
   assert.doesNotMatch(raise, /L\.ready/);
   assert.match(raise, /foundPlan\(/); assert.match(raise, /comment\(/);
   assert.match(src, /found: 'found-by: factory'/); assert.match(src, /\[L\.found\]: \[/, 'the label is created with the others');
