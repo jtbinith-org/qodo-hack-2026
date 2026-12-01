@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // Pure helpers for scripts/agent-watch.mjs: no GitHub, git or files, so they can be unit tested
 // (tests/runner-lib.test.mjs).
 
@@ -639,7 +640,9 @@ export const keepsFallback = (statuses) => {
 // (scales from SWE-bench Verified, rubric in docs/TESTING.md), the PRD, and the decisions I've already
 // made. The worse scorer counts. Ready only when every line passes and nothing is open.
 const SIZES = ['<15m', '15m-1h', '1-4h', '>4h'];
-const worse = (a, b, k) => Math.max(Number(a?.[k] ?? 3), Number(b?.[k] ?? 3));
+// a score that isn't a number 0–3 counts as the worst (Qodo on #225)
+const score = (x) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Math.min(3, Math.max(0, Number(x))) : 3);
+const worse = (a, b, k) => Math.max(score(a?.[k]), score(b?.[k]));
 export function intakeVerdict({ a, b, wrong = [], open = [], prdConflicts = [] }) {
   const why = [];
   const clarity = worse(a, b, 'clarity'), acceptance = worse(a, b, 'acceptance');
@@ -669,10 +672,11 @@ export function splitQuestions(qs) {
 }
 // The Decisions issue: open questions as tick boxes (tick = accept the recommended answer), then the log.
 const tix = (t) => `(${t.map((x) => `#${x}`).join(', ')})`;
+const oneLine = (s) => String(s ?? '').replace(/\s*\n\s*/g, ' ').trim();   // a multiline answer reads back (Qodo on #225)
 export function renderDecisions({ open = [], answered = [] }) {
   return ['Questions the intake lane found, with a recommended answer each. **Tick a box** to accept it, or comment `/decide D-<n>: <your answer>`. An answer here is never asked for again: the intake lane reuses it, citing its number.', '',
-    '## Open', ...(open.length ? open.map((d) => `- [ ] **D-${d.id}** ${tix(d.tickets)} ${d.question} → Recommended: ${d.recommended}`) : ['None.']), '',
-    '## Decided', ...(answered.length ? answered.map((d) => `- **D-${d.id}** ${tix(d.tickets)} ${d.question} → **${d.answer}**${d.how === 'decided' ? ' (my answer)' : d.how === 'factory' ? ' (decided by the factory: /decide to change it)' : ''}`) : ['None yet.'])].join('\n');
+    '## Open', ...(open.length ? open.map((d) => `- [ ] **D-${d.id}** ${tix(d.tickets)} ${oneLine(d.question)} → Recommended: ${oneLine(d.recommended)}`) : ['None.']), '',
+    '## Decided', ...(answered.length ? answered.map((d) => `- **D-${d.id}** ${tix(d.tickets)} ${oneLine(d.question)} → **${oneLine(d.answer)}**${d.how === 'decided' ? ' (my answer)' : d.how === 'factory' ? ' (decided by the factory: /decide to change it)' : ''}`) : ['None yet.'])].join('\n');
 }
 export function readDecisions(body, comments = [], owner) {
   const open = [], answered = [];
@@ -689,15 +693,15 @@ export function readDecisions(body, comments = [], owner) {
     const id = +m[1], i = open.findIndex((d) => d.id === id), known = i >= 0 ? open.splice(i, 1)[0] : answered.find((d) => d.id === id);
     if (!known) continue;
     const rest = answered.filter((d) => d.id !== id);
-    answered.length = 0; answered.push(...rest, { ...known, answer: m[2].trim(), how: 'decided' });
+    answered.length = 0; answered.push(...rest, { ...known, answer: oneLine(m[2]), how: 'decided' });
   }
   answered.sort((x, y) => x.id - y.id);
   return { open, answered };
 }
 const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
-export function intakeComment({ n, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
+export function intakeComment({ n, body, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
   const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
-  return [`<!-- intake:${n} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
+  return [`<!-- intake:${n}${body !== undefined ? ` body:${bodyHash(body)}` : ''} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
     '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
     `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
     ...(moved.length ? ['', `**Small corrections** (line numbers out of date, or details that don't change what gets built; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
@@ -710,9 +714,15 @@ export function intakeComment({ n, verdict, a, b, ice, wrong = [], moved = [], o
 // Did this ticket's latest intake say ready (#217)? Then the build lane never stops it for a design
 // question: the agent decides and lists it under Assumptions (#169, 1 Dec). Only my intake comments count
 // (the intake lane posts as me); the latest one wins, since a re-check can change the verdict.
-export function passedIntake(comments, n, owner) {
-  const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n} -->`));
-  return /\*\*Intake: ready for the agent\*\*/.test(mine.at(-1)?.body || '');
+// The ticket as I wrote it, without the factory's Decisions section, hashed: an intake verdict counts
+// only for the body it checked (Qodo on #225)
+export const ownText = (body) => String(body || '').replace(/\n*### Decisions \(from the Decisions issue #\d+\)[\s\S]*?(?=\n### |$)/, '').trim();
+export const bodyHash = (body) => createHash('sha256').update(ownText(body)).digest('hex').slice(0, 12);
+export function passedIntake(comments, n, owner, body) {
+  const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n}`));
+  const last = String(mine.at(-1)?.body || '');
+  const checked = /^<!-- intake:\d+ body:([0-9a-f]{12}) -->/.exec(last)?.[1];
+  return /\*\*Intake: ready for the agent\*\*/.test(last) && !!checked && checked === bodyHash(body);
 }
 
 // ---- the intake lane's decision, as one pure function (replayed in tests/intake-replay.test.mjs) ----
@@ -723,8 +733,12 @@ export const MAX_ASK = 3;
 export function intakeDecide({ A, B, lines, log }) {
   const w = wisdomVerdict(A, lines);
   const reused = [], fresh = [];
-  const reuse = (r) => log.answered.find((x) => x.id === Number(/D-(\d+)/.exec(r || '')?.[1]));
-  for (const q of designQuestions(A).blocking) { const d = reuse(q.reuse); if (d) reused.push(d); else fresh.push(q); }
+  // a Wisdom check that verified nothing can't vouch for the ticket: intake tries it again (Qodo on #225)
+  if (w.state === 'invalid') return { w, open: [], decide: [], reused: [], prdConflicts: [], corrections: [], verdict: { state: 'retry', why: [w.why], size: '>4h' } };
+  const same = (a, b) => String(a || '').trim().toLowerCase().replace(/[?.!\s]+$/, '') === String(b || '').trim().toLowerCase().replace(/[?.!\s]+$/, '');
+  // by its D-number, or the same question asked again without one (Qodo on #225)
+  const reuse = (r, text) => log.answered.find((x) => x.id === Number(/D-(\d+)/.exec(r || '')?.[1])) || (text ? log.answered.find((x) => same(x.question, text)) : undefined);
+  for (const q of designQuestions(A).blocking) { const d = reuse(q.reuse, q.question); if (d) { if (!reused.includes(d)) reused.push(d); } else fresh.push(q); }
   // a question reaches me only if it names a must-ask reason and the acceptance line it changes
   const named = fresh.map((q) => (String(q.affects || '').trim() ? q : { ...q, must_ask: null }));
   const { ask: open, decide } = splitQuestions(named);
@@ -745,3 +759,7 @@ export function buildWisdomPlan({ passedIntake, questions, materialWrong }) {
 // Tickets with a label: GitHub's list can lag just behind a label I set, so those set in this pass are
 // added by number (#169, 1 Dec)
 export const withLabel = (issues, label, justSet = []) => (issues || []).filter((t) => (t.labels || []).some((l) => (l.name || l) === label) || justSet.includes(t.number));
+
+// a ticket's own events: a mention from a commit or another issue anywhere isn't the agent (#169, 1 Dec)
+const MENTIONS = new Set(['referenced', 'cross-referenced', 'mentioned', 'subscribed', 'unsubscribed']);
+export const ownEvents = (events) => (events || []).filter((e) => !MENTIONS.has(e?.event));

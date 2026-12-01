@@ -1256,13 +1256,21 @@ test('both Wisdom prompts ask for "moved" when only the location is out of date'
 // and stopped it. A ticket that passed intake never stops the build for a design question: the agent
 // decides it and lists it under Assumptions in the PR, where I correct it if needed.
 test('a ticket whose latest intake says ready has passed intake; anyone else\'s comment doesn\'t count', () => {
-  const ready = { user: { login: 'jtbinith' }, body: '<!-- intake:169 -->\n**Intake: ready for the agent** · priority 18 (ICE)' };
-  const asked = { user: { login: 'jtbinith' }, body: '<!-- intake:169 -->\n**Intake: needs your decision** · priority 8 (ICE)' };
-  assert.equal(lib.passedIntake?.([asked, ready], 169, 'jtbinith'), true);
-  assert.equal(lib.passedIntake([ready, asked], 169, 'jtbinith'), false, 'the latest intake counts');
-  assert.equal(lib.passedIntake([{ ...ready, user: { login: 'someone' } }], 169, 'jtbinith'), false);
-  assert.equal(lib.passedIntake([ready], 170, 'jtbinith'), false);
+  const h = lib.bodyHash('the ticket');
+  const ready = { user: { login: 'jtbinith' }, body: `<!-- intake:169 body:${h} -->\n**Intake: ready for the agent** · priority 18 (ICE)` };
+  const asked = { user: { login: 'jtbinith' }, body: `<!-- intake:169 body:${h} -->\n**Intake: needs your decision** · priority 8 (ICE)` };
+  assert.equal(lib.passedIntake?.([asked, ready], 169, 'jtbinith', 'the ticket'), true);
+  assert.equal(lib.passedIntake([ready, asked], 169, 'jtbinith', 'the ticket'), false, 'the latest intake counts');
+  assert.equal(lib.passedIntake([{ ...ready, user: { login: 'someone' } }], 169, 'jtbinith', 'the ticket'), false);
+  assert.equal(lib.passedIntake([ready], 170, 'jtbinith', 'the ticket'), false);
 });
 test('the build lane hands design questions to the agent for a ticket that passed intake', () => {
-  assert.match(runnerSrc(), /buildWisdomPlan\(\{ passedIntake: passedIntake\(issueComments\(n\), n, OWNER\)/);
+  assert.match(runnerSrc(), /buildWisdomPlan\(\{ passedIntake: passedIntake\(issueComments\(n\), n, OWNER, issue\(n\)\.body\)/);
+});
+// #169 (1 Dec, 12:03): my push of #225, whose commit messages mention #169, added "referenced" events to
+// the ticket during its Wisdom run and stopped it. A mention from elsewhere isn't the agent
+test('the footprint counts the ticket\'s own events, not mentions from commits or other issues', () => {
+  const ev = [{ event: 'labeled' }, { event: 'referenced' }, { event: 'cross-referenced' }, { event: 'mentioned' }, { event: 'subscribed' }, { event: 'commented' }];
+  assert.equal(lib.ownEvents?.(ev).length, 2);
+  assert.match(runnerSrc(), /issueEvents: ownEvents\(issueEvents\(s\.n\)\)\.length/);
 });

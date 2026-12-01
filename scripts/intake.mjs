@@ -136,12 +136,18 @@ for (const t of withLabel(all, L.needs)) {
   writeDecisions(t, done, d.number);
   setLabels(t.number, [L.triage], [L.needs]); justSet.push(t.number); event(t.number, `all ${done.length} questions answered: checked again`);
 }
+// 1b. an answer I changed with /decide reaches a ticket that's already ready, or anywhere else (Qodo on #225)
+for (const t of withLabel(all, L.ready)) {
+  const mine = log.answered.filter((q) => q.tickets.includes(t.number));
+  if (mine.length && /### Decisions \(from the Decisions issue #\d+\)/.test(t.body || '')) writeDecisions(t, mine, d.number);
+}
 // 2. new and re-checked tickets
 let nextId = Math.max(0, ...log.open.map((q) => q.id), ...log.answered.map((q) => q.id)) + 1;
 for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login === OWNER && labelledByMe(x.number, L.triage)).slice(0, LIMITS.perTick)) {
   event(t.number, 'checking');
   const r = check(t, log);
   if (!r) continue;
+  if (r.verdict.state === 'retry') { event(r.n, `the codebase check verified nothing (${r.verdict.why.join('; ')}): left in triage for the next pass`); continue; }
   // the same question from another ticket is one entry in the Decisions issue, listing both tickets
   const open = r.open.map((q) => {
     const same = log.open.find((x) => x.question.trim().toLowerCase() === q.question.trim().toLowerCase());
@@ -153,7 +159,8 @@ for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login ===
   // one open entry per ticket and PRD line, however many passes see it
   for (const c of r.prdConflicts) if (!log.open.some((x) => x.tickets.includes(r.n) && x.question.startsWith(`PRD conflict on ${c.prd}:`))) log.open.push({ id: nextId++, tickets: [r.n], question: `PRD conflict on ${c.prd}: ${c.why} Accept and update the PRD?`, recommended: 'No: change the ticket to match the PRD' });
   const ice = iceScore({ impact: r.A.rubric.impact, verdict: r.verdict.state, size: r.verdict.size });
-  upsertComment(r.n, intakeComment({ n: r.n, verdict: r.verdict, a: r.A.rubric, b: r.B, ice, held: r.w.held?.length || 0,
+  saveLog(d, log);   // before the comment and labels, so a pass cut short never leaves a waiting ticket without its questions (Qodo on #225)
+  upsertComment(r.n, intakeComment({ n: r.n, body: t.body, verdict: r.verdict, a: r.A.rubric, b: r.B, ice, held: r.w.held?.length || 0,
     wrong: (r.w.wrong || []).map((c) => ({ claim: `${c.claim} (\`${c.file}:${c.line}\`)`, correction: c.note })), moved: r.corrections.map((c) => `${c.claim} → ${c.verdict === 'moved' ? `now \`${c.file}:${c.line}\`` : c.note || 'see the code'}`), open, decided, reused: r.reused, prdConflicts: r.prdConflicts }));
   writeDecisions(t, [...r.reused, ...log.answered.filter((q) => q.tickets.includes(r.n) && !r.reused.includes(q))], d.number);
   const label = { ready: L.ready, 'needs-decision': L.needs, 'not-ready': L.fix, split: L.split }[r.verdict.state];

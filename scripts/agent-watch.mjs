@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -151,7 +151,7 @@ const footprint = (s) => JSON.stringify({
   refs: sh('git', ['ls-remote', '--heads', 'origin', s.branch], { cwd: MAIN }),
   names: agentBranchNames(sh('git', ['ls-remote', '--heads', 'origin'], { cwd: MAIN })),
   issue: issueComments(s.n).filter((c) => c.user.login === OWNER).length,
-  issueEvents: issueEvents(s.n).length,
+  issueEvents: ownEvents(issueEvents(s.n)).length,   // not mentions from commits elsewhere (#169)
   pr: s.pr ? issueComments(s.pr).filter((c) => c.user.login === OWNER).length : 0,
   prs: newestAgentPr(ghJson('pr', 'list', '-R', REPO, '--state', 'all', '--limit', '100', '--json', 'number,headRefName')),
 });
@@ -373,7 +373,7 @@ function wisdomCheck(n, s) {
   const prevStops = issueComments(n).filter((c) => c.user.login === OWNER && c.body.startsWith('**NOT DONE.**') && /decide(s)? the design\. Nothing was built\./.test(c.body)).length;
   // a ticket that passed intake had its questions settled there: a new one goes to the agent (#169, 1 Dec)
   // after intake the check only advises: a new question goes to the agent (#169, 1 Dec); a material wrong statement still stops below
-  const dplan = dq.blocking.length && buildWisdomPlan({ passedIntake: passedIntake(issueComments(n), n, OWNER), questions: dq.blocking.length, materialWrong: 0 }) === 'proceed' ? 'assume' : designStopPlan(prevStops, dq.blocking.length, LIMITS.designStops);
+  const dplan = dq.blocking.length && buildWisdomPlan({ passedIntake: passedIntake(issueComments(n), n, OWNER, issue(n).body), questions: dq.blocking.length, materialWrong: 0 }) === 'proceed' ? 'assume' : designStopPlan(prevStops, dq.blocking.length, LIMITS.designStops);
   if (dplan === 'assume') {
     s.designAssumptions = dq.blocking.map((q) => `- ${q.question}${q.why ? ` (${q.why})` : ''}`);
     event(n, `Wisdom check: ${dq.blocking.length} design question${dq.blocking.length > 1 ? 's' : ''} handed to the agent (this ticket has had ${prevStops} design stops)`);
