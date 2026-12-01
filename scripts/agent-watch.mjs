@@ -567,7 +567,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     // red on main too? Then it isn't this branch's: carry on, with both lists in the PR for me (#217)
     const onMain = mainTestRuns(n, t);
     const verdict = redOnMain(t.out, onMain);
-    if (verdict !== 'new') {
+    if (verdict === 'pre-existing') {
       const lines = (r) => (r.fails.length ? r.fails : r.out.trim().split('\n').slice(-3)).slice(0, 5).join('\n  ');
       s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: \`npm test\` is red on main too, with the same failures, so they aren't this branch's.\n  Branch:\n  ${lines(t)}\n  Main (\`${mainHead().slice(0, 7)}\`):\n  ${lines(onMain.find((r) => !r.ok))}`];
       s.mainRedAt = head(s); save(n, s); event(n, `npm test red on main too, the same failures, at ${head(s).slice(0, 7)}: carrying on, both lists go in the PR`);
