@@ -880,12 +880,14 @@ export const raisedLine = ({ raised = [], noted = [] } = {}) => [raised.length &
 const NOTES = /proposed rule|skill change|not in this ticket|noticed/i;
 const plain = (t) => t.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 export function reportNotes(report) {
-  const out = []; let heading = null, cur = null;
+  const out = []; let heading = null, raw = '', cur = null;
   for (const line of String(report || '').split('\n')) {
     const h = /^#{1,6}\s+(.+)$/.exec(line) || /^\*\*([^*]+)\*\*(.*)$/.exec(line);
-    if (h) { heading = NOTES.test(h[1] + (h[2] || '')) ? plain(h[1]).replace(/:$/, '') : null; cur = null; continue; }
-    if (!heading || !line.trim()) continue;
+    if (h) { raw = plain(h[1]).replace(/:$/, ''); heading = NOTES.test(h[1] + (h[2] || '')) ? raw : null; cur = null; continue; }
+    if (!line.trim()) continue;
     const b = /^[-*]\s+(?:\[[ xX]\]\s*)?(.*)$/.exec(line);
+    // a proposed rule or skill change counts under any heading, Assumptions included (Qodo on #228)
+    if (!heading) { if (b && /^(\*\*)?proposed (rule|skill)/i.test(b[1].trim())) out.push(cur = { heading: raw || 'the report', kind: 'rule', text: b[1].trim() }); else cur = null; continue; }
     if (b) out.push(cur = { heading, kind: /proposed rule|skill change/i.test(heading) ? 'rule' : 'noticed', text: b[1].trim() });
     else if (/^\s+\S/.test(line) && cur) cur.text += ` ${line.trim()}`;
     else heading = cur = null;

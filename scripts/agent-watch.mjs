@@ -661,7 +661,7 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     // only what this branch introduced or the ticket asks for goes to a local fix round (scopeCheck)
     const lplan = scopeCheck(n, s, local.g.blocking.map((f) => ({ id: f.id, title: decodeEntities(f.title), severity: severityOf(f), where: `${f.location?.file_path || '?'}:${f.location?.start_line || '?'}`, text: decodeEntities(f.description || ''), localReviewId: f.local_review_id || local.ids[f.id] })), 'local');
     // one whose repro passed here is disputed, not a stop: it's pushed with a note, and the PR review sees it again
-    local.disputed = lplan.fix.length ? [] : local.g.blocking.filter((f) => lplan.unproven.includes(f.id)).map((f) => ({ id: f.id, kind: 'local', head: head(s), severity: severityOf(f), title: decodeEntities(f.title) }));
+    local.disputed = local.g.blocking.filter((f) => lplan.unproven.includes(f.id)).map((f) => ({ id: f.id, kind: 'local', head: head(s), since: s.head || s.base, severity: severityOf(f), title: decodeEntities(f.title) }));
     if (local.disputed.length) { s.disputed = [...(s.disputed || []), ...local.disputed]; save(n, s); event(n, `local review of ${head(s).slice(0, 7)}: ${local.disputed.length} disputed, no repro failed here (${listed(local.g.blocking.filter((f) => lplan.unproven.includes(f.id))).join('; ')}): pushing with a note`); }
     local.g = lplan.fix.length ? { ...local.g, blocking: local.g.blocking.filter((f) => lplan.fix.includes(f.id)) } : { ...local.g, state: 'done', blocking: [] };
   }
@@ -675,7 +675,9 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     if (head(s) === before) throw new Stop(`The agent made no commit for the ${local.g.blocking.length} High or Medium findings from Qodo's local review: it judged them wrong or stopped by the stopping rule, and its report below says which. Nothing was pushed. A disputed finding stays open until you decide: dismiss it in Qodo, then label the ticket again.${lowsReport(local.g)}`);
     return checkAndPush(n, s, why, { ownerRound });   // tests, red check and local review again on the fixed commits
   }
-  const localProof = `- Qodo's local review of the unpushed commits (${(s.head || s.base).slice(0, 7)}..${head(s).slice(0, 7)}): no open High or Medium${local.disputed?.length ? ' the factory could reproduce' : ''}${local.g.lows.length ? `, ${local.g.lows.length} Low flagged` : ''}${s.localRounds ? ` after ${s.localRounds} local fix round${s.localRounds > 1 ? 's' : ''}` : ''}.${local.disputed?.length ? `\n${disputedLines(local.disputed).map((l) => `  ${l}`).join('\n')}` : ''}`;
+  // every local dispute from this push's range, a mixed round's included (Qodo on #228)
+  const localDisputed = (s.disputed || []).filter((d) => d.kind === 'local' && d.since === (s.head || s.base));
+  const localProof = `- Qodo's local review of the unpushed commits (${(s.head || s.base).slice(0, 7)}..${head(s).slice(0, 7)}): no open High or Medium${localDisputed.length ? ' the factory could reproduce' : ''}${local.g.lows.length ? `, ${local.g.lows.length} Low flagged` : ''}${s.localRounds ? ` after ${s.localRounds} local fix round${s.localRounds > 1 ? 's' : ''}` : ''}.${localDisputed.length ? `\n${disputedLines(localDisputed).map((l) => `  ${l}`).join('\n')}` : ''}`;
   // the agent's proposed rule or skill changes and what it noticed outside this ticket get tickets of their own
   const notes = raiseFound(n, s, reportNotes(agentFile(s, 'report.md')).map((x) => ({ title: x.title, file: x.file, commit: head(s), what: x.text,
     why: x.kind === 'rule' ? `the agent proposed it under "${x.heading}" in its report: only the owner approves a rule or skill change, in a PR of its own (work-ticket skill, step 7).` : `the agent noted it under "${x.heading}" in its report: it isn't part of #${n}.` })));
