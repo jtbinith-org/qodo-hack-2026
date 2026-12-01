@@ -406,6 +406,10 @@ export function carryDisputed(g, disputed, head) {
   return g.blocking.every((f) => ids.has(f.id)) ? { ...g, state: 'done', blocking: [], disputed: g.blocking } : g;
 }
 // how a finished run's summary starts: met, or red only for the disputed findings
+// the end of a done message: disputed findings need my call in Qodo before the PR can merge
+export const readyLine = (pr, g) => (g?.disputed?.length
+  ? `PR #${pr} needs your call on ${g.disputed.length} disputed finding${g.disputed.length === 1 ? '' : 's'}: confirm or dismiss each in Qodo, then it can merge.`
+  : `PR #${pr} is ready for you to review and merge.`);
 export const qodoMet = (sha, g) => (g?.disputed?.length
   ? `Qodo's gate stays red on ${sha}: its only open High or Medium findings are the ${g.disputed.length} the factory disputed (listed below)`
   : `Quality gate met on ${sha}: no open High or Medium findings from Qodo`);

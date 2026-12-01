@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts, disputedLines, carryDisputed, qodoMet, failSignatures, foundPlan, foundBody, foundRollup, raisedLine, reportNotes } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts, disputedLines, carryDisputed, qodoMet, readyLine, failSignatures, foundPlan, foundBody, foundRollup, raisedLine, reportNotes } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -161,20 +161,25 @@ const footprint = (s) => JSON.stringify({
 // owner ticket or on the open issue that already has it. Labelled triage, never ready-for-agent: intake checks it.
 function raiseFound(n, s, candidates) {
   if (!candidates.length) return { raised: [], noted: [] };
-  // my open issues, every page: only my own fingerprints count, so nobody else's issue can collect the comments
-  const mine = allPages((page) => ghJson('api', `repos/${REPO}/issues?state=open&per_page=100&page=${page}`)).filter((x) => !x.pull_request && x.user.login === OWNER);
-  const read = {}, texts = (num) => (read[num] ??= [mine.find((i) => i.number === num)?.body || '', ...issueComments(num).map((c) => c.body)]);
-  const plan = foundPlan({ candidates: candidates.map((c) => ({ ticket: n, pr: s.pr, ...c })), open: mine, from: n, since: s.startedAt, texts });
-  const create = (title, body) => Number(write(`open a found-by ticket: ${title}`, () => gh('issue', 'create', '-R', REPO, '--title', shown(title), '--body', shown(body), '--label', 'triage', '--label', L.found), 'https://github.com/x/issues/0').trim().split('\n').pop().split('/').pop());
-  const r = { raised: plan.open.map((c) => create(c.title.length > 80 ? `${c.title.slice(0, 79)}…` : c.title, foundBody(c))), noted: [] };
-  for (const x of plan.comment) { comment(x.number, foundBody(x.c, x.how)); r.noted.push(x.number); }
-  if (plan.rollup.items.length) {
-    const body = foundRollup(plan.rollup.items, n);
-    if (plan.rollup.number) { comment(plan.rollup.number, body); r.noted.push(plan.rollup.number); }
-    else r.raised.push(create(`Found while working #${n}: ${plan.rollup.items.length} more things`, body));
+  try {
+    // my open issues, every page: only my own fingerprints count, so nobody else's issue can collect the comments
+    const mine = allPages((page) => ghJson('api', `repos/${REPO}/issues?state=open&per_page=100&page=${page}`)).filter((x) => !x.pull_request && x.user.login === OWNER);
+    const read = {}, texts = (num) => (read[num] ??= [mine.find((i) => i.number === num)?.body || '', ...issueComments(num).map((c) => c.body)]);
+    const plan = foundPlan({ candidates: candidates.map((c) => ({ ticket: n, pr: s.pr, ...c })), open: mine, from: n, since: s.startedAt, texts });
+    const create = (title, body) => Number(write(`open a found-by ticket: ${title}`, () => gh('issue', 'create', '-R', REPO, '--title', shown(title), '--body', shown(body), '--label', 'triage', '--label', L.found), 'https://github.com/x/issues/0').trim().split('\n').pop().split('/').pop());
+    const r = { raised: plan.open.map((c) => create(c.title.length > 80 ? `${c.title.slice(0, 79)}…` : c.title, foundBody(c))), noted: [] };
+    for (const x of plan.comment) { comment(x.number, foundBody(x.c, x.how)); r.noted.push(x.number); }
+    if (plan.rollup.items.length) {
+      const body = foundRollup(plan.rollup.items, n);
+      if (plan.rollup.number) { comment(plan.rollup.number, body); r.noted.push(plan.rollup.number); }
+      else r.raised.push(create(`Found while working #${n}: ${plan.rollup.items.length} more things`, body));
+    }
+    if (r.raised.length || r.noted.length) event(n, `found-by: factory: ${raisedLine(r)}`);
+    return r;
+  } catch (e) {   // a ticket is a side note: a GitHub error here never stops the run or holds back its push
+    event(n, `found-by: factory: couldn't raise ${candidates.length} (${String(e.stderr || e.message || e).trim().split('\n')[0].slice(0, 200)}): the run carries on`);
+    return { raised: [], noted: [] };
   }
-  if (r.raised.length || r.noted.length) event(n, `found-by: factory: ${raisedLine(r)}`);
-  return r;
 }
 const openAgentPr = () => agentPrs(ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1000', '--json', 'number,headRefName'))[0]?.number || null;   // every open PR (Qodo on #221)
 
@@ -857,7 +862,7 @@ function continueRun(n, s) {
           publish(n, s);   // the blind review's proof goes on the PR before the run ends (Qodo on #107)
           gate(n, s, prHead, g);
           event(n, `quality gate met on ${s.head.slice(0, 7)}: no open High or Medium findings from Qodo or the blind review, ${g.lows.length} Low flagged`);
-          return stop(n, s, L.done, `${qodoMet(s.head.slice(0, 7), g)}, and the blind review reproduced none. PR #${s.pr} is ready for you to review and merge.${lowsReport(g, findingTypes(q?.body))}${b.report}`);
+          return stop(n, s, L.done, `${qodoMet(s.head.slice(0, 7), g)}, and the blind review reproduced none. ${readyLine(s.pr, g)}${lowsReport(g, findingTypes(q?.body))}${b.report}`);
         }
         // the blind review's findings bring their own repros: run them on main, defer what was there already
         const bplan = scopeCheck(n, s, b.blocking.map((f, i) => ({ id: `blind-${i}`, title: f.title, severity: f.severity || 'Medium', where: `${f.file}:${f.line}`, text: f.why, repro: f.repro })), 'blind');
@@ -879,7 +884,7 @@ function continueRun(n, s) {
           write(`set blind-review on ${prHead.slice(0, 7)} to success`, () => postBlind(prHead, { state: 'success', description: `Nothing this branch introduced: ${bplan.defer.length} reproduced finding${bplan.defer.length === 1 ? '' : 's'} deferred (pre-existing)` }));   // (Qodo on #120)
           gate(n, s, prHead, g); publish(n, s);
           event(n, `quality gate met on ${s.head.slice(0, 7)}: the blind review's reproduced findings were all there on main already (deferred)`);
-          return stop(n, s, L.done, `${qodoMet(s.head.slice(0, 7), g)}, and what the blind review reproduced was there on main already (deferred, listed on the PR). PR #${s.pr} is ready for you to review and merge.${lowsReport(g, findingTypes(q?.body))}${b.report}`);
+          return stop(n, s, L.done, `${qodoMet(s.head.slice(0, 7), g)}, and what the blind review reproduced was there on main already (deferred, listed on the PR). ${readyLine(s.pr, g)}${lowsReport(g, findingTypes(q?.body))}${b.report}`);
         }
         gate(n, s, prHead, { state: 'fix', blocking: b.blocking, lows: [] });
         if (s.round >= LIMITS.reviewRounds)
