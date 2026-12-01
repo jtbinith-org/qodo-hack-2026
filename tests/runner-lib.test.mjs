@@ -1130,3 +1130,19 @@ test('the timer checks every 2 minutes, so a retry or an answer is picked up qui
   const timer = readFileSync(new URL('../scripts/systemd/qodo-agent.timer', import.meta.url), 'utf8');
   assert.match(timer, /OnUnitInactiveSec=2min/);
 });
+
+// Factory v3 step 2b: Qodo's PR review incomplete twice stopped 4 runs (#96, #102, #112, #116).
+// Fallback: a full Qodo review on this laptop of the PR's whole change (main..head). Clean, with CI
+// green: the run goes on, and the PR says which review the gate used. Anything else still stops.
+test('a clean full local review of the PR with CI green stands in for an incomplete PR review', () => {
+  const done = { state: 'done', blocking: [], lows: [] };
+  assert.equal(lib.fallbackGate?.({ local: done, ciOk: true })?.state, 'done');
+  assert.equal(lib.fallbackGate?.({ local: done, ciOk: false })?.state, 'incomplete', 'CI not green');
+  assert.equal(lib.fallbackGate?.({ local: { state: 'fix', blocking: [{ id: 'x' }], lows: [] }, ciOk: true })?.state, 'fix', 'findings still block');
+  assert.equal(lib.fallbackGate?.({ local: { state: 'incomplete', why: 'x' }, ciOk: true })?.state, 'incomplete');
+});
+test('the runner falls back to a full local review before it stops on a twice-incomplete PR review', () => {
+  const src = runnerSrc(), i = src.indexOf('fallbackGate('), j = src.indexOf("twice: the runner asked Qodo to review again");
+  assert.ok(i > 0 && i < j, 'fallbackGate before the twice-incomplete stop');
+  assert.match(src, /'review', '--base', mergeBase/);
+});
