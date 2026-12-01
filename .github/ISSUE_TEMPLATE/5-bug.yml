@@ -15,3 +15,8 @@ body:
       label: Steps to reproduce
     validations:
       required: true
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions
+      description: Only what's mine to decide (what users see, security or privacy, data, money or quota, message format, the PRD, scope). The factory decides and logs the rest.

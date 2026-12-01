@@ -21,6 +21,9 @@ Every device in a room is a stranger: anyone with the room code can send anythin
 | `scripts/runner-lib.mjs` | The runner's pure helpers (finding test names, red checks, `/agent` commands), unit tested in `tests/runner-lib.test.mjs` |
 | `scripts/agent-watch.mjs` | Works a `ready-for-agent` ticket without anyone opening a session. A systemd timer (`scripts/systemd/`) runs it every 5 minutes |
 
+## Tickets
+Short and precise, about 1,500 characters: the outcome, Given/When/Then acceptance, and only the decisions on the must-ask list (what users see, security or privacy and heap's security rules, data loss or anything hard to undo, money or quota, message format, a PRD conflict, scope). Name functions and elements, never line numbers: they move. No implementation steps. Label it `triage`: the intake lane checks it, asks me only must-ask questions in the Decisions issue and decides the rest.
+
 ## Docs
 Requirements: `docs/PRD.md`. Design and message types: `docs/ARCHITECTURE.md`. Threats: `docs/THREAT-MODEL.md`. Tests: `docs/TESTING.md`. Every ticket cites its PRD ID (for example S6) and every PR names the IDs it covers. Tickets are worked with the `work-ticket` skill (`.claude/skills/work-ticket/`).
 
