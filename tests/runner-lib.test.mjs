@@ -1485,7 +1485,7 @@ test('intake skips a ticket that has used its retries and tells me so on the tic
 test('#231: the skip comment comes before the count is saved, and a failed comment is tried again', () => {
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
   const rl = src.slice(src.indexOf('const retryLater = '), src.indexOf('\n};\n', src.indexOf('const retryLater = ')));
-  assert.ok(rl.indexOf("gh('issue', 'comment'") < rl.indexOf('saveRetries()'), 'comment first');
+  assert.ok(rl.indexOf("gh('issue', 'comment'") < rl.lastIndexOf('saveRetries()'), 'comment first');
   assert.match(rl, /catch \(e\) \{[^}]*retries\[k\] = INTAKE_RETRIES/);   // not told: one more pass, which tells me
 });
 test('#231: the retry counts are written whole or not at all (a temp file, then a rename)', () => {

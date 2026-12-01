@@ -14,7 +14,7 @@
 // When every question of a waiting ticket is answered, it is checked again. Intake never edits a
 // ticket: the build lane gives the agent its decisions from the Decisions issue.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { allPages, ghIsRead, transientGh, publicText, iceScore, renderDecisions, readDecisions, intakeComment, MUST_ASK, MAX_ASK, intakeDecide, withLabel, intakeRetry, INTAKE_RETRIES, ticketVersion } from './runner-lib.mjs';
@@ -131,12 +131,15 @@ for (const t of withLabel(all, L.needs)) {
 // 2. new and re-checked tickets
 let nextId = Math.max(0, ...log.open.map((q) => q.id), ...log.answered.map((q) => q.id)) + 1;
 const RETRIES = join(HOME, 'intake-retries.json'), retries = readJson(RETRIES) || {};
+const saveRetries = () => { if (DRY) return; writeFileSync(`${RETRIES}.tmp`, JSON.stringify(retries)); renameSync(`${RETRIES}.tmp`, RETRIES); };
 const retryLater = (t, why) => {
-  const again = intakeRetry(retries, t.number, ticketVersion(t));
-  if (!DRY) writeFileSync(RETRIES, JSON.stringify(retries));
-  if (again) return event(t.number, `${why}: left in triage for the next pass`);
-  event(t.number, `${why}, ${INTAKE_RETRIES + 1} times on this version of the ticket: skipped until its title or text changes`);
-  write(`tell #${t.number} its check is skipped`, () => gh('issue', 'comment', String(t.number), '-R', REPO, '--body', shown(`Intake couldn't finish checking this ticket ${INTAKE_RETRIES + 1} times (last: ${why}), so it's skipped until its title or text changes. Edit the ticket to have it checked again.`)));
+  const k = `${t.number}:${ticketVersion(t)}`, again = intakeRetry(retries, t.number, ticketVersion(t));
+  if (again) { saveRetries(); return event(t.number, `${why}: left in triage for the next pass`); }
+  try {   // tell me before the count that skips it is saved (Qodo on #231)
+    write(`tell #${t.number} its check is skipped`, () => gh('issue', 'comment', String(t.number), '-R', REPO, '--body', shown(`Intake couldn't finish checking this ticket ${INTAKE_RETRIES + 1} times (last: ${why}), so it's skipped until its title or text changes. Edit the ticket to have it checked again.`)));
+    event(t.number, `${why}, ${INTAKE_RETRIES + 1} times on this version of the ticket: skipped until its title or text changes`);
+  } catch (e) { retries[k] = INTAKE_RETRIES; event(t.number, `${why}; couldn't post the skip comment, so one more pass will try`); }
+  saveRetries();
 };
 for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login === OWNER && (retries[`${x.number}:${ticketVersion(x)}`] || 0) <= INTAKE_RETRIES && labelledByMe(x.number, L.triage)).slice(0, LIMITS.perTick)) {
   event(t.number, 'checking');
