@@ -1415,3 +1415,16 @@ test('a run working a found-by ticket that meets the same thing again leaves it 
   const p = lib.foundPlan({ candidates: [fc()], open: [{ number: 301, body: `<!-- found:${pr} from:#169 -->\nx` }], from: 301 });
   assert.deepEqual([p.open.length, p.comment.length, p.rollup.items.length], [0, 0, 0]);
 });
+
+// my review of the found-by and disputed changes (1 Dec)
+test('a run with disputed findings does not say the PR is ready to merge: it asks for my call', () => {
+  assert.match(lib.readyLine?.(12, { disputed: [{}, {}] }) ?? '', /PR #12 needs your call on 2 disputed findings/);
+  assert.doesNotMatch(lib.readyLine?.(12, { disputed: [{}] }) ?? 'ready for you to review and merge', /ready for you to review and merge/);
+  assert.equal(lib.readyLine?.(12, {}), 'PR #12 is ready for you to review and merge.');
+  assert.doesNotMatch(runnerSrc(), /PR #\$\{s\.pr\} is ready for you to review and merge/);   // both done stops use readyLine
+});
+test('raising a found-by ticket never stops a run: a GitHub error is logged and the run carries on', () => {
+  const src = runnerSrc(), i = src.indexOf('function raiseFound('), body = src.slice(i, src.indexOf('\n}\n', i));
+  assert.match(body, /try \{/);
+  assert.match(body, /catch \(e\) \{[^}]*event\(n, `found-by: factory: couldn't raise/);
+});
