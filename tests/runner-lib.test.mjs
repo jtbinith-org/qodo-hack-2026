@@ -1274,3 +1274,25 @@ test('the footprint counts the ticket\'s own events, not mentions from commits o
   assert.equal(lib.ownEvents?.(ev).length, 2);
   assert.match(runnerSrc(), /issueEvents: ownEvents\(issueEvents\(s\.n\)\)\.length/);
 });
+
+// 1 Dec: a run stopped during its Wisdom check, before any code. `/agent retry` on the ticket resumed
+// it into checkAndPush, which stopped with "The agent made no new commits." With no commits since the
+// base, a retry starts the run again from the beginning, on the same branch and worktree.
+test('an /agent retry on the ticket with no commits since the base starts the run again', () => {
+  const base = 'b'.repeat(40), s = { base };
+  assert.equal(lib.retryRestarts?.(s, base), true);
+  assert.equal(lib.retryRestarts?.(s, 'c'.repeat(40)), false, 'commits since the base: resume from where it stopped');
+  assert.equal(lib.retryRestarts?.({ ...s, head: 'c'.repeat(40) }, base), false, 'pushed before');
+  assert.equal(lib.retryRestarts?.({}, base), false, 'no base recorded');
+});
+test('a restart goes through the same steps as a pickup: the Wisdom check or its skip, then the work agent', () => {
+  const src = runnerSrc();
+  const resume = src.slice(src.indexOf('// a run that stopped before its first push'), src.indexOf("checkAndPush(n, s, 'owner retry on the ticket')"));
+  assert.match(resume, /retryRestarts\(s, head\(s\)\)/);
+  assert.match(resume, /startWork\(n, s\)/);
+  const start = src.match(/function startWork\(n, s\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(start, /s\.proofs = \[\]/, 'nothing kept from an earlier start');
+  assert.match(start, /skipBuildWisdom\(/); assert.match(start, /wisdomCheck\(n, s\)/); assert.match(start, /agent\(n, s, 'work'/);
+  const pickup = src.slice(src.indexOf('const ready = openTickets('));
+  assert.ok(pickup.indexOf('startWork(n, s)') > 0 && pickup.indexOf('startWork(n, s)') < pickup.indexOf("checkAndPush(n, s, 'first push')"), 'a pickup uses it too');
+});
