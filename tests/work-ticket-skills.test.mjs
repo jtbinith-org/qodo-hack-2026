@@ -50,6 +50,9 @@ test('#147 50c924fd: "already flaky" with more branch hits than main goes to the
 test('#147 e5c52867: an unattended run never fixes a browser step it didn\'t write, and an unrun device check is an unticked box', () => {
   const s = unattended();
   assert.match(s, /don't fix it and don't decide whose it is/i);
+  // ...until the runner shows it fails only on this branch: then it's this branch's to fix, and no cause found is a stop (Qodo on #226)
+  assert.match(s, /If it fails only on this branch, it comes back to you[^\n]*?as this branch's: reproduce it and fix it, test first/);
+  assert.match(s, /If you find no cause in this branch, stop/);
   // superseded by the runner running the device check itself (owner's decision, 26 Nov): the agent
   // writes the scenario; anything it can't check becomes an unticked box through the runner's proof
   assert.match(s, /\.agent\/scenario\.json/);
