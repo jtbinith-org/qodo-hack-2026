@@ -68,6 +68,17 @@ One device keeps the shared clock and pairs join taps into screen joins (orb pus
 | **Planned** | The host (the device that created the room) is the time keeper. The room link carries the host's key fingerprint after the `#`, which browsers never send to the server. Joiners accept clock replies and layouts only from the device holding that key (S1.1, S1.4, S2). The host's key is kept between reloads (see Keys). The fingerprint in shared links then keeps matching for the room's lifetime |
 | **Open** | Who takes over when the host leaves (OQ8) |
 
+**How often clocks sync (C3, N3, #169).** Every device that isn't the time keeper pings it, on a timer that ticks every `PING_TICK` (500 ms), only while it is `live`. The time keeper sends no pings. The pace is the first that applies:
+
+| State | Pace | When |
+|---|---|---|
+| Settling | every tick | The first `SETTLE_PINGS` (20) pings after the time keeper changes to another device, including on arrival |
+| Join burst | every tick | `JOIN_BURST` (4) pings when joining starts from calm. The clock samples are cleared first (a phone that slept may be well off), and a reply to a ping sent before the clear is dropped. Until a fresh reply comes, the offset keeps its last value |
+| Joining | every `PING_JOIN` (2 s) | While join mode is open (`net.joining(true)` in `openJoin`, `false` in `closeJoin`), until `JOIN_LINGER` (10 s) after it closes, and until `JOIN_LINGER` after this device's latest push. Join mode open for `JOIN_MAX` (2 min) since it opened or the latest push goes calm, and closing it then adds no linger |
+| Calm | every `PING_CALM` (30 s) | Everything else: 20 pings in 10 minutes instead of 300 |
+
+At most `SAMPLE_MAX` (30) replies are kept. After `leave()` nothing is sent and `joining()` does nothing.
+
 ## 5. Messages
 Every message from another device is checked in `web/check.js` (or `net.js` for pushes) before use. Anything without a check is dropped. This table is the list to update when a message type is added.
 
@@ -75,7 +86,7 @@ Every message from another device is checked in `web/check.js` (or `net.js` for 
 | Message | Carries | Accepted from | Check |
 |---|---|---|---|
 | presence | name, screen size, join time. Planned: signing public key (S2) | Any device | `validPeerMeta`. Planned: `validName` (S19) |
-| `ping` | clock request | Any device | `validPing`. Only the time keeper answers |
+| `ping` | clock request. Sent every 500 ms while settling or in a join burst, every 2 s while joining and every 30 s otherwise (see §4, #169) | Any device | `validPing`. Only the time keeper answers |
 | `pong` | clock reply | Should be the time keeper only (S1.4) | `validPong` |
 | `push` | an orb push: edge, position, time. Planned: replaced by a join tap (edge, along, time) when C15 ships; same message and `validPush` | Devices in the room | `validPush` in `net.js` |
 | `arrange` (planned, C16) | a mini-map request: "put me below Sam" | Devices in the room. Only the device named can accept | `validArrange` (to write) |

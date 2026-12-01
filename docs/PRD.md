@@ -191,7 +191,7 @@ Every feature of the product is listed here. IDs are permanent: a dropped requir
 |---|---|:---:|---|
 | C1 | Rooms are identified by a 10-letter code from a 32-character alphabet | M | Codes are random and cannot be guessed or listed. Hand-typed short codes are refused |
 | C2 | **Withdrawn** (replaced by C15 and C16). Screens join by pushing orbs to a shared edge at the same moment | — | Dragging an orb to the edge clashes with the phone's own edge gestures and is awkward on a trackpad |
-| C3 | A shared clock lets join taps from different devices be paired | M | Taps within 2 seconds of each other pair on every device's clock |
+| C3 | A shared clock lets join taps from different devices be paired | M | Taps within 2 seconds of each other pair on every device's clock while screens are being joined. Clocks resync quickly as soon as the join screen opens or a device taps, and only slowly otherwise (#169) |
 | C4 | Several photos and videos can be picked at once and appear as prints with thumbnails for everyone | M | Picked files appear on every joined screen |
 | C5 | Prints stay in place when screens join or a screen leaves | M | No print moves on screen when the layout changes |
 | C6 | Dragging a print onto your screen, or tapping one already there, fetches the full file | M | US1 |
