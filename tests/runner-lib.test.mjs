@@ -1336,3 +1336,77 @@ test('the runner no longer stops on a finding it could not reproduce: it carries
   assert.match(cp, /const localProof = [^\n]*disputedLines\(/);
   assert.match(src, /blind review is running`, disputed: g\.disputed \}/);
 });
+
+// Things a run finds that aren't its ticket's become tickets of their own ("found-by: factory"), so
+// nothing is lost: findings the scope check defers, a red npm test that's red on main too, and the
+// agent's proposed rule or skill changes and "not in this ticket" notes.
+const fc = (o) => ({ title: 'A race in join', file: 'web/net.js', what: 'w', why: 'y', ...o });
+test('a found thing has a short fingerprint of its file and title, the same however it is spaced or cased', () => {
+  const p = lib.foundPrint?.('web/net.js', 'A race in join');
+  assert.match(p ?? '', /^[0-9a-f]{12}$/);
+  assert.equal(lib.foundPrint?.(' web/net.js ', 'a  race in JOIN.'), p);
+  assert.notEqual(lib.foundPrint?.('web/peers.js', 'A race in join'), p);
+  assert.notEqual(lib.foundPrint?.('web/net.js', 'Another race'), p);
+});
+test('a found ticket says what was found, the evidence, where and why it is not fixed there, behind a hidden fingerprint', () => {
+  const c = fc({ ticket: 169, pr: 230, commit: 'abcdef1234567', qodoId: 'q-77', evidence: 'FAIL x', why: 'it fails on main too.' });
+  const b = lib.foundBody?.(c) ?? '';
+  assert.ok(b.startsWith(`<!-- found:${lib.foundPrint?.('web/net.js', 'A race in join')} from:#169 -->`), b.split('\n')[0]);
+  for (const x of ['**What:** w', '```\nFAIL x\n```', 'ticket #169', 'PR #230', 'commit abcdef1', 'Qodo finding `q-77`', '`web/net.js`', "**Why it isn't fixed in #169:** it fails on main too."]) assert.ok(b.includes(x), x);
+  assert.notEqual(lib.foundBody?.(c, 'owner').split('\n')[1], b.split('\n')[1], 'a comment on the owner ticket says so');
+  assert.match(lib.foundBody?.(fc({ ticket: 1, evidence: 'has ``` in it' })) ?? '', /~~~~\nhas ``` in it\n~~~~/, 'a fence the evidence cannot close');
+});
+test('the found plan: the owner ticket gets a comment, a known fingerprint gets a comment, the rest are new, each once', () => {
+  const known = lib.foundPrint?.('web/net.js', 'Known one');
+  const open = [{ number: 24, body: 'a ticket' }, { number: 40, body: `<!-- found:${known} from:#100 -->\nold` }];
+  const p = lib.foundPlan?.({ candidates: [fc({ owner: '#24' }), fc({ title: 'Known one' }), fc({ title: 'New one' }), fc({ title: 'new  ONE' }), fc({ title: 'Closed owner', owner: '#99' })], open, from: 169 }) ?? {};
+  assert.deepEqual(p.comment?.map((x) => [x.number, x.how]), [[24, 'owner'], [40, 'again']]);
+  assert.deepEqual(p.open?.map((c) => c.title), ['New one', 'Closed owner'], 'one per fingerprint; an owner ticket that is not open gets a new one');
+  assert.deepEqual(p.rollup?.items, []);
+});
+test('the found plan says nothing twice: a fingerprint this ticket already noted on an issue is left alone', () => {
+  const pr = lib.foundPrint?.('web/net.js', 'A race in join');
+  const p = lib.foundPlan?.({ candidates: [fc({ owner: '#24' })], open: [{ number: 24, body: 'a ticket' }], from: 169, texts: () => ['a ticket', `<!-- found:${pr} from:#169 -->\nFound by the factory`] }) ?? {};
+  assert.deepEqual(p.comment, []); assert.deepEqual(p.open, []);
+});
+test('the found plan opens at most 5 new tickets per run, counting this run\'s, and puts the rest in one roll-up', () => {
+  const many = Array.from({ length: 7 }, (_, i) => fc({ title: `thing ${i}` }));
+  const p = lib.foundPlan?.({ candidates: many, open: [], from: 169 }) ?? {};
+  assert.equal(p.open?.length, 5); assert.deepEqual(p.rollup?.items.map((c) => c.title), ['thing 5', 'thing 6']); assert.equal(p.rollup?.number, null);
+  const mine = (k, at) => ({ number: 300 + k, created_at: at, body: `<!-- found:${'a'.repeat(11)}${k} from:#169 -->\nx` });
+  const open = [mine(1, '2026-12-01T10:00:00Z'), mine(2, '2026-12-01T10:00:00Z'), mine(3, '2026-11-30T10:00:00Z'), { number: 310, created_at: '2026-12-01T10:00:00Z', body: '<!-- found-rollup from:#169 -->\nmore' }];
+  const q = lib.foundPlan?.({ candidates: many, open, from: 169, since: '2026-12-01T09:00:00Z' }) ?? {};
+  assert.equal(q.open?.length, 3, 'two opened earlier in this run count; one from an earlier run does not');
+  assert.equal(q.rollup?.number, 310, 'the open roll-up is added to'); assert.equal(q.rollup?.items.length, 4);
+  const r = lib.foundRollup?.(p.rollup?.items ?? [], 169) ?? '';
+  assert.ok(r.startsWith('<!-- found-rollup from:#169 -->')); assert.ok(r.includes(`<!-- found:${lib.foundPrint?.('web/net.js', 'thing 6')} from:#169 -->`), 'each item keeps its fingerprint');
+});
+test('the agent report\'s proposed rule or skill changes and "not in this ticket" notes are read as bullets under their heading', () => {
+  const report = ['# #169 Join', '', '## Assumptions', '- the clock is performance.now()', '', '## Proposed rule or skill changes', '- Add to Rule 3: a wait that gives up says so in `web/peers.js`.', '  It would have caught #18.', '- None', '',
+    '**Not in this ticket:**', '- [ ] `scripts/intake.mjs` reads only one page of labels.', 'A paragraph ends it.', '- not a note', '**Noticed** (outside the acceptance)', '* The demo banner overlaps the orbs on small screens'].join('\n');
+  const notes = lib.reportNotes?.(report) ?? [];
+  assert.deepEqual(notes.map((x) => [x.kind, x.file]), [['rule', 'web/peers.js'], ['noticed', 'scripts/intake.mjs'], ['noticed', '']]);
+  assert.match(notes[0].text, /It would have caught #18\.$/, 'a continuation line joins its bullet');
+  assert.equal(notes[0].title, 'Add to Rule 3: a wait that gives up says so in web/peers.js.');
+  assert.equal(notes[1].title, 'scripts/intake.mjs reads only one page of labels.');
+  assert.ok(notes.every((x) => x.title.length <= 80));
+  assert.deepEqual(lib.reportNotes?.('## Assumptions\n- x\n'), []);
+});
+test('the runner raises found things from all three sources, through write(), labelled triage and found-by: factory, never ready-for-agent', () => {
+  const src = runnerSrc();
+  const raise = src.match(/function raiseFound\(n, s, candidates\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(raise, /allPages\(\(page\) => ghJson\('api', `repos\/\$\{REPO\}\/issues\?state=open&per_page=100&page=\$\{page\}`\)\)/, 'every page of open issues');
+  assert.match(raise, /x\.user\.login === OWNER/, 'only my own issues are searched for fingerprints');
+  assert.match(raise, /write\([^\n]*gh\('issue', 'create', [^\n]*'--label', 'triage', '--label', L\.found\)/);
+  assert.doesNotMatch(raise, /L\.ready/);
+  assert.match(raise, /foundPlan\(/); assert.match(raise, /comment\(/);
+  assert.match(src, /found: 'found-by: factory'/); assert.match(src, /\[L\.found\]: \[/, 'the label is created with the others');
+  const scope = src.match(/function scopeCheck\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(scope, /raiseFound\(n, s, plan\.defer\.map\(/); assert.match(scope, /raisedLine\(/);
+  const cp = src.match(/function checkAndPush\([\s\S]*?\n\}/)?.[0] || '';
+  const pre = cp.slice(cp.indexOf("if (verdict === 'pre-existing') {"));
+  assert.ok(pre.indexOf('raiseFound(') > 0 && pre.indexOf('raiseFound(') < pre.indexOf('break;'), 'a red main is raised');
+  const notes = cp.indexOf('raiseFound(n, s, reportNotes(');
+  assert.ok(notes > 0 && notes < cp.indexOf("write(`push "), 'report notes are raised before the push');
+  assert.match(cp, /const proof = [^\n]*raisedLine\(notes\)/);
+});
