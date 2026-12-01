@@ -806,3 +806,86 @@ export function skipBuildWisdom({ comments, n, owner, body, base }) {
   const m = intakeMain(comments, n, owner);
   return passedIntake(comments, n, owner, body) && !!m && !!base && base.startsWith(m);
 }
+
+// ---- found-by: factory tickets ----
+// What a run finds that isn't its ticket's goes to a ticket of its own, so nothing is lost: a finding
+// the scope check defers, a red `npm test` that's red on main too, and the agent's proposed rule or
+// skill changes and "not in this ticket" notes. Each carries a hidden fingerprint of its file and title,
+// so the same thing found again is a comment, not a second ticket.
+const normal = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.:;,!?]+$/, '');
+export const foundPrint = (file, title) => createHash('sha256').update(`${normal(file)}\n${normal(title)}`).digest('hex').slice(0, 12);
+export const foundMarker = (print, from) => `<!-- found:${print} from:#${from} -->`;
+export const rollupMarker = (from) => `<!-- found-rollup from:#${from} -->`;
+export const FOUND_CAP = 5;   // new tickets per run; anything more goes into one roll-up
+const LEAD = {
+  new: (n) => `Found by the factory while working #${n}, and not fixed there. Labelled \`triage\`, so it goes through intake like any ticket.`,
+  owner: (n) => `Found by the factory while working #${n}. Its scope check says it belongs to this ticket.`,
+  again: (n) => `Seen again by the factory while working #${n}.`,
+  rollup: () => null,
+};
+const fenced = (t) => { const f = t.includes('```') ? '~~~~' : '```'; return `${f}\n${t}\n${f}`; };
+// c: { title, file, what, evidence, why, ticket, pr, commit, qodoId }; how: new, owner, again or rollup
+export function foundBody(c, how = 'new') {
+  const where = [`ticket #${c.ticket}`, c.pr && `PR #${c.pr}`, c.commit && `commit ${String(c.commit).slice(0, 7)}`, c.qodoId && `Qodo finding \`${c.qodoId}\``, c.file && `\`${c.file}\``].filter(Boolean).join(', ');
+  return [foundMarker(c.print || foundPrint(c.file, c.title), c.ticket), (LEAD[how] || LEAD.new)(c.ticket), '', `**What:** ${String(c.what || c.title).slice(0, 2000)}`,
+    ...(c.evidence ? ['', '**Evidence:**', fenced(String(c.evidence).slice(0, 3000))] : []), '', `**Where:** ${where}`, '', `**Why it isn't fixed in #${c.ticket}:** ${c.why || "it isn't part of that ticket."}`]
+    .filter((l) => l !== null).join('\n');
+}
+export const foundRollup = (items, from) => [rollupMarker(from), `More than ${FOUND_CAP} things found while working #${from}, so the rest are here, one section each. Split out any that needs its own ticket.`,
+  ...items.map((c) => `\n---\n### ${c.title}\n${foundBody({ ticket: from, ...c }, 'rollup')}`)].join('\n');
+// What to do with each candidate. `open`: my open issues ({ number, body, created_at }), every page;
+// `texts(number)`: an issue's body and comments, every page; `since`: when this run started.
+//   the owner ticket the scope check named, if it's open -> a comment there
+//   a fingerprint an open issue already has             -> a comment there
+//   anything else                                       -> a new ticket, up to `cap` per run (this run's count)
+//   more than that                                      -> one roll-up (this ticket's open one, if any)
+// Nothing this ticket already noted somewhere is said again.
+export function foundPlan({ candidates, open, from, since, cap = FOUND_CAP, texts = () => [] }) {
+  const at = new Map(), numbers = new Set(), mine = new RegExp(`^<!-- found:[0-9a-f]{12} from:#${from} -->`);
+  const thisRun = (i) => !since || Date.parse(i.created_at) >= Date.parse(since);
+  let raised = 0, rollup = null;
+  for (const i of open || []) {
+    const b = String(i.body || ''); numbers.add(i.number);
+    if (b.startsWith(rollupMarker(from))) rollup ??= i.number;
+    else if (mine.test(b) && thisRun(i)) raised++;
+    for (const m of b.matchAll(/<!-- found:([0-9a-f]{12})[ >]/g)) if (!at.has(m[1])) at.set(m[1], i.number);
+  }
+  const out = { open: [], comment: [], rollup: { number: rollup, items: [] } }, seen = new Set();
+  const noted = (number, c) => texts(number).some((t) => String(t || '').includes(foundMarker(c.print, from)));
+  for (const x of candidates || []) {
+    const c = { ticket: from, ...x, print: x.print || foundPrint(x.file, x.title) };
+    if (seen.has(c.print)) continue;
+    seen.add(c.print);
+    const owner = Number(/^#(\d+)$/.exec(String(c.owner || ''))?.[1]);
+    const to = owner && owner !== from && numbers.has(owner) ? { number: owner, how: 'owner' } : at.has(c.print) ? { number: at.get(c.print), how: 'again' } : null;
+    if (to) { if (!noted(to.number, c)) out.comment.push({ ...to, c }); }
+    else if (out.open.length < cap - raised) out.open.push(c);
+    else if (!(rollup && noted(rollup, c))) out.rollup.items.push(c);
+  }
+  return out;
+}
+// "Raised as #N, #M; added to #K" for the PR, or ''
+export const raisedLine = ({ raised = [], noted = [] } = {}) => [raised.length && `Raised as ${raised.map((x) => `#${x}`).join(', ')}`,
+  noted.length && `added to ${[...new Set(noted)].map((x) => `#${x}`).join(', ')}`].filter(Boolean).join('; ');
+// The agent report's notes for other tickets: the bullets under a heading (## or bold) that names proposed
+// rule or skill changes, "not in this ticket" or "noticed". A heading or a plain paragraph ends the list;
+// an indented line joins the bullet above it. "None" isn't a note.
+const NOTES = /proposed rule|skill change|not in this ticket|noticed/i;
+const plain = (t) => t.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+export function reportNotes(report) {
+  const out = []; let heading = null, cur = null;
+  for (const line of String(report || '').split('\n')) {
+    const h = /^#{1,6}\s+(.+)$/.exec(line) || /^\*\*([^*]+)\*\*(.*)$/.exec(line);
+    if (h) { heading = NOTES.test(h[1] + (h[2] || '')) ? plain(h[1]).replace(/:$/, '') : null; cur = null; continue; }
+    if (!heading || !line.trim()) continue;
+    const b = /^[-*]\s+(?:\[[ xX]\]\s*)?(.*)$/.exec(line);
+    if (b) out.push(cur = { heading, kind: /proposed rule|skill change/i.test(heading) ? 'rule' : 'noticed', text: b[1].trim() });
+    else if (/^\s+\S/.test(line) && cur) cur.text += ` ${line.trim()}`;
+    else heading = cur = null;
+  }
+  return out.filter((x) => !/^(none|nothing|n\/a)\b[\s.!]*$/i.test(plain(x.text))).map((x) => {
+    const first = plain(x.text).split(/(?<=[.!?])\s/)[0];
+    const file = /(?:^|[\s(`'"])((?:web|scripts|tests|docs|\.claude|\.github)\/[\w./-]*\w|AGENTS\.md)/.exec(x.text)?.[1] || '';
+    return { ...x, title: first.length > 80 ? `${first.slice(0, 79).replace(/\s+\S*$/, '')}…` : first, file };
+  });
+}

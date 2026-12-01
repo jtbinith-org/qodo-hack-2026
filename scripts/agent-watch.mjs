@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts, disputedLines, carryDisputed, qodoMet } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, wisdomVerdict, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, designQuestions, transientGh, ghIsRead, designStopPlan, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, buildWisdomPlan, ownEvents, readDecisions, ownText, skipBuildWisdom, retryRestarts, disputedLines, carryDisputed, qodoMet, failSignatures, foundPlan, foundBody, foundRollup, raisedLine, reportNotes } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -55,7 +55,7 @@ const HOME = process.env.QODO_STATE || join(homedir(), '.local/state/qodo-agent'
 const DRY = process.env.QODO_DRY_RUN === '1';
 if (DRY && !process.env.QODO_STATE) { console.error('A dry run needs QODO_STATE pointing at a copy of the state, so it can never change the live one.'); process.exit(2); }
 const L = { ready: 'ready-for-agent', working: 'agent-working', done: 'agent-done', help: 'agent-needs-help', manual: 'needs-manual-check',
-  blocked: 'agent-refused: blocked', notOwner: 'agent-refused: not owner\'s ticket' };
+  blocked: 'agent-refused: blocked', notOwner: 'agent-refused: not owner\'s ticket', found: 'found-by: factory' };
 // paths the agent must never change: the factory itself
 const GUARDED = [/^package(-lock)?\.json$/, /^scripts\//, /^\.claude\//, /^\.github\//, /^AGENTS\.md$/, /^\.gitignore$/, /^node_modules/];
 mkdirSync(join(HOME, 'logs'), { recursive: true }); mkdirSync(WORK, { recursive: true });
@@ -103,6 +103,7 @@ const LABEL_INFO = {
   [L.done]: ['1d76db', 'The factory finished; waiting for the owner to merge'], [L.help]: ['d93f0b', 'The factory stopped and needs the owner'],
   [L.manual]: ['c5def5', 'The factory finished, but some acceptance needs the owner to check by hand'],
   [L.blocked]: ['5319e7', "Refused before starting: an issue it's blocked by is still open"], [L.notOwner]: ['5319e7', "Refused before starting: the ticket wasn't written by the owner"],
+  [L.found]: ['bfdadc', 'Found by the factory during a run, outside its ticket; goes through intake'],
 };
 function ensureLabels() {   // a fresh repo has none of these: create what's missing before using any
   const have = ghJson('label', 'list', '-R', REPO, '--limit', '200', '--json', 'name').map((l) => l.name);
@@ -156,6 +157,25 @@ const footprint = (s) => JSON.stringify({
   prs: newestAgentPr(ghJson('pr', 'list', '-R', REPO, '--state', 'all', '--limit', '100', '--json', 'number,headRefName')),
 });
 // an open agent PR's number, or null: one ticket builds at a time, but my own PRs don't count (#217)
+// What a run finds that isn't its ticket's becomes a ticket of its own (foundPlan), or a comment on the
+// owner ticket or on the open issue that already has it. Labelled triage, never ready-for-agent: intake checks it.
+function raiseFound(n, s, candidates) {
+  if (!candidates.length) return { raised: [], noted: [] };
+  // my open issues, every page: only my own fingerprints count, so nobody else's issue can collect the comments
+  const mine = allPages((page) => ghJson('api', `repos/${REPO}/issues?state=open&per_page=100&page=${page}`)).filter((x) => !x.pull_request && x.user.login === OWNER);
+  const read = {}, texts = (num) => (read[num] ??= [mine.find((i) => i.number === num)?.body || '', ...issueComments(num).map((c) => c.body)]);
+  const plan = foundPlan({ candidates: candidates.map((c) => ({ ticket: n, pr: s.pr, ...c })), open: mine, from: n, since: s.startedAt, texts });
+  const create = (title, body) => Number(write(`open a found-by ticket: ${title}`, () => gh('issue', 'create', '-R', REPO, '--title', shown(title), '--body', shown(body), '--label', 'triage', '--label', L.found), 'https://github.com/x/issues/0').trim().split('\n').pop().split('/').pop());
+  const r = { raised: plan.open.map((c) => create(c.title.length > 80 ? `${c.title.slice(0, 79)}…` : c.title, foundBody(c))), noted: [] };
+  for (const x of plan.comment) { comment(x.number, foundBody(x.c, x.how)); r.noted.push(x.number); }
+  if (plan.rollup.items.length) {
+    const body = foundRollup(plan.rollup.items, n);
+    if (plan.rollup.number) { comment(plan.rollup.number, body); r.noted.push(plan.rollup.number); }
+    else r.raised.push(create(`Found while working #${n}: ${plan.rollup.items.length} more things`, body));
+  }
+  if (r.raised.length || r.noted.length) event(n, `found-by: factory: ${raisedLine(r)}`);
+  return r;
+}
 const openAgentPr = () => agentPrs(ghJson('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1000', '--json', 'number,headRefName'))[0]?.number || null;   // every open PR (Qodo on #221)
 
 // ---- the agent: no GitHub, no MCP, no user settings; only file tools, tests and local git ----
@@ -472,12 +492,19 @@ function scopeCheck(n, s, items, kind) {
   };
   const failed = plan.defer.filter((d) => !deferred(d));
   plan.fix.push(...failed.map((d) => d.id)); plan.defer = plan.defer.filter((d) => !failed.includes(d));
+  // each deferred finding goes to the owner ticket the scope check named, or to a ticket of its own
+  const tail = (r) => String(r?.out || '').trim().split('\n').slice(-15).join('\n'), code = (f) => { try { return readFileSync(join(s.dir, f), 'utf8').slice(0, 1500); } catch { return ''; } };
+  const raised = raiseFound(n, s, plan.defer.map((d) => { const f = items.find((x) => x.id === d.id) || {}; return {
+    title: f.title || d.id, file: String(f.where || '').replace(/:[^:]*$/, '').replace(/^\?$/, ''), owner: d.owner, qodoId: kind === 'blind' ? null : d.id, commit: kind === 'local' ? head(s) : s.head,
+    what: `**${f.severity} · ${f.title}** (${f.where}), from ${kind === 'blind' ? 'the blind review' : `Qodo's ${kind === 'local' ? 'local' : 'PR'} review`}:\n\n${f.text || ''}`,
+    evidence: `${d.repro} fails on this branch and on main:\n${code(d.repro)}\n\nIts run on main:\n${tail(onMain[d.repro])}`,
+    why: `the scope rule deferred it: its repro fails on main too, so this branch didn't introduce it, and it isn't one of #${n}'s acceptance cases.${kind === 'blind' ? '' : ' Qodo has it dismissed as deferred.'}` }; }));
   writeFileSync(join(HOME, 'logs', `${n}-${s.runs}-scope-${kind}.json`), JSON.stringify({ scope: j, onBranch, onMain, plan }, null, 2));
   event(n, `scope check (${kind}): ${plan.fix.length} to fix, ${plan.defer.length} deferred, ${plan.unproven.length} not reproduced`);
   if (plan.defer.length) {
     const title = (id) => items.find((f) => f.id === id)?.title || id;
     const highs = plan.defer.filter((d) => /High/.test(items.find((f) => f.id === d.id)?.severity || ''));
-    s.proofs = [...(s.proofs || []), `**Deferred by the scope rule** (${kind}, ${scopeProofCommit(kind, s, kind === 'local' ? head(s) : undefined)}): ${plan.defer.map((d) => title(d.id)).join('; ')}${highs.length ? ` (**${highs.length} High: look at ${highs.length > 1 ? 'these' : 'this'}**)` : ''}\n${plan.defer.map((d) => `- ${title(d.id)}${d.owner ? ` → ${d.owner}` : ''}: its repro fails on main too (pre-existing), and it isn't one of #${n}'s acceptance cases`).join('\n')}`]; save(n, s);
+    s.proofs = [...(s.proofs || []), `**Deferred by the scope rule** (${kind}, ${scopeProofCommit(kind, s, kind === 'local' ? head(s) : undefined)}): ${plan.defer.map((d) => title(d.id)).join('; ')}${highs.length ? ` (**${highs.length} High: look at ${highs.length > 1 ? 'these' : 'this'}**)` : ''}\n${plan.defer.map((d) => `- ${title(d.id)}${d.owner ? ` → ${d.owner}` : ''}: its repro fails on main too (pre-existing), and it isn't one of #${n}'s acceptance cases`).join('\n')}${raisedLine(raised) ? `\n${raisedLine(raised)}.` : ''}`]; save(n, s);
   }
   plan.deferredTitles = plan.defer.map((d) => items.find((f) => f.id === d.id)?.title || d.id);
   return plan;
@@ -603,7 +630,12 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     const verdict = redOnMain(t.out, onMain);
     if (verdict === 'pre-existing') {
       const lines = (r) => (r.fails.length ? r.fails : r.out.trim().split('\n').slice(-3)).slice(0, 5).join('\n  ');
-      s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: \`npm test\` is red on main too, with the same failures, so they aren't this branch's.\n  Branch:\n  ${lines(t)}\n  Main (\`${mainHead().slice(0, 7)}\`):\n  ${lines(onMain.find((r) => !r.ok))}`];
+      // main's red goes to a ticket of its own (found-by: factory), or a comment on the one that has it
+      const raised = raiseFound(n, s, [{ title: `npm test fails on main: ${failSignatures(t.out).sort()[0].split(' | ')[0]}`, file: '', commit: head(s),
+        what: `\`npm test\` fails on main (\`${mainHead().slice(0, 7)}\`) with the same failures as #${n}'s branch.`,
+        evidence: `Branch:\n  ${lines(t)}\nMain (${mainHead().slice(0, 7)}):\n  ${lines(onMain.find((r) => !r.ok))}`,
+        why: `it fails the same way on main, so it isn't this branch's; the run carried on.` }]);
+      s.flakes = [...(s.flakes || []), `- \`${head(s).slice(0, 7)}\`: \`npm test\` is red on main too, with the same failures, so they aren't this branch's.${raisedLine(raised) ? ` ${raisedLine(raised)}.` : ''}\n  Branch:\n  ${lines(t)}\n  Main (\`${mainHead().slice(0, 7)}\`):\n  ${lines(onMain.find((r) => !r.ok))}`];
       s.mainRedAt = head(s); save(n, s); event(n, `npm test red on main too, the same failures, at ${head(s).slice(0, 7)}: carrying on, both lists go in the PR`);
       break;
     }
@@ -638,11 +670,14 @@ function checkAndPush(n, s, why, { ownerRound = false } = {}) {
     return checkAndPush(n, s, why, { ownerRound });   // tests, red check and local review again on the fixed commits
   }
   const localProof = `- Qodo's local review of the unpushed commits (${(s.head || s.base).slice(0, 7)}..${head(s).slice(0, 7)}): no open High or Medium${local.disputed?.length ? ' the factory could reproduce' : ''}${local.g.lows.length ? `, ${local.g.lows.length} Low flagged` : ''}${s.localRounds ? ` after ${s.localRounds} local fix round${s.localRounds > 1 ? 's' : ''}` : ''}.${local.disputed?.length ? `\n${disputedLines(local.disputed).map((l) => `  ${l}`).join('\n')}` : ''}`;
+  // the agent's proposed rule or skill changes and what it noticed outside this ticket get tickets of their own
+  const notes = raiseFound(n, s, reportNotes(agentFile(s, 'report.md')).map((x) => ({ title: x.title, file: x.file, commit: head(s), what: x.text,
+    why: x.kind === 'rule' ? `the agent proposed it under "${x.heading}" in its report: only the owner approves a rule or skill change, in a PR of its own (work-ticket skill, step 7).` : `the agent noted it under "${x.heading}" in its report: it isn't part of #${n}.` })));
   write(`push ${head(s).slice(0, 7)} to ${s.branch}`, () => sh('git', ['push', '-u', 'origin', `HEAD:refs/heads/${s.branch}`], { cwd: s.dir }));
   const pushed = head(s);
   s.localRounds = 0;   // each push gets its own local fix rounds (Qodo on #107)
   const flakes = s.flakes || []; s.flakes = [];   // shown once, in this push's proof
-  const proof = `**Red → green, checked by the runner** (not the agent) for ${s.head ? s.head.slice(0, 7) : 'main'}..${pushed.slice(0, 7)}:\n${red.join('\n')}\n- \`${pushed.slice(0, 7)}\` (head): \`npm test\` ${s.mainRedAt === pushed ? '**red, with the same failures as main** (below)' : '**passes**, direct and relay'}.\n${localProof}${flakes.length ? `\n${flakes.join('\n')}` : ''}${s.deviceProof ? `\n\n${s.deviceProof}` : ''}`;
+  const proof = `**Red → green, checked by the runner** (not the agent) for ${s.head ? s.head.slice(0, 7) : 'main'}..${pushed.slice(0, 7)}:\n${red.join('\n')}\n- \`${pushed.slice(0, 7)}\` (head): \`npm test\` ${s.mainRedAt === pushed ? '**red, with the same failures as main** (below)' : '**passes**, direct and relay'}.\n${localProof}${raisedLine(notes) ? `\n- From the agent's report: ${raisedLine(notes)}.` : ''}${flakes.length ? `\n${flakes.join('\n')}` : ''}${s.deviceProof ? `\n\n${s.deviceProof}` : ''}`;
   s.deviceProof = null; s.deviceRounds = 0;
   s.head = pushed; s.pushedAt = s.waitFrom = Date.now(); s.proofs = [...(s.proofs || []), proof];
   return openPr(n, s, why);
