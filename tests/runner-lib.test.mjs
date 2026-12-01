@@ -1126,9 +1126,9 @@ test('a head that already passed npm test is not tested again (a retry on the sa
   assert.match(src.slice(c, t), /s\.passedAt === head\(s\)/);
   assert.match(src, /s\.passedAt = head\(s\)/);
 });
-test('the timer checks every 2 minutes, so a retry or an answer is picked up quickly', () => {
+test('the timer checks every 5 minutes, so a retry or an answer is picked up quickly', () => {
   const timer = readFileSync(new URL('../scripts/systemd/qodo-agent.timer', import.meta.url), 'utf8');
-  assert.match(timer, /OnUnitInactiveSec=2min/);
+  assert.match(timer, /OnUnitInactiveSec=5min/);
 });
 
 // Factory v3 step 2b: Qodo's PR review incomplete twice stopped 4 runs (#96, #102, #112, #116).
@@ -1177,4 +1177,100 @@ test('Qodo on #222 (4): the fallback\'s green is kept only while the PR review i
 });
 test('Qodo on #222 (5): only a complete local review is kept for the head, so a retry after a Qodo hiccup runs it again', () => {
   assert.match(runnerSrc(), /\['done', 'fix'\]\.includes\(s\.fallbackLocal\?\.g\?\.state\)/);
+});
+
+// Factory v3, the intake lane (#217): every ticket is checked before any code. Read-only, so it runs
+// while a build is going. Clean tickets go straight to ready-for-agent; open questions wait for me in
+// one Decisions issue, each with a recommended answer, and an answer is never asked for twice.
+const sc = (o = {}) => ({ clarity: 0, acceptance: 0, size: '1-4h', independent: true, ...o });
+test('intake: the worse of the two scorers counts, and a ticket is ready only when every line passes', () => {
+  assert.equal(lib.intakeVerdict?.({ a: sc(), b: sc(), wrong: [], open: [], prdConflicts: [] }).state, 'ready');
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc({ clarity: 2 }), wrong: [], open: [], prdConflicts: [] }).state, 'not-ready', 'one scorer says vague');
+  assert.equal(lib.intakeVerdict({ a: sc({ size: '>4h' }), b: sc(), wrong: [], open: [], prdConflicts: [] }).state, 'split');
+  assert.equal(lib.intakeVerdict({ a: sc({ independent: false }), b: sc(), wrong: [], open: [], prdConflicts: [] }).state, 'not-ready');
+});
+test('intake: wrong facts, open questions or a PRD conflict mean it needs me, never ready', () => {
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc(), wrong: [{ claim: 'x' }], open: [], prdConflicts: [] }).state, 'not-ready');
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc(), wrong: [], open: [{ question: 'q' }], prdConflicts: [] }).state, 'needs-decision');
+  assert.equal(lib.intakeVerdict({ a: sc(), b: sc(), wrong: [], open: [], prdConflicts: [{ prd: 'C3', why: 'x' }] }).state, 'needs-decision');
+});
+test('intake: ICE priority is impact x confidence x ease, from the rubric', () => {
+  assert.equal(lib.iceScore?.({ impact: 3, verdict: 'ready', size: '15m-1h' }), 27);
+  assert.equal(lib.iceScore({ impact: 2, verdict: 'needs-decision', size: '1-4h' }), 8);
+  assert.equal(lib.iceScore({ impact: 1, verdict: 'not-ready', size: '>4h' }), 1);
+});
+test('decisions: open ones are tick boxes with a number and a recommended answer; ticked or /decide answers are read back', () => {
+  const body = lib.renderDecisions?.({ open: [{ id: 14, tickets: [169, 168], question: 'Fast pings with no taps?', recommended: 'Yes, up to JOIN_MAX' }], answered: [{ id: 3, tickets: [71], question: 'Who can share?', answer: 'Any holder', how: 'accepted' }] });
+  assert.match(body, /- \[ \] \*\*D-14\*\* \(#169, #168\) Fast pings with no taps\? → Recommended: Yes, up to JOIN_MAX/);
+  assert.match(body, /\*\*D-3\*\* \(#71\) Who can share\? → \*\*Any holder\*\*/);
+  const ticked = body.replace('- [ ] **D-14**', '- [x] **D-14**');
+  const read = lib.readDecisions?.(ticked, [{ user: 'jtbinith', body: '/decide D-14: no, calm at once' }, { user: 'someone', body: '/decide D-3: mine' }], 'jtbinith');
+  assert.deepEqual(read.answered.map((d) => [d.id, d.answer, d.how]), [[3, 'Any holder', 'accepted'], [14, 'no, calm at once', 'decided']], 'my /decide wins over the tick; nobody else\'s counts');
+  assert.deepEqual(read.open, []);
+});
+test('intake comment: one table of the rubric, then what needs me, in plain words', () => {
+  const c = lib.intakeComment?.({ n: 169, verdict: { state: 'needs-decision', why: ['1 open question'] }, a: sc(), b: sc({ acceptance: 1 }), ice: 8, wrong: [{ claim: 'openJoin is at :2398', correction: 'it is at :2527' }], open: [{ id: 14, question: 'q?', recommended: 'r' }], reused: [{ id: 3, question: 'Who?', answer: 'Any holder' }], prdConflicts: [], held: 12 });
+  assert.match(c, /^<!-- intake:169 -->/); assert.match(c, /\*\*Intake: needs your decision\*\*/);
+  assert.match(c, /D-14/); assert.match(c, /D-3.*Any holder/); assert.match(c, /openJoin is at :2398/); assert.match(c, /priority 8/);
+});
+test('intake.mjs is read-only: the scorers write only their result file, nothing is committed or pushed, only my triage label counts', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /Edit\(\/\$\{dir\}\/\.agent\/intake\.json\)/); assert.match(src, /Edit\(\/\$\{dir\}\/\.agent\/score\.json\)/);
+  assert.match(src, /const SCORER = \{ tools: 'Read,Glob,Grep,Write'/, 'the blind scorer has no shell and no Qodo');
+  assert.doesNotMatch(src, /\['(push|commit)'/, 'never runs git push or git commit');
+  assert.match(src, /labelledByMe\(x\.number, L\.triage\)/); assert.match(src, /x\.user\.login === OWNER/);
+  assert.match(src, /intake\.lock/, 'its own lock, separate from the build lane');
+});
+test('the intake timer runs every 5 minutes from its own copy of the scripts', () => {
+  const t = readFileSync(new URL('../scripts/systemd/qodo-intake.timer', import.meta.url), 'utf8'), s = readFileSync(new URL('../scripts/systemd/qodo-intake.service', import.meta.url), 'utf8');
+  assert.match(t, /OnUnitInactiveSec=5min/); assert.match(s, /intake\/intake\.mjs/);
+});
+// Intake decides and logs (1 Dec): only questions on the must-ask list wait for me. The rest are decided
+// with the recommended answer, logged in the Decisions issue as the factory's, and correctable with /decide.
+test('intake: only must-ask questions wait for me; the rest are decided by the factory and logged', () => {
+  const qs = [{ question: 'Which clock for pacing?', must_ask: null, recommended: 'performance.now()' }, { question: 'How long do fast pings last?', must_ask: 'what users see', recommended: 'latest of open or push' }];
+  const r = lib.splitQuestions?.(qs);
+  assert.deepEqual(r.ask.map((q) => q.question), ['How long do fast pings last?']);
+  assert.deepEqual(r.decide.map((q) => q.question), ['Which clock for pacing?']);
+  assert.deepEqual(lib.splitQuestions([{ question: 'x', must_ask: 'something made up' }]).ask.length, 0, 'only the listed reasons count');
+  assert.ok(lib.MUST_ASK?.includes('message format'));
+});
+test('decisions: the factory\'s own decisions are logged as such and read back', () => {
+  const body = lib.renderDecisions({ answered: [{ id: 9, tickets: [169], question: 'Which clock?', answer: 'performance.now()', how: 'factory' }] });
+  assert.match(body, /\*\*D-9\*\* \(#169\) Which clock\? → \*\*performance\.now\(\)\*\* \(decided by the factory: \/decide to change it\)/);
+  assert.equal(lib.readDecisions(body, [], 'jtbinith').answered[0].how, 'factory');
+});
+// #169's second intake (1 Dec): 9 "wrong" statements were all old line numbers for code that is still
+// there and still does what the ticket says. A line that moved is not a wrong ticket: it never stops a run
+// or sends a ticket back, and the correction is shown.
+test('Wisdom: a statement that holds but at another line is "moved", counted as held, never a stop', () => {
+  const lines = () => ['', 'function openJoin() {', ''];
+  const w = lib.wisdomVerdict({ claims: [{ claim: 'openJoin is at :2398', verdict: 'moved', file: 'web/index.html', line: 2, quote: 'function openJoin() {', note: 'it is at 2527' }] }, lines);
+  assert.equal(w.state, 'proceed'); assert.equal(w.wrong.length, 0); assert.equal(w.moved?.length, 1); assert.equal(w.held.length, 1);
+});
+test('both Wisdom prompts ask for "moved" when only the location is out of date', () => {
+  assert.match(runnerSrc(), /holds\|moved\|wrong\|unverified/);
+  assert.match(readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8'), /holds\|moved\|wrong\|unverified/);
+});
+// #169 (1 Dec): intake marked it ready, then the build lane's own Wisdom check found one more question
+// and stopped it. A ticket that passed intake never stops the build for a design question: the agent
+// decides it and lists it under Assumptions in the PR, where I correct it if needed.
+test('a ticket whose latest intake says ready has passed intake; anyone else\'s comment doesn\'t count', () => {
+  const h = lib.bodyHash('the ticket');
+  const ready = { user: { login: 'jtbinith' }, body: `<!-- intake:169 body:${h} -->\n**Intake: ready for the agent** · priority 18 (ICE)` };
+  const asked = { user: { login: 'jtbinith' }, body: `<!-- intake:169 body:${h} -->\n**Intake: needs your decision** · priority 8 (ICE)` };
+  assert.equal(lib.passedIntake?.([asked, ready], 169, 'jtbinith', 'the ticket'), true);
+  assert.equal(lib.passedIntake([ready, asked], 169, 'jtbinith', 'the ticket'), false, 'the latest intake counts');
+  assert.equal(lib.passedIntake([{ ...ready, user: { login: 'someone' } }], 169, 'jtbinith', 'the ticket'), false);
+  assert.equal(lib.passedIntake([ready], 170, 'jtbinith', 'the ticket'), false);
+});
+test('the build lane hands design questions to the agent for a ticket that passed intake', () => {
+  assert.match(runnerSrc(), /buildWisdomPlan\(\{ passedIntake: passedIntake\(issueComments\(n\), n, OWNER, issue\(n\)\.body\)/);
+});
+// #169 (1 Dec, 12:03): my push of #225, whose commit messages mention #169, added "referenced" events to
+// the ticket during its Wisdom run and stopped it. A mention from elsewhere isn't the agent
+test('the footprint counts the ticket\'s own events, not mentions from commits or other issues', () => {
+  const ev = [{ event: 'labeled' }, { event: 'referenced' }, { event: 'cross-referenced' }, { event: 'mentioned' }, { event: 'subscribed' }, { event: 'commented' }];
+  assert.equal(lib.ownEvents?.(ev).length, 2);
+  assert.match(runnerSrc(), /issueEvents: ownEvents\(issueEvents\(s\.n\)\)\.length/);
 });

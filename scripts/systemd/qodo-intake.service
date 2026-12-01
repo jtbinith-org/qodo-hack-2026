@@ -1,0 +1,14 @@
+[Unit]
+Description=Qodo factory: the intake lane, checks triage tickets before any code (scripts/intake.mjs)
+
+[Service]
+Type=oneshot
+# a pass checks at most 3 tickets, each two read-only agent runs of up to 25 min
+TimeoutStartSec=3h
+WorkingDirectory=%h/qodo-hack-2026
+Environment=PATH=%h/.nvm/versions/node/v25.2.1/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/qodo-agent/env
+# the merged copy from origin/main, as the build lane runs
+ExecStartPre=/usr/bin/git -C %h/qodo-hack-2026 fetch -q origin main
+ExecStartPre=/bin/sh -c 'S=%h/.local/state/qodo-agent && mkdir -p $$S && git -C %h/qodo-hack-2026 archive -o $$S/intake-scripts.tar origin/main scripts && mkdir -p $$S/intake && tar -x -f $$S/intake-scripts.tar -C $$S/intake --strip-components=1'
+ExecStart=%h/.nvm/versions/node/v25.2.1/bin/node %h/.local/state/qodo-agent/intake/intake.mjs

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check triage tickets every 5 minutes (the intake lane)
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+Unit=qodo-intake.service
+
+[Install]
+WantedBy=timers.target

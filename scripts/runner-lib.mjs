@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // Pure helpers for scripts/agent-watch.mjs: no GitHub, git or files, so they can be unit tested
 // (tests/runner-lib.test.mjs).
 
@@ -238,17 +239,20 @@ export function statusChange(last, sha, { state, description }) {
 // investigator run). Its word isn't enough: a claim counts as held or wrong only if its quote is really
 // in the cited file within 3 lines of the cited line (`lines(file)` returns the file's lines, or null).
 // A claim proven wrong stops the run. One it couldn't prove goes on to the agent as an assumption.
-const VERDICTS = new Set(['holds', 'wrong']);
+// moved: the statement holds, only its line number is out of date (the quote proves it at the new line)
+const VERDICTS = new Set(['holds', 'moved', 'wrong']);
 const inRepo = (f) => typeof f === 'string' && f !== '' && !f.startsWith('/') && !f.split(/[\\/]/).includes('..');
 export function wisdomVerdict(result, lines) {
   const claims = result && typeof result === 'object' && Array.isArray(result.claims) ? result.claims.filter((c) => c && typeof c === 'object') : [];
   if (!claims.length) return { state: 'invalid', why: 'the Wisdom check returned no claims, so it checked nothing', held: [], wrong: [], unverified: [] };
-  const out = { held: [], wrong: [], unverified: [] };
+  const out = { held: [], moved: [], wrong: [], minor: [], unverified: [] };
   for (const c of claims) {
     const quote = typeof c.quote === 'string' ? c.quote.trim() : '', line = Number(c.line);
     const text = inRepo(c.file) && Number.isInteger(line) && line > 0 && quote.length >= 8 ? lines(c.file) : null;
     const proven = !!text && text.slice(Math.max(0, line - 4), line + 3).some((l) => l.includes(quote));
-    if (proven && VERDICTS.has(c.verdict)) (c.verdict === 'holds' ? out.held : out.wrong).push(c);
+    // a wrong statement stops only if it matters: the checker says material: false when being wrong
+    // changes nothing about what gets built ("six callers", there are 5: #169, 1 Dec); unsaid counts as material
+    if (proven && VERDICTS.has(c.verdict)) { if (c.verdict === 'wrong') (c.material === false ? out.minor : out.wrong).push(c); else { out.held.push(c); if (c.verdict === 'moved') out.moved.push(c); } }
     else out.unverified.push({ ...c, why: !VERDICTS.has(c.verdict) ? 'not checked' : 'its quote isn\'t at the cited line' });
   }
   return { state: out.wrong.length ? 'stop' : 'proceed', ...out };
@@ -630,3 +634,137 @@ export const keepsFallback = (statuses) => {
   const g = (statuses || []).find((x) => x && x.context === 'qodo-gate');   // newest first, as GitHub lists them
   return !!g && g.state === 'success' && /^Quality gate met by a full local review/.test(g.description || '');
 };
+
+// ---- the intake lane (factory v3, #217) ----
+// A ticket is checked before any code: Codebase Wisdom against main, two independent rubric scorers
+// (scales from SWE-bench Verified, rubric in docs/TESTING.md), the PRD, and the decisions I've already
+// made. The worse scorer counts. Ready only when every line passes and nothing is open.
+const SIZES = ['<15m', '15m-1h', '1-4h', '>4h'];
+// a score that isn't a number 0–3 counts as the worst (Qodo on #225)
+const score = (x) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Math.min(3, Math.max(0, Number(x))) : 3);
+const worse = (a, b, k) => Math.max(score(a?.[k]), score(b?.[k]));
+export function intakeVerdict({ a, b, wrong = [], open = [], prdConflicts = [] }) {
+  const why = [];
+  const clarity = worse(a, b, 'clarity'), acceptance = worse(a, b, 'acceptance');
+  const size = SIZES[Math.max(SIZES.indexOf(a?.size), SIZES.indexOf(b?.size))] || '>4h';
+  if (clarity > 1) why.push(`unclear (clarity ${clarity} of 3)`);
+  if (acceptance > 1) why.push(`acceptance would reject reasonable solutions or can't be tested (${acceptance} of 3)`);
+  if (!(a?.independent && b?.independent)) why.push('not independent: a blocker, a guarded file or another ticket first');
+  if (wrong.length) why.push(`${wrong.length} statement${wrong.length > 1 ? 's' : ''} about the code ${wrong.length > 1 ? 'are' : 'is'} wrong`);
+  if (why.length) return { state: 'not-ready', why, size };
+  if (size === '>4h') return { state: 'split', why: ['too big for one PR (over 4 h)'], size };
+  if (open.length || prdConflicts.length) return { state: 'needs-decision', why: [open.length && `${open.length} open question${open.length > 1 ? 's' : ''}`, prdConflicts.length && `${prdConflicts.length} PRD conflict${prdConflicts.length > 1 ? 's' : ''}`].filter(Boolean), size };
+  return { state: 'ready', why: [], size };
+}
+// ICE: impact 1–3 x confidence 1–3 (ready 3, a decision away 2, else 1) x ease 1–3 (from the size)
+export function iceScore({ impact, verdict, size }) {
+  const confidence = verdict === 'ready' ? 3 : verdict === 'needs-decision' ? 2 : 1;
+  const ease = { '<15m': 3, '15m-1h': 3, '1-4h': 2 }[size] || 1;
+  return Math.max(1, Math.min(3, Number(impact) || 1)) * confidence * ease;
+}
+// What only I decide (1 Dec). Anything else the intake lane decides with its recommended answer, logs
+// in the Decisions issue as the factory's, and I can change with /decide.
+export const MUST_ASK = ['what users see', 'accessibility', 'security or privacy', "heap's security rules", 'data loss', 'hard to undo', 'money or quota', 'message format', 'prd conflict', 'scope or past decisions'];
+export function splitQuestions(qs) {
+  const ask = [], decide = [];
+  for (const q of qs || []) (MUST_ASK.includes(String(q?.must_ask || '').toLowerCase()) ? ask : decide).push(q);
+  return { ask, decide };
+}
+// The Decisions issue: open questions as tick boxes (tick = accept the recommended answer), then the log.
+const tix = (t) => `(${t.map((x) => `#${x}`).join(', ')})`;
+const oneLine = (s) => String(s ?? '').replace(/\s*\n\s*/g, ' ').trim();   // a multiline answer reads back (Qodo on #225)
+export function renderDecisions({ open = [], answered = [] }) {
+  return ['Questions the intake lane found, with a recommended answer each. **Tick a box** to accept it, or comment `/decide D-<n>: <your answer>`. An answer here is never asked for again: the intake lane reuses it, citing its number.', '',
+    '## Open', ...(open.length ? open.map((d) => `- [ ] **D-${d.id}** ${tix(d.tickets)} ${oneLine(d.question)} → Recommended: ${oneLine(d.recommended)}`) : ['None.']), '',
+    '## Decided', ...(answered.length ? answered.map((d) => `- **D-${d.id}** ${tix(d.tickets)} ${oneLine(d.question)} → **${oneLine(d.answer)}**${d.how === 'decided' ? ' (my answer)' : d.how === 'factory' ? ' (decided by the factory: /decide to change it)' : ''}`) : ['None yet.'])].join('\n');
+}
+export function readDecisions(body, comments = [], owner) {
+  const open = [], answered = [];
+  for (const l of String(body || '').split('\n')) {
+    let m = /^- \[( |x|X)\] \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → Recommended: (.*)$/.exec(l);
+    if (m) { const d = { id: +m[2], tickets: (m[3].match(/\d+/g) || []).map(Number), question: m[4] }; (m[1] === ' ' ? open.push({ ...d, recommended: m[5] }) : answered.push({ ...d, answer: m[5], how: 'accepted' })); continue; }
+    m = /^- \*\*D-(\d+)\*\* \(([^)]*)\) (.*?) → \*\*(.*)\*\*( \(my answer\)| \(decided by the factory: \/decide to change it\))?$/.exec(l);
+    if (m) answered.push({ id: +m[1], tickets: (m[2].match(/\d+/g) || []).map(Number), question: m[3], answer: m[4], how: m[5] === ' (my answer)' ? 'decided' : m[5] ? 'factory' : 'accepted' });
+  }
+  // my `/decide D-n: …` comments, oldest first, so the latest wins; nobody else's count
+  for (const c of comments) {
+    if (c.user !== owner) continue;
+    const m = /^\/decide D-(\d+):\s*([\s\S]+)$/.exec(String(c.body || '').trim()); if (!m) continue;
+    const id = +m[1], i = open.findIndex((d) => d.id === id), known = i >= 0 ? open.splice(i, 1)[0] : answered.find((d) => d.id === id);
+    if (!known) continue;
+    const rest = answered.filter((d) => d.id !== id);
+    answered.length = 0; answered.push(...rest, { ...known, answer: oneLine(m[2]), how: 'decided' });
+  }
+  answered.sort((x, y) => x.id - y.id);
+  return { open, answered };
+}
+const LABEL = { ready: 'ready for the agent', 'needs-decision': 'needs your decision', 'not-ready': 'needs a ticket fix', split: 'needs splitting' };
+export function intakeComment({ n, body, verdict, a, b, ice, wrong = [], moved = [], open = [], decided = [], reused = [], prdConflicts = [], held = 0 }) {
+  const row = (k, f = (x) => x) => `| ${k} | ${f(a?.[k])} | ${f(b?.[k])} |`;
+  return [`<!-- intake:${n}${body !== undefined ? ` body:${bodyHash(body)}` : ''} -->`, `**Intake: ${LABEL[verdict.state]}** · priority ${ice} (ICE)${verdict.why.length ? ` · ${verdict.why.join('; ')}` : ''}`, '',
+    '| Rubric | Scorer A | Scorer B |', '|---|---|---|', row('clarity', (x) => `${x} of 3`), row('acceptance', (x) => `${x} of 3`), row('size'), row('independent', (x) => (x ? 'yes' : 'no')), '',
+    `**Codebase Wisdom on main:** ${held} statement${held === 1 ? '' : 's'} held${wrong.length ? `, ${wrong.length} wrong:` : '.'}`, ...wrong.map((w) => `- ${w.claim}${w.correction ? ` → ${w.correction}` : ''}`),
+    ...(moved.length ? ['', `**Small corrections** (line numbers out of date, or details that don't change what gets built; not a problem):`, ...moved.map((m) => `- ${m}`)] : []),
+    ...(open.length ? ['', '**Questions for you** (answer in the Decisions issue):', ...open.map((d) => `- **D-${d.id}** ${d.question} → Recommended: ${d.recommended}`)] : []),
+    ...(prdConflicts.length ? ['', '**PRD conflicts** (always yours to decide):', ...prdConflicts.map((p) => `- ${p.prd}: ${p.why}`)] : []),
+    ...(decided.length ? ['', '**Decided by the factory** (not on the must-ask list; `/decide D-<n>: …` in the Decisions issue to change one):', ...decided.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : []),
+    ...(reused.length ? ['', '**Already decided, reused:**', ...reused.map((d) => `- **D-${d.id}** ${d.question} → ${d.answer}`)] : [])].join('\n');
+}
+
+// Did this ticket's latest intake say ready (#217)? Then the build lane never stops it for a design
+// question: the agent decides and lists it under Assumptions (#169, 1 Dec). Only my intake comments count
+// (the intake lane posts as me); the latest one wins, since a re-check can change the verdict.
+// The ticket as I wrote it, without the factory's Decisions section, hashed: an intake verdict counts
+// only for the body it checked (Qodo on #225)
+export const ownText = (body) => String(body || '').replace(/\n*### Decisions \(from the Decisions issue #\d+\)[\s\S]*?(?=\n### |$)/, '').trim();
+export const bodyHash = (body) => createHash('sha256').update(ownText(body)).digest('hex').slice(0, 12);
+export function passedIntake(comments, n, owner, body) {
+  const mine = (comments || []).filter((c) => c?.user?.login === owner && String(c.body || '').startsWith(`<!-- intake:${n}`));
+  const last = String(mine.at(-1)?.body || '');
+  const checked = /^<!-- intake:\d+ body:([0-9a-f]{12}) -->/.exec(last)?.[1];
+  return /\*\*Intake: ready for the agent\*\*/.test(last) && !!checked && checked === bodyHash(body);
+}
+
+// ---- the intake lane's decision, as one pure function (replayed in tests/intake-replay.test.mjs) ----
+// A: Codebase Wisdom's result (claims, questions, prd, rubric). B: the blind scorer's rubric. log: the
+// Decisions issue. Stops only for: must-ask questions (at most 3: more means the ticket needs more
+// detail), a PRD conflict not yet accepted, a material wrong statement, or a rubric line that fails.
+export const MAX_ASK = 3;
+export function intakeDecide({ A, B, lines, log }) {
+  const w = wisdomVerdict(A, lines);
+  const reused = [], fresh = [];
+  // a Wisdom check that verified nothing can't vouch for the ticket: intake tries it again (Qodo on #225)
+  if (w.state === 'invalid') return { w, open: [], decide: [], reused: [], prdConflicts: [], corrections: [], verdict: { state: 'retry', why: [w.why], size: '>4h' } };
+  const same = (a, b) => String(a || '').trim().toLowerCase().replace(/[?.!\s]+$/, '') === String(b || '').trim().toLowerCase().replace(/[?.!\s]+$/, '');
+  // by its D-number, or the same question asked again without one (Qodo on #225)
+  const reuse = (r, text) => log.answered.find((x) => x.id === Number(/D-(\d+)/.exec(r || '')?.[1])) || (text ? log.answered.find((x) => same(x.question, text)) : undefined);
+  for (const q of designQuestions(A).blocking) { const d = reuse(q.reuse, q.question); if (d) { if (!reused.includes(d)) reused.push(d); } else fresh.push(q); }
+  // a question reaches me only if it names a must-ask reason and the acceptance line it changes
+  const named = fresh.map((q) => (String(q.affects || '').trim() ? q : { ...q, must_ask: null }));
+  const { ask: open, decide } = splitQuestions(named);
+  const prdConflicts = [];
+  // only an answer that accepts the conflict settles it: "No …" means the ticket has to change (Qodo on #225)
+  // A "No" stays tied to its decision: the ticket goes back to be changed, with no new question; a
+  // later Yes on that same decision clears it (Qodo on #225)
+  const rejected = [];
+  for (const c of Array.isArray(A?.prd?.conflicts) ? A.prd.conflicts.filter((c) => c && c.prd) : []) { const d = reuse(c.reuse); if (!d) prdConflicts.push(c); else if (/^\s*no\b/i.test(d.answer)) rejected.push(d); else if (!reused.includes(d)) reused.push(d); }
+  let verdict = intakeVerdict({ a: A?.rubric, b: B, wrong: w.wrong || [], open, prdConflicts });
+  if (rejected.length) verdict = { ...verdict, state: 'not-ready', why: [...(verdict.state === 'not-ready' ? verdict.why : []), ...rejected.map((d) => `D-${d.id}: change the ticket to match the PRD`)] };
+  if (verdict.state === 'needs-decision' && open.length > MAX_ASK) verdict = { ...verdict, state: 'not-ready', why: [`${open.length} questions only I can answer: the ticket needs more detail first`] };
+  const corrections = [...(w.moved || []), ...(w.minor || [])];
+  return { w, open, decide, reused, prdConflicts, corrections, verdict };
+}
+// The build lane's Wisdom check (#217): after intake, it only advises. A material wrong statement still
+// stops the build; a new question or an immaterial correction goes to the agent (#169, 1 Dec).
+export function buildWisdomPlan({ passedIntake, questions, materialWrong }) {
+  if (materialWrong) return 'stop';
+  if (passedIntake) return 'proceed';
+  return questions ? 'ask' : 'proceed';
+}
+// Tickets with a label: GitHub's list can lag just behind a label I set, so those set in this pass are
+// added by number (#169, 1 Dec)
+export const withLabel = (issues, label, justSet = []) => (issues || []).filter((t) => (t.labels || []).some((l) => (l.name || l) === label) || justSet.includes(t.number));
+
+// a ticket's own events: a mention from a commit or another issue anywhere isn't the agent (#169, 1 Dec)
+const MENTIONS = new Set(['referenced', 'cross-referenced', 'mentioned', 'subscribed', 'unsubscribed']);
+export const ownEvents = (events) => (events || []).filter((e) => !MENTIONS.has(e?.event));
