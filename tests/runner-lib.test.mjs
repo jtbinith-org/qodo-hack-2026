@@ -1499,3 +1499,17 @@ test('#231: the retry counts are written whole or not at all (a temp file, then 
   const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
   assert.match(src, /const saveRetries = \(\) => \{ if \(DRY\) return; writeFileSync\(`\$\{RETRIES\}\.tmp`, JSON\.stringify\(retries\)\); renameSync\(`\$\{RETRIES\}\.tmp`, RETRIES\); \}/);
 });
+// One check before any code: intake's (1 Dec). The build lane's own Wisdom check caused 2 of #169's 4 stops
+// and re-ran whenever main had moved since intake; a ticket intake hasn't passed goes back to intake instead.
+test('the build lane runs no Wisdom check of its own: intake is the one check before any code', () => {
+  const src = runnerSrc();
+  assert.doesNotMatch(src, /function wisdomCheck\(/);
+  assert.doesNotMatch(src, /agent\(n, s, 'wisdom'/);
+  for (const f of ['skipBuildWisdom', 'buildWisdomPlan', 'designStopPlan']) assert.equal(lib[f], undefined, `${f} is gone`);
+});
+test('a ready ticket that intake has not passed, or that changed since, goes back to intake before any worktree', () => {
+  const src = runnerSrc(), pickup = src.slice(src.indexOf('const ready = openTickets('));
+  const i = pickup.indexOf('if (!passedIntake(issueComments(n), n, OWNER, t.body))');
+  assert.ok(i > 0 && i < pickup.indexOf('worktree'), 'checked before the worktree');
+  assert.match(pickup.slice(i, i + 400), /setLabels\(n, \[L\.triage\], \[L\.ready\]\)/);
+});
