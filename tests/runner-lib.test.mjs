@@ -1463,4 +1463,21 @@ test('#228 round 2: a mixed local review keeps its disputes, and the push lists 
   assert.doesNotMatch(src, /local\.disputed = lplan\.fix\.length \? \[\] :/);
   assert.match(src, /kind: 'local', head: head\(s\), since: s\.head \|\| s\.base/);
   assert.match(src, /const localDisputed = \(s\.disputed \|\| \[\]\)\.filter\(\(d\) => d\.kind === 'local' && d\.since === \(s\.head \|\| s\.base\)\)/);
+// intake's retry limit (1 Dec; from the parked #229, with Qodo's two findings on it fixed)
+test('intake retries a ticket whose check could not finish at most twice per version of it, title included', () => {
+  const c = {}, v = lib.ticketVersion?.({ title: 'A', body: 'b' });
+  assert.equal(lib.intakeRetry?.(c, 7, v), true);    // 1st retry
+  assert.equal(lib.intakeRetry?.(c, 7, v), true);    // 2nd
+  assert.equal(lib.intakeRetry?.(c, 7, v), false);   // then it waits for me
+  assert.notEqual(lib.ticketVersion?.({ title: 'A fixed', body: 'b' }), v, 'a title edit is a new version');
+  assert.notEqual(lib.ticketVersion?.({ title: 'A', body: 'b2' }), v, 'so is a body edit');
+  assert.equal(lib.intakeRetry?.(c, 8, v), true);
+});
+test('intake skips a ticket that has used its retries and tells me so on the ticket, once', () => {
+  const src = readFileSync(new URL('../scripts/intake.mjs', import.meta.url), 'utf8');
+  assert.match(src, /intake-retries\.json/);
+  assert.match(src, /\(retries\[`\$\{x\.number\}:\$\{ticketVersion\(x\)\}`\] \|\| 0\) <= INTAKE_RETRIES/);
+  const rl = src.slice(src.indexOf('const retryLater = '), src.indexOf('\n};\n', src.indexOf('const retryLater = ')));
+  assert.match(rl, /gh\('issue', 'comment'/);
+  assert.match(rl, /skipped until its title or text changes/);
 });
