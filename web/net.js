@@ -8,6 +8,13 @@ const SUPABASE_URL = 'https://nyvutckalryqakntkluw.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_WWjUYI8jl1F4_yvW43gjmw_D85r44LV'; // public by design
 
 const WINDOW = 2000; // two pushes this close in time can pair (ms)
+// Clock sync (C3, N3, #169). A device that isn't the time keeper pings it on a PING_TICK timer, at
+// the first pace that applies: settling (SETTLE_PINGS pings after the time keeper changes) and a join
+// burst (JOIN_BURST pings when joining starts from calm) every tick, joining every PING_JOIN, calm
+// every PING_CALM. Joining lasts while join mode is open (at most JOIN_MAX after it opened or the
+// latest push), and JOIN_LINGER after it closes or after a push. SAMPLE_MAX clock replies are kept (ms)
+const PING_TICK = 500, SETTLE_PINGS = 20, JOIN_BURST = 4, PING_JOIN = 2000, PING_CALM = 30000;
+const JOIN_LINGER = 10000, JOIN_MAX = 120000, SAMPLE_MAX = 30;
 const LAYOUT_GAP = 1000; // the time keeper answers layout asks at most once in this long (ms)
 // A device that asked for the layout asks again about every ASK_EVERY (jittered, never sooner
 // than LAYOUT_GAP) until the time keeper's layout arrives, at most ASK_TRIES asks in all
@@ -66,6 +73,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   const earlyLayouts = new Map();   // device id -> the latest layout it sent while it wasn't this device's time keeper (#61)
   const earlySigs = new Map();      // id not yet in the room -> { list: setup it sent, bytes, timer } (S1.6)
   const away = new Set();           // linked ids not in the room whose relay frames were passed on marked away
+  // clock pacing (#169), on performance.now(): settle pings still to send, join-burst pings still to send, when
+  // the last ping went, when join mode opened (null while closed), when it closed while joining, this device's
+  // latest push, and the wall() time samples were last cleared: replies to older pings are dropped
+  let settleLeft = 0, burstLeft = 0, lastPing = -Infinity, openedAt = null, closedAt = -Infinity, pushedAt = -Infinity, clearedAt = -Infinity;
 
   function electLeader() {
     const all = Object.entries(s.peers).sort(([a, p], [b, q]) => (p.joinedAt - q.joinedAt) || (a < b ? -1 : 1));
@@ -74,6 +85,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     if (s.leader === id) { s.offset = 0; s.rtt = 0; }
     if (prev !== s.leader) {
       s.samples = [];
+      if (s.leader !== id) settleLeft = SETTLE_PINGS;   // settle with the new time keeper (#169)
       // someone else keeps time: a list this device made while it thought it was alone doesn't count. The list
       // from the host before is kept until the new one's comes, so members aren't sent to the waiting screen. Ask for it
       if (s.leader !== id && prev === id) s.admits = { open: false, ids: [], names: [], no: [] };
@@ -146,9 +158,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   });
   ch.on('broadcast', { event: 'pong' }, ({ payload }) => {
     if (!validPong(payload) || payload.to !== id) return;
+    if (payload.t0 < clearedAt) return;   // a reply to a ping from before a join burst cleared the samples (#169)
     const t2 = wall(), rtt = t2 - payload.t0;
     s.samples.push({ rtt, off: payload.t1 - (payload.t0 + t2) / 2 });
-    if (s.samples.length > 30) s.samples.shift();
+    if (s.samples.length > SAMPLE_MAX) s.samples.shift();
     // trust the quickest round trips: the less time on the wire, the less room for error
     const best = [...s.samples].sort((a, b) => a.rtt - b.rtt).slice(0, 5);
     const offs = best.map((x) => x.off).sort((a, b) => a - b);
@@ -156,12 +169,35 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     s.rtt = best[0].rtt;
     emit('clock');
   });
-  let pings = 0;
+  // joining: join mode open (for at most JOIN_MAX after it opened or the latest push), or within
+  // JOIN_LINGER of closing it or of a push, the latest of these winning
+  const isJoining = (now) => (openedAt !== null && now < Math.max(openedAt, pushedAt) + JOIN_MAX) ||
+    now < closedAt + JOIN_LINGER || now < pushedAt + JOIN_LINGER;
+  // Called just before joining may start (join mode opens or this device pushes). From calm, the clock may be well
+  // off (a phone's page timer can stop while it sleeps), so the samples are cleared and the next JOIN_BURST pings go
+  // every tick: the first fresh reply decides the offset. Until it comes, offset keeps its last value. Settling
+  // already pings every tick with fresh samples, so then nothing changes
+  function startJoining(now) {
+    if (isJoining(now) || settleLeft > 0) return;
+    s.samples = []; clearedAt = wall(); burstLeft = JOIN_BURST;
+  }
+  s.joining = (on) => {
+    const now = performance.now();
+    if (on === (openedAt !== null)) return;   // the same value again changes nothing
+    if (on) { startJoining(now); openedAt = now; return; }
+    if (isJoining(now)) closedAt = now;   // a join screen JOIN_MAX already made calm closes calm
+    openedAt = null;
+  };
+  // Half a tick of slack, so a timer that fires a little early still sends on the tick it was meant for
   const pingTimer = setInterval(() => {
-    if (s.status !== 'live' || !s.leader || s.leader === id) return;
-    if (pings++ > 20 && pings % 4) return; // fast at first, then every 2 s
+    if (left || s.status !== 'live' || !s.leader || s.leader === id) return;
+    const now = performance.now(), joining = isJoining(now);
+    const pace = settleLeft > 0 || (burstLeft > 0 && joining) ? PING_TICK : joining ? PING_JOIN : PING_CALM;
+    if (now - lastPing < pace - PING_TICK / 2) return;
+    lastPing = now;
+    if (settleLeft > 0) settleLeft--; else if (burstLeft > 0) burstLeft--;   // counted only once sent
     send('ping', { from: id, to: s.leader, t0: wall() });
-  }, 500);
+  }, PING_TICK);
 
   // --- orb pushes and joins (decided by the time keeper) ---
   // The time keeper collects a burst of pushes and solves them together once nobody
@@ -336,6 +372,8 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   s.push = (edge, along) => {
     const p = { dev: id, edge, along, t: s.now() };
     latest = p.t;
+    const now = performance.now();
+    startJoining(now); pushedAt = now;   // a push keeps the clock quick for JOIN_LINGER, join mode or not (#169)
     clearTimeout(waits.get(p.t));   // two pushes in the same millisecond share one wait
     waits.set(p.t, later(() => { waits.delete(p.t); emit('nomatch', { dev: id, t: p.t, timedOut: true, latest: p.t === latest }); }, NO_MATCH_AFTER));
     emit('pushed', p);
@@ -368,7 +406,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   }
   s.signal = (to, data) => send('sig', { from: id, to, data });
   // every call that changes the room or sends on its channel does nothing once it is left (#204)
-  for (const k of ['push', 'resize', 'signal', 'unjoin', 'setAdmits', 'pairHello', 'unmove', 'askMove', 'answerMove']) s[k] = whileIn(s[k]);
+  for (const k of ['push', 'resize', 'signal', 'unjoin', 'setAdmits', 'pairHello', 'unmove', 'askMove', 'answerMove', 'joining']) s[k] = whileIn(s[k]);
   s.on = (f) => s.listeners.add(f);   // still adds after leaving, but nothing is emitted then
   // Safe to call twice: only the first call does anything. It always returns normally (#204)
   s.leave = () => {
