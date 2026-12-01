@@ -1016,3 +1016,46 @@ test('scopeCheck writes its proof with scopeProofCommit, not s.head.slice (#206)
   assert.doesNotMatch(body, /s\.head\.slice/, 'no s.head.slice in scopeCheck');
   assert.match(body, /scopeProofCommit\(kind, s, /);
 });
+
+// Factory v3 step 1: my own branches and PRs neither block the factory nor stop a run.
+// Only agent work counts: branches under agent/ and PRs opened from them.
+test('only agent PRs count as open work: my own PRs block neither a new ticket nor a retry', () => {
+  const mine = [{ number: 214, headRefName: 'checkly-invite-monitor' }, { number: 216, headRefName: 'demo-one-photo' }];
+  assert.deepEqual(lib.agentPrs?.(mine), []);
+  assert.deepEqual(lib.agentPrs?.([...mine, { number: 209, headRefName: 'agent/204-a-left-room' }]).map((p) => p.number), [209]);
+});
+test('the footprint names agent branches only: a branch of mine between two readings changes nothing, an agent/ one does', () => {
+  const before = 'aaa\trefs/heads/main\nbbb\trefs/heads/agent/204-a-left-room\n';
+  const names = (out) => lib.agentBranchNames?.(out);
+  assert.ok(typeof names(before) === 'string');
+  assert.equal(names(before + 'ccc\trefs/heads/demo-one-photo\n'), names(before), 'my new branch');
+  assert.equal(names(before.replace('aaa', 'eee')), names(before), 'main moved');
+  assert.notEqual(names(before + 'ddd\trefs/heads/agent/999-made-by-the-agent\n'), names(before), 'a new agent branch');
+});
+test('the footprint watches the newest agent PR, so a PR of mine pushing old ones out of the list changes nothing', () => {
+  const prs = [{ number: 217, headRefName: 'my-docs' }, { number: 209, headRefName: 'agent/204-x' }, { number: 154, headRefName: 'agent/102-y' }];
+  assert.equal(lib.newestAgentPr?.(prs), 209);
+  assert.equal(lib.newestAgentPr?.([{ number: 230, headRefName: 'mine' }, ...prs.slice(0, 2)]), 209, 'an old agent PR fell off the list');
+  assert.equal(lib.newestAgentPr?.([{ number: 231, headRefName: 'agent/999-z' }, ...prs]), 231, 'a new agent PR');
+  assert.equal(lib.newestAgentPr?.([{ number: 5, headRefName: 'x' }]), 0);
+});
+test('the runner uses the agent-only helpers for the footprint and for "is work open"', () => {
+  const src = runnerSrc();
+  const fp = src.match(/const footprint = \(s\) => JSON\.stringify\(\{[\s\S]*?\}\);/)?.[0] || '';
+  assert.match(fp, /agentBranchNames\(/); assert.match(fp, /newestAgentPr\(/);
+  assert.doesNotMatch(src, /ghJson\('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '1'/, 'any open PR still blocks');
+  assert.match(src, /agentPrs\(/);
+});
+// #71's run left a 3.5 GB core dump in the worktree, which stopped the run as an uncommitted change
+test('code the agent writes runs in a container that writes no core dumps', () => {
+  assert.match(runnerSrc(), /docker run [^`]*--ulimit core=0/);
+});
+// #71's retry failed its browser test because the Playwright image was gone and was pulled mid-test
+test('a machine without the browser image is not ready, and says so without paths', () => {
+  const r = lib.machineReady({ localConfig: true, claude: true, image: false });
+  assert.equal(r.ok, false); assert.match(r.why, /browser image/); assert.doesNotMatch(r.why, /\//);
+  assert.equal(lib.machineReady({ localConfig: true, claude: true, image: true }).ok, true);
+});
+test('the runner fetches a missing browser image before any test, rather than mid-test', () => {
+  assert.match(runnerSrc(), /docker', \['image', 'inspect', IMAGE\]/); assert.match(runnerSrc(), /docker', \['pull', IMAGE\]/);
+});
