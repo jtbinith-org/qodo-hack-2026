@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # no token left on the machine (tests/workflow-hardening.test.mjs, from Arnica's finding in #197)
       - name: The machine before any step
         run: |
           node --version; npm --version; head -2 /etc/os-release
