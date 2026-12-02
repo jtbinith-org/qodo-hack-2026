@@ -13,22 +13,22 @@ The numbers in my final post, and where each one comes from. Run `node evidence/
 
 ## The two windows
 - **Before:** 13 to 30 Nov, the last 11 tickets on my old factory (#41, #49, #61, #96, #21, #72, #102, #199, #204, #71, #169).
-- **This run:** 1 Dec 22:13 to 2 Dec 20:35 UTC on the rebuilt factory. 5 tickets: #124, #81, #82, #233 (the fresh ticket) and #235. 4 were built. #235 was ready from 23:06 on 1 Dec but had the lowest priority (9), so it waited behind the others. From 18:00 on 2 Dec I held it so the fresh ticket would go first, and the runner skipped it (the `ignored` lines at 18:36 and 18:42).
-- **Neither window:** 1 Dec 00:00 to 22:13 was the rebuild and its rehearsals on #71 and #169, so those stops are in neither count. #173 went into intake at the start of the run but I dropped it from the run (it needs a design call, D-32 and D-36), so its handback isn't counted either.
+- **This run:** 1 Dec 22:13 to 2 Dec 20:35 UTC on the rebuilt factory. 6 tickets went through intake: #124, #81, #82, #233 (the fresh ticket), #235 and #173. I dropped #173 after intake because it needs design calls (D-32 and D-36, still open), so 5 were in the build lane's queue and 4 were built. #235 was ready from 23:06 on 1 Dec but had the lowest priority (9), so it waited behind the others. At 18:02 on 2 Dec I took its `ready-for-agent` label off so the fresh ticket would go first ([its timeline](https://github.com/jtbinith/qodo-hack-2026/issues/235) shows the unlabel). The runner's `ignored` lines at 18:36 and 18:42 are GitHub's label search still listing #235 during its incident, and the runner skipping it because the label wasn't there.
+- **Neither window:** 1 Dec 00:00 to 22:13 was the rebuild and its rehearsals on #71 and #169, so those stops are in neither count.
 
 ## What `count.mjs` prints
 
 ```
-Before (13–30 Nov, 11 tickets) vs this run (1–2 Dec, 5 tickets through intake, 4 built)
+Before (13–30 Nov, 11 tickets) vs this run (1–2 Dec, 6 tickets through intake, 4 built)
 
-Handbacks to me in all:            49 vs 27
-  ticket questions:                16 in the build lane, after pickup  vs  6 in intake, before pickup (0 in the build lane)
-    per ticket:                    1.45 vs 1.20
+Handbacks to me in all:            49 vs 28
+  ticket questions:                16 in the build lane, after pickup  vs  7 in intake, before pickup (0 in the build lane)
+    per ticket:                    1.45 vs 1.17
   from outside the factory:        5 vs 12
   everything else (inside):        28 vs 9, per ticket picked up 2.55 vs 2.25 (-12%)
 This run's build-lane stops:       outside 12, on-purpose 5, limit 2, mine 2, ticket-question 0
-Design questions asked of me:      35 before (in 11 stops, a re-check could ask one again) vs 7 this run
-This run's 40 logged decisions:    33 marked "decided by the factory", 5 marked "(my answer)", 2 with no marker (I ticked the recommended answer)
+Design questions asked of me:      35 before (in 11 stops, a re-check could ask one again) vs 10 this run (3 still open)
+This run's 46 design questions:   36 decided by the factory, 5 answered by me with /decide, 2 where I ticked its recommended answer, 3 still open
 ```
 
 ## How each is counted
@@ -37,7 +37,7 @@ This run's 40 logged decisions:    33 marked "decided by the factory", 5 marked 
 - **Outside** means the cause wasn't the factory or the code: my credentials, network drops, GitHub errors and GitHub's incident on 2 Dec. Each one is named in `stops.csv`.
 - **Everything else (inside)** is the rest, per ticket picked up into the build lane: 28 ÷ 11 before (every one was picked up, even the two that never got as far as code) and 9 ÷ 4 now. `count.mjs` refuses a category it doesn't know, so a typo can't count as inside.
 - In this run's build lane, **on purpose** means the factory stopped rather than guess: a test that failed only sometimes, a design call that was mine, or a device check that had nothing to check (#240, #258). **Limit** means a limit I set did its job: the 45-minute agent limit and the 5 `/agent retry`s. **Mine** means I caused it.
-- **Design questions asked of me** before are the questions in those Codebase Wisdom stops. All of them came to me, and a re-check could ask one again. This run, they're the answers in #224 for this run's tickets (D-16 onward) that weren't the factory's own, not counting the ones still open. The factory writes a marker on each answer (`renderDecisions` in `scripts/runner-lib.mjs`): "decided by the factory" for its own, "(my answer)" when I wrote one with `/decide` and none when I ticked its recommended answer.
+- **Design questions asked of me** before are the questions in those Codebase Wisdom stops. All of them came to me, and a re-check could ask one again. This run, they're the questions in #224 for this run's 6 intake tickets (D-16 onward) that weren't the factory's own, including the 3 still open. The factory writes a marker on each answer (`renderDecisions` in `scripts/runner-lib.mjs`): "decided by the factory" for its own, "(my answer)" when I wrote one with `/decide` and none when I ticked its recommended answer.
 - **Waiting on me (96.5 h) and machine time (about 16 h)** before the rebuild are my reading of the log on 30 Nov, in `plan-30-nov.md`. They aren't recounted here.
 
 ## Lines worth reading
