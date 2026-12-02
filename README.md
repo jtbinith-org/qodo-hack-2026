@@ -14,10 +14,6 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 
 ## Gallery
 
-A tour of the demo (a pretend second screen, nothing is sent):
-
-https://github.com/user-attachments/assets/df8bf4ca-51b8-4d82-8a66-b32d50b16596
-
 <details>
 <summary>Screenshots: the demo, the map and four joined screens</summary>
 
@@ -112,8 +108,6 @@ flowchart TD
 ```
 
 </details>
-
-https://github.com/user-attachments/assets/b72c9546-8942-4a68-808c-2e712f118174
 
 ### Qodo in the factory
 
