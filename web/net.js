@@ -73,6 +73,11 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   const earlyLayouts = new Map();   // device id -> the latest layout it sent while it wasn't this device's time keeper (#61)
   const earlySigs = new Map();      // id not yet in the room -> { list: setup it sent, bytes, timer } (S1.6)
   const away = new Set();           // linked ids not in the room whose relay frames were passed on marked away
+  // Try again (since): the connection before this one may have marked devices away and gone before
+  // they came back, and peers.js keeps a hold until onReturn (#124). So a retried connection treats
+  // every linked device as away until its own presence first lists it. `seen`: ids it lists now.
+  // A spare onReturn is harmless: peers.js does nothing for a device it holds nothing for
+  const seen = since == null ? null : new Set();
   // clock pacing (#169), on performance.now(): settle pings still to send, join-burst pings still to send, when
   // the last ping went, when join mode opened (null while closed), when it closed while joining, this device's
   // latest push, and the wall() time samples were last cleared: replies to older pings are dropped
@@ -149,6 +154,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
       if (!inRoom(s.peers, from) || from === id) continue;
       clearTimeout(held.timer); earlySigs.delete(from);
       for (const data of held.list) { if (left) return; onSignal(from, data); }   // an onSignal may leave
+    }
+    if (seen) {   // only ids presence lists now, so it never outgrows the room
+      for (const from of seen) if (!inRoom(s.peers, from)) seen.delete(from);
+      for (const from of Object.keys(s.peers)) if (from !== id && !seen.has(from)) { seen.add(from); if (linked(from)) away.add(from); }
     }
     // a linked device whose relay frames were marked away is back: peers.js may use them now
     for (const from of away) { if (left) return; if (inRoom(s.peers, from)) { away.delete(from); onReturn(from); } }   // an onReturn may leave

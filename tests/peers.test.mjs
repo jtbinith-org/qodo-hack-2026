@@ -470,6 +470,40 @@ test('frames from a device that stays away past ABSENT_RELAY_TTL are dropped (re
   assert.deepEqual(p.got, [], 'frames held past ABSENT_RELAY_TTL were used');
 });
 
+// #124: when the hold's ABSENT_RELAY_TTL ran out, the next away frame started a fresh hold, so a
+// device away for longer than ABSENT_RELAY_TTL had its first frames dropped and its later ones
+// used: a gap in the middle of its ordered stream (a print lost, its moves and chunks used)
+test('once a hold has expired, later frames from a device still away are dropped too: no new hold in the same absence', async () => {
+  const p = await pair();
+  const frames = await record(p, messages(p, 4), 4);
+  for (const f of frames.slice(0, 2)) p.a.onSignal('b', f, true);   // b is away
+  await quiet();
+  await tick(ABSENT_RELAY_TTL + 100);                                // its hold expires
+  for (const f of frames.slice(2)) p.a.onSignal('b', f, true);      // b is still away, 5.1 s in
+  await quiet();
+  await tick(1000);
+  p.a.returned('b');                                                 // b is back, 6.1 s in
+  await quiet();
+  assert.deepEqual(p.got.map((m) => m.n), [], 'frames after the expired hold were used, leaving a gap before them');
+});
+
+test('after a device that was away too long is back, a new absence holds its frames again', async () => {
+  const p = await pair();
+  const frames = await record(p, messages(p, 4), 4);
+  p.a.onSignal('b', frames[0], true);
+  await quiet();
+  await tick(ABSENT_RELAY_TTL + 100);   // the first absence outlasts its hold
+  p.a.returned('b');                    // b is back
+  p.a.onSignal('b', frames[1]);         // and its frames are used again
+  await waitFor(() => p.got.length === 1, `a frame from a device that is back was dropped: got ${p.got.length}`);
+  for (const f of frames.slice(2)) p.a.onSignal('b', f, true);   // a new, short absence
+  await quiet();
+  await tick(1000);
+  p.a.returned('b');
+  await waitFor(() => p.got.length === 3, `a new absence after the expired one held nothing: got ${p.got.length} of 3`);
+  assert.deepEqual(p.got.map((m) => m.n), [1, 2, 3]);
+});
+
 test('a presence gap as long as ABSENT_RELAY_TTL loses no paced relay chunks', async () => {
   const p = await pair();
   const n = Math.ceil(ABSENT_RELAY_TTL / RELAY_GAP), cs = 24 * 1024;   // RELAY_CHUNK at the relay's pace

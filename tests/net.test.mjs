@@ -580,6 +580,37 @@ test('no return is announced for a device that sent nothing while away', async (
   assert.deepEqual(A.back, []);
 });
 
+// Qodo's local review of 800e113 (#124): an expired hold now stays in peers.js until onReturn. Try
+// again keeps the same peers.js but makes a new room connection whose `away` set is empty, so a
+// device the old connection marked away got no onReturn from the new one if presence already
+// listed it, and its dead hold dropped the relay frames of every later short absence. A retried
+// connection (since) can't know what the one before it marked away, so it announces each linked
+// device's return the first time its presence lists it.
+test('a room connection made by Try again announces each linked device’s return the first time it sees it (#124)', async () => {
+  const { A } = await sigRoom(['L', 'A'], (from) => from === 'L');
+  delete presence.L; sync(); await settle();                        // L drops out for a moment
+  deliver('A', 'sig', sig('L', 'A', chunk));                        // and A's old connection marks it away
+  await settle();
+  A.leave();                                                        // A loses its connection…
+  const back = [];
+  const A2 = joinRoom({ room: 'r', id: 'A', name: 'a', size: { w: 400, h: 800 }, since: A.joinedAt,
+    onSignal: () => {}, onReturn: (from) => back.push(from), linked: (from) => from === 'L' });   // …and tries again
+  await settle();
+  await arrive('L');                                                // L is back before the new connection hears anything from it
+  assert.deepEqual(back, ['L'], 'the new connection never announced L’s return, so its old hold stays');
+  sync(); await settle();
+  assert.deepEqual(back, ['L'], 'announced again with nothing marked away since');
+  await arrive('N');
+  assert.deepEqual(back, ['L'], 'announced a device this one holds no key for');
+  A2.leave();
+});
+
+test('a first room connection announces no return for a linked device it sees at once (#124)', async () => {
+  const { A } = await sigRoom(['L', 'A'], (from) => from === 'L');
+  sync(); await settle();
+  assert.deepEqual(A.back, [], 'a connection that isn’t a retry announced a return for nothing marked away');
+});
+
 test('a relay chunk from an absent device this one holds no key for is still dropped (S1.6)', async () => {
   const { A } = await sigRoom(['L', 'A'], (from) => from === 'L');
   deliver('A', 'sig', sig('stranger', 'A', chunk));
