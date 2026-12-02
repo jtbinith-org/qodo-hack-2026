@@ -19,6 +19,7 @@ export const LIMITS = {
   sweepGap: 1000,                // ms between sweeps for stale counters when the table is full
   stops: 1000,                   // Stop and take-back markers kept at once
   retryList: 50,                 // devices and pushes a retry may list. A real one lists at most one batch: MAX_BATCH (8) in web/net.js
+  holders: 50,                   // devices a print may list as holding its file (validPrint, and what index.html keeps)
 };
 
 const isStr = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -34,7 +35,7 @@ export function validPrint(m) {
     isInt(m.size, 1, LIMITS.fileBytes) && isInt(m.thumbSize ?? 0, 0, LIMITS.thumbBytes) && isSha(m.sha) &&
     isNum(m.x) && isNum(m.y) && isNum(m.w, 400) && m.w >= 40 && isNum(m.h, 400) && m.h >= 40 &&
     isNum(m.rot, Math.PI) &&
-    Array.isArray(m.holders) && m.holders.length <= 50 && m.holders.every(isDevId) &&
+    Array.isArray(m.holders) && m.holders.length <= LIMITS.holders && m.holders.every(isDevId) &&
     (m.text === undefined || isStr(m.text, 500)) &&   // a link or note carries its plain text (3.4)
     (m.at === undefined || isNum(m.at, 1e15));        // when it was shared, for moments (2B.1)
 }

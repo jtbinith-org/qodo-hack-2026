@@ -17,6 +17,7 @@ const HOLD = 400;                // relay frames held per peer while its key is 
 const HIGH_WATER = 1 << 20;
 const SEND_TIMEOUT = 10000;      // ms a send waits on one device with no progress before giving up (S1.3)
 const DRAIN_CHECK = 1000;        // ms between checks that a full direct buffer is still draining
+const ICE_QUEUE = 50;            // network candidates held per peer until its description arrives
 // The other device drops our setup until its presence lists us (S1.6, web/net.js), so an early
 // offer can be lost. Any key from it (first-time or reply, before or after our offer) means it
 // has seen us: once we have both its key and an offer of ours waiting, that offer is sent once
@@ -152,7 +153,7 @@ export function createPeers({ myId, table, signal, forceRelay = false, present =
       if (data.desc.type === 'offer') { await pc.setLocalDescription(); signal(from, { desc: pc.localDescription.toJSON() }); }
     } else if (data.cand) {
       // too early (no remote description yet): keep it for later instead of losing it
-      if (!pc.remoteDescription) { if (L.pending.length < 50) L.pending.push(data.cand); return; }
+      if (!pc.remoteDescription) { if (L.pending.length < ICE_QUEUE) L.pending.push(data.cand); return; }
       try { await pc.addIceCandidate(data.cand); } catch (e) { if (!L.ignoreOffer) console.warn(e); }
     }
   }

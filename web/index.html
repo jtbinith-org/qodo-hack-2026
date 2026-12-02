@@ -1560,7 +1560,7 @@ function onMessage(from, m, bytes) {
   } else if (m.t === 'have') {           // someone now holds the bytes
     const p = validPidMsg(m) && prints.get(m.pid);
     if (p) confirmSent(from, m.pid);   // something I sent has arrived
-    if (p && !p.holders.includes(from) && p.holders.length < 50) p.holders.push(from);
+    if (p && !p.holders.includes(from) && p.holders.length < LIMITS.holders) p.holders.push(from);
   } else if (m.t === 'need') {           // receiver is missing pieces (null = all): resend them
     if (!validNeed(m)) return;
     const pid = m.fid.startsWith('thumb:') ? m.fid.slice(6) : m.fid;
