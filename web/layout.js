@@ -116,6 +116,46 @@ export function solveLayout(ids, joins, sizes) {
   return { pos, group, residual };
 }
 
+// ---------- where a print comes to rest (F16) ----------
+export const KEEP_ON = 40;       // px of a print's width and of its height that always stay on its screen
+export const SEAM_BUFFER = 24;   // px its centre must be past a shared edge before a dragged print changes screen
+// b: a print's box { x, y, w, h } in its screen's own coordinates; scr: that screen's { w, h }. deck: the sizes
+// [{ w, h }] of every print stacked at b's place, which may differ (a file with no thumbnail, another device's
+// print): each rule holds for every one of them, as they all move together
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+const most = (deck, k) => Math.max(...deck.map((d) => d[k]));
+const kept = (d, k) => Math.min(KEEP_ON, d[k]);
+// at least KEEP_ON px of its width and of its height on the screen (all of it, if it is smaller)
+export function keepOn(b, scr, deck = [b]) {
+  const lo = (k) => Math.max(...deck.map((d) => kept(d, k) - d[k])), hi = (k, s) => s - Math.max(...deck.map((d) => kept(d, k)));
+  return { x: clamp(b.x, lo('w'), hi('w', scr.w)), y: clamp(b.y, lo('h'), hi('h', scr.h)) };
+}
+// fully on the screen; one bigger than the screen shows its top-left corner
+export const fitInside = (b, scr, deck = [b]) => ({ x: Math.max(0, Math.min(b.x, scr.w - most(deck, 'w'))), y: Math.max(0, Math.min(b.y, scr.h - most(deck, 'h'))) });
+export const inView = (b, scr, deck = [b]) => b.x >= 0 && b.y >= 0 && b.x + most(deck, 'w') <= scr.w && b.y + most(deck, 'h') <= scr.h;
+// a screen can take a print only if the print fits on it
+export const canTake = (scr, b, deck = [b]) => !!scr && scr.w >= most(deck, 'w') && scr.h >= most(deck, 'h');
+
+// rects: the screens of my group in world coordinates, { id: { x, y, w, h } }
+const inside = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+// the screen a print belongs to while its centre is at cx, cy: the screen under the centre, but a print only
+// leaves its screen once its centre is `buffer` px past that screen's edge, so it doesn't flick back and forth
+export function stickyAnchor(cur, cx, cy, rects, buffer = 0) {
+  const under = Object.keys(rects).find((k) => inside(rects[k], cx, cy));
+  if (!under || under === cur || !rects[cur]) return under || cur;
+  const r = rects[cur];
+  const out = Math.max(r.x - cx, cx - (r.x + r.w), r.y - cy, cy - (r.y + r.h), 0);
+  return out >= buffer ? under : cur;
+}
+// where a print let go with its box b (world coordinates) on screen `on` comes to rest, in that screen's
+// coordinates: fully on it if it overlaps another screen of the group, otherwise only keeping its 40 px
+export function settle(b, on, rects, deck = [b]) {
+  const r = rects[on], local = { x: b.x - r.x, y: b.y - r.y, w: b.w, h: b.h }, w = most(deck, 'w'), h = most(deck, 'h');
+  const across = Object.keys(rects).some((k) => k !== on &&
+    Math.min(b.x + w, rects[k].x + rects[k].w) > Math.max(b.x, rects[k].x) && Math.min(b.y + h, rects[k].y + rects[k].h) > Math.max(b.y, rects[k].y));
+  return { anchor: on, ...(across ? fitInside : keepOn)(local, r, deck) };
+}
+
 // Bounding box of one group, used as the world's walls for that group.
 export function groupBox(group, pos, sizes, groupId) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

@@ -972,6 +972,7 @@
   <p class="mgroup">View</p>
   <div class="mcard">
     <button type="button" class="item" id="listview"><i class="ic" style="--ic:url(img/ic/list.svg)" aria-hidden="true"></i><span><b>Decks as a list</b><small>Easier with large text or a screen reader</small></span></button>
+    <button type="button" class="item" id="tidy"><i class="ic" style="--ic:url(img/ic/tidy.svg)" aria-hidden="true"></i><span><b>Tidy up</b><small>Bring every photo back onto this screen</small></span></button>
   </div>
   <p class="mgroup">Photos</p>
   <div class="mcard">
@@ -1081,7 +1082,7 @@ import { sendingLine, tookBack, comeBack, fits, memLine } from './edges.js';
 import { deckLabel, deckRow, say, progressStep, SHORTCUTS, keyAction, nextByRect } from './a11y.js';
 import { nameKey, nameTaken, isIn, waitingFor, overLimit, trimAdmits, openFor, rememberOpen, forgetOpen } from './gate.js';
 import { kindOf as itemKind, moments, momentLabel, kindCounts, KINDS } from './moments.js';
-import { solveLayout, addJoins } from './layout.js';
+import { solveLayout, addJoins, keepOn, fitInside, inView, canTake, stickyAnchor, settle, SEAM_BUFFER } from './layout.js';
 import { createPeers as realPeers, SendTimeout } from './peers.js';
 import { prepareFile } from './strip.js';
 import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall.js';
@@ -1360,6 +1361,8 @@ function resize() {
   if (DEMO) demoSize();
   cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   net?.resize(W, H);
+  // my prints stay where they are: the 40 px rule is kept only when a print comes to rest (F16, D-25), and Tidy up
+  // brings back any a smaller window leaves out of view (jtbinith on #243)
 }
 addEventListener('resize', resize); resize();
 
@@ -1393,8 +1396,9 @@ function rehome() {
     p.y = Math.max(0, Math.min(sizes[host].h - p.h, p.y));
   }
 }
-function setWorld(p, x, y) {
-  p.anchor = screenAt(x + p.w / 2, y + p.h / 2) || p.anchor; // re-anchor to the screen under its middle
+// buffer: while dragged, a print changes screen only once its middle is that far past the shared edge (F16)
+function setWorld(p, x, y, buffer = 0) {
+  p.anchor = stickyAnchor(p.anchor, x + p.w / 2, y + p.h / 2, groupRects(), buffer); // re-anchor to the screen under its middle
   const o = layout.pos[p.anchor] || [0, 0];
   p.x = x - o[0]; p.y = y - o[1];
 }
@@ -1499,13 +1503,15 @@ function announce(peer, p) {
 const moving = new Map();   // pid -> { from, t }
 const cutShort = new Set();   // photos removed by their owner while here or arriving, in case Undo brings them back
 const stops = new Set();      // 'device|pid': that device tapped Stop, so what I'm sending it stops
+const MOVING_FOR = 1500;   // ms: a move not followed by another for this long has stopped (its device went quiet)
 function holdNote(from, pids, final) { for (const pid of pids) final ? moving.delete(pid) : moving.set(pid, { from, t: performance.now() }); }
+const movingNow = (pid) => { const h = moving.get(pid); return !!h && performance.now() - h.t <= MOVING_FOR; };   // another device is moving it now
 // who is holding photos near my screen's edges, and where to show each
 function holdingNear() {
   const [mx, my] = meWorld(), out = new Map(), now = performance.now();
   for (const [pid, h] of moving) {
     const p = prints.get(pid);
-    if (!p || now - h.t > 1500 || !visible(p)) { if (!p || now - h.t > 1500) moving.delete(pid); continue; }
+    if (!p || now - h.t > MOVING_FOR || !visible(p)) { if (!p || now - h.t > MOVING_FOR) moving.delete(pid); continue; }
     const [px, py] = world(p);
     const gx = Math.max(mx - (px + p.w), px - (mx + W), 0), gy = Math.max(my - (py + p.h), py - (my + H), 0);
     const over = px < mx + W && px + p.w > mx && py < my + H && py + p.h > my;
@@ -1639,6 +1645,12 @@ function screenAt(x, y) {
   }
   return null;
 }
+// the screens of my group, in world coordinates: { id: { x, y, w, h } }
+function groupRects() {
+  const gid = layout.group[id] || id, out = {};
+  for (const k of Object.keys(sizes)) if ((layout.group[k] || k) === gid) { const [x, y] = layout.pos[k] || [0, 0]; out[k] = { x, y, w: sizes[k].w, h: sizes[k].h }; }
+  return out;
+}
 const onMyScreen = (p) => { const [x, y] = world(p); return screenAt(x + p.w / 2, y + p.h / 2) === id; };
 // who to ask for a photo: someone holding it who is here and let in, else its owner if they are. Never a device
 // that has gone or is blocked: its pieces would be dropped (Qodo on #163)
@@ -1706,18 +1718,26 @@ addEventListener('pointermove', (e) => {
   const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
   if (Math.hypot(dx, dy) > 8) drag.moved = true;
   drag.samples.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (drag.samples.length > 12) drag.samples.shift();
-  setWorld(drag.p, drag.ox + dx, drag.oy + dy);
+  setWorld(drag.p, drag.ox + dx, drag.oy + dy, SEAM_BUFFER);
   for (const q of drag.ps) if (q !== drag.p) { q.anchor = drag.p.anchor; q.x = drag.p.x; q.y = drag.p.y; }
   if (drag.moved) showDropMap(others().length >= 2, e.clientX, e.clientY);   // 3 or more screens: the map comes up (2C.6)
   if (performance.now() - lastSend > 40) { lastSend = performance.now(); sendMove(false); }
 });
-// the browser took the pointer away (a call, a system gesture): the photo is put down where it is
-addEventListener('pointercancel', (e) => {
+// a drag goes back where it started (its deck, for a photo pulled out of one), and the others are told: Esc, and a cut-off drag
+function dragBack() {
+  const { ps, p, ox, oy } = drag; moveAll(ps, p, ox, oy); if (drag.home) Object.assign(p, drag.home);
+  drag = null; showDropMap(false); sendMove(true, { ps, p });
+}
+// the browser took the pointer away (a call, a system gesture) or the canvas lost it: not the person's choice, so
+// the photo goes back, with no Send to… (F16). Only while this pointer's drag is on: pointerup has already ended a
+// normal drop, so the lost capture that follows it does nothing. A drag that hadn't moved stays as it is
+function cancelDrag(e) {
   if (!drag || e.pointerId !== drag.pointer) return;
-  const { ps, p, ox, oy, moved } = drag; drag = null; showDropMap(false);
-  if (!moved) return;
-  const [x, y] = world(p); land(ps, p, { x: ox, y: oy }, [{ x, y }]);
-});
+  if (!drag.moved) { drag = null; showDropMap(false); return; }
+  dragBack();
+}
+addEventListener('pointercancel', cancelDrag);
+cv.addEventListener('lostpointercapture', cancelDrag);   // the canvas's own capture: a photo pulled out of the deck sheet never had it
 addEventListener('pointerup', (e) => {
   if (!drag || e.pointerId !== drag.pointer) return;
   const { ps, p, moved, ox, oy, samples } = drag;
@@ -1734,11 +1754,46 @@ addEventListener('pointerup', (e) => {
 });
 const centreOn = (p) => (pt) => screenAt(pt.x + p.w / 2, pt.y + p.h / 2);
 const moveAll = (ps, p, x, y) => { setWorld(p, x, y); for (const q of ps) if (q !== p) { q.anchor = p.anchor; q.x = p.x; q.y = p.y; } };
-// where a let-go or a glide ends: on a screen it crossed, or, with no screen there, back where it started with Send to… (2A.8)
+const put = (ps, at) => { for (const q of ps) { q.anchor = at.anchor; q.x = at.x; q.y = at.y; } };   // a whole deck, in its screen's coordinates
+// Put the prints which(p) picks at rest where to(p, ps) says for their deck ps ({ anchor, x, y }, or null to leave
+// it), with one final move per deck so every device agrees (F16). A deck's prints can differ in size, so it is
+// placed whole, never by one of them (Qodo on #81). Prints this device or another one is moving right now are
+// theirs: left alone. Returns how many decks moved
+function putBack(which, to) {
+  const decks = new Map();
+  for (const p of prints.values()) {
+    if (held(p) || movingNow(p.pid) || !which(p)) continue;
+    const k = `${p.anchor}|${p.x}|${p.y}`;
+    (decks.get(k) || decks.set(k, []).get(k)).push(p);
+  }
+  let n = 0;
+  for (const ps of decks.values()) {
+    const p = ps[ps.length - 1], at = to(p, ps);
+    if (!at || (at.anchor === p.anchor && at.x === p.x && at.y === p.y)) continue;
+    put(ps, at); sendMove(true, { ps, p }); n++;
+  }
+  return n;
+}
+// Tidy up (F16): every photo of my screen that is out of view, and any whose screen has gone, fully back onto my screen
+function tidyUp() {
+  const scr = { w: W, h: H };
+  putBack((p) => !hiddenOwners.has(p.owner) && !blocked.has(p.owner) && (p.anchor === id || !sizes[p.anchor]),
+    (p, ps) => (p.anchor === id && inView(p, scr, ps) ? null : { anchor: id, ...fitInside(p, scr, ps) }));
+}
+// can this screen take the print (its whole deck ps): my own screen always can, as the 40 px rule keeps it in
+// view there; another screen only if every print fits on it and its device is here and let in (F16)
+const takes = (k, p, ps = [p]) => k === id || (canTake(sizes[k], p, ps) && !!net?.peers[k] && inHeap(k));
+// where a let-go or a glide ends: on a screen it crossed, or, with no screen there (or one that can't take it),
+// back where it started with Send to… (2A.8). It comes to rest fully on its screen if it lies across a shared
+// edge, and otherwise with at least 40 px on it (F16)
 function land(ps, p, from, path) {
   const end = landing(path, centreOn(p));
-  if (!end.on) { moveAll(ps, p, from.x, from.y); sendMove(true, { ps, p }); return openSendTo(ps); }
-  moveAll(ps, p, end.at.x, end.at.y);
+  if (!end.on || !takes(end.on, p, ps)) {
+    moveAll(ps, p, from.x, from.y);
+    if (sizes[p.anchor]) put(ps, { anchor: p.anchor, ...keepOn(p, sizes[p.anchor], ps) });
+    sendMove(true, { ps, p }); return openSendTo(ps);
+  }
+  put(ps, settle({ x: end.at.x, y: end.at.y, w: p.w, h: p.h }, end.on, groupRects(), ps));
   sendMove(true, { ps, p });
   const drop = pidOf();   // this drop, so the receiver's Undo covers just it
   for (const q of ps) broadcast((k) => peers.send(k, { t: 'dropcheck', pid: q.pid, drop }));
@@ -2722,6 +2777,7 @@ function listView(on) {
   try { localStorage.setItem(LIST_KEY, on ? '1' : ''); } catch {}
 }
 $('listview').onclick = () => { const on = $('decklist').hidden; closeMenu(() => listView(on)); };
+$('tidy').onclick = () => { tidyUp(); closeMenu(); };
 try { if (localStorage.getItem(LIST_KEY) === '1') listView(true); } catch {}
 // 6.7: the keyboard
 $('keyslist').replaceChildren(...SHORTCUTS.map(([k, what]) => { const li = document.createElement('li'); li.append(Object.assign(document.createElement('kbd'), { textContent: k }), Object.assign(document.createElement('span'), { textContent: what })); return li; }));
@@ -2734,10 +2790,7 @@ const ESC = { rejoinbox: 'rejoinkeep', blockbox: 'blockno', endbox: 'endno', mov
 const SHEETS = [...OVERLAYS, 'keysbox', 'deckacts', 'previewbox', 'sendbox', 'reviewbox', 'deckbox', 'mapbox', 'arrangebox', 'personbox', 'peoplebox', 'checkbox', 'sharebox', 'textbox', 'invitebox', 'leavebox'];
 const openNow = () => SHEETS.find((k) => $(k) && !$(k).hidden);
 function closeTop() {
-  if (drag) {   // a drag goes back where it started: its deck, for a photo pulled out of one
-    const { ps, p, ox, oy } = drag; moveAll(ps, p, ox, oy); if (drag.home) Object.assign(p, drag.home);
-    drag = null; showDropMap(false); sendMove(true, { ps, p }); return true;
-  }
+  if (drag) { dragBack(); return true; }   // a drag goes back where it started: its deck, for a photo pulled out of one
   if (!$('menubox').hidden) { closeMenu(); return true; }
   if (!$('joinmode').hidden) { closeJoin(); return true; }
   const k = openNow();
