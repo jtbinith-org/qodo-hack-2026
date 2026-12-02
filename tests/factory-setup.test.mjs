@@ -57,3 +57,12 @@ test('a dry run works in its own folder under QODO_STATE, never in the live ~/qo
     assert.match(src, /WORK = DRY \? join\(HOME, 'work'\) : join\(homedir\(\), 'qodo-agent'\)/, f);
   }
 });
+test('Qodo on #263: a dry run refuses a saved ticket whose folder is outside its own state, so a copied live state is never touched', () => {
+  const src = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.match(src, /if \(DRY && s\?\.dir && !s\.dir\.startsWith\(WORK \+ '\/'\)\)/);
+});
+test('Qodo on #263: the installer refuses a checkout or Node path that systemd or sh would split', () => {
+  for (const bad of [{ checkout: '/srv/my checkout', nodeBin: '/usr/bin' }, { checkout: '/srv/heap', nodeBin: '/opt/node 24/bin' }, { checkout: '/srv/100%', nodeBin: '/usr/bin' }, { checkout: "/srv/it's", nodeBin: '/usr/bin' }]) {
+    assert.throws(() => lib.unitFor(unit('qodo-agent.service'), bad), /can't go in a unit file/, JSON.stringify(bad));
+  }
+});
