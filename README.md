@@ -4,7 +4,7 @@
 
 Share photos and videos side by side between phones, tablets and laptops in the same room. heap runs in the browser, with no app and no account: put the screens together and drag a photo across the seam.
 
-[Live site](https://jtbinith.github.io/qodo-hack-2026/heap/site.html) • [Open heap](https://jtbinith.github.io/qodo-hack-2026/heap/) • [Try the demo](https://jtbinith.github.io/qodo-hack-2026/heap/?demo) • [Gallery](#gallery) • [The software factory](#the-software-factory) • [Docs](#docs)
+[Open heap](https://jtbinith.github.io/qodo-hack-2026/heap/) • [Try the demo](https://jtbinith.github.io/qodo-hack-2026/heap/?demo) • [Gallery](#gallery) • [The software factory](#the-software-factory) • [Docs](#docs)
 
 ## Quick Start
 
