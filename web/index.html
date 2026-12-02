@@ -1361,7 +1361,7 @@ function resize() {
   if (DEMO) demoSize();
   cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   net?.resize(W, H);
-  if (net) putBack((p) => (p.anchor === id ? { anchor: id, ...keepOn(p, { w: W, h: H }) } : null));   // mine keep 40 px on my smaller screen (F16)
+  if (net) putBack((p) => p.anchor === id, (p, ps) => ({ anchor: id, ...keepOn(p, { w: W, h: H }, ps) }));   // mine keep 40 px on my smaller screen (F16)
 }
 addEventListener('resize', resize); resize();
 
@@ -1754,39 +1754,45 @@ addEventListener('pointerup', (e) => {
 const centreOn = (p) => (pt) => screenAt(pt.x + p.w / 2, pt.y + p.h / 2);
 const moveAll = (ps, p, x, y) => { setWorld(p, x, y); for (const q of ps) if (q !== p) { q.anchor = p.anchor; q.x = p.x; q.y = p.y; } };
 const put = (ps, at) => { for (const q of ps) { q.anchor = at.anchor; q.x = at.x; q.y = at.y; } };   // a whole deck, in its screen's coordinates
-// Put prints at rest where to(p) says ({ anchor, x, y }, or null to leave it), with one final move per deck so every
-// device agrees (F16). Prints this device or another one is moving right now are theirs: left alone. Returns how many decks moved
-function putBack(to) {
+// Put the prints which(p) picks at rest where to(p, ps) says for their deck ps ({ anchor, x, y }, or null to leave
+// it), with one final move per deck so every device agrees (F16). A deck's prints can differ in size, so it is
+// placed whole, never by one of them (Qodo on #81). Prints this device or another one is moving right now are
+// theirs: left alone. Returns how many decks moved
+function putBack(which, to) {
   const decks = new Map();
   for (const p of prints.values()) {
-    if (held(p) || movingNow(p.pid)) continue;
-    const at = to(p);
-    if (!at || (at.anchor === p.anchor && at.x === p.x && at.y === p.y)) continue;
+    if (held(p) || movingNow(p.pid) || !which(p)) continue;
     const k = `${p.anchor}|${p.x}|${p.y}`;
-    (decks.get(k) || decks.set(k, { at, ps: [] }).get(k)).ps.push(p);
+    (decks.get(k) || decks.set(k, []).get(k)).push(p);
   }
-  for (const { at, ps } of decks.values()) { put(ps, at); sendMove(true, { ps, p: ps[ps.length - 1] }); }
-  return decks.size;
+  let n = 0;
+  for (const ps of decks.values()) {
+    const p = ps[ps.length - 1], at = to(p, ps);
+    if (!at || (at.anchor === p.anchor && at.x === p.x && at.y === p.y)) continue;
+    put(ps, at); sendMove(true, { ps, p }); n++;
+  }
+  return n;
 }
 // Tidy up (F16): every photo of my screen that is out of view, and any whose screen has gone, fully back onto my screen
 function tidyUp() {
   const scr = { w: W, h: H };
-  putBack((p) => (hiddenOwners.has(p.owner) || blocked.has(p.owner) || (p.anchor !== id && sizes[p.anchor]) || (p.anchor === id && inView(p, scr))
-    ? null : { anchor: id, ...fitInside(p, scr) }));
+  putBack((p) => !hiddenOwners.has(p.owner) && !blocked.has(p.owner) && (p.anchor === id || !sizes[p.anchor]),
+    (p, ps) => (p.anchor === id && inView(p, scr, ps) ? null : { anchor: id, ...fitInside(p, scr, ps) }));
 }
-// can this screen take the print: it fits there, and it's mine or a device that is here and let in (F16)
-const takes = (k, p) => canTake(sizes[k], p) && (k === id || (!!net?.peers[k] && inHeap(k)));
+// can this screen take the print (its whole deck ps): my own screen always can, as the 40 px rule keeps it in
+// view there; another screen only if every print fits on it and its device is here and let in (F16)
+const takes = (k, p, ps = [p]) => k === id || (canTake(sizes[k], p, ps) && !!net?.peers[k] && inHeap(k));
 // where a let-go or a glide ends: on a screen it crossed, or, with no screen there (or one that can't take it),
 // back where it started with Send to… (2A.8). It comes to rest fully on its screen if it lies across a shared
 // edge, and otherwise with at least 40 px on it (F16)
 function land(ps, p, from, path) {
   const end = landing(path, centreOn(p));
-  if (!end.on || !takes(end.on, p)) {
+  if (!end.on || !takes(end.on, p, ps)) {
     moveAll(ps, p, from.x, from.y);
-    if (sizes[p.anchor]) put(ps, { anchor: p.anchor, ...keepOn(p, sizes[p.anchor]) });
+    if (sizes[p.anchor]) put(ps, { anchor: p.anchor, ...keepOn(p, sizes[p.anchor], ps) });
     sendMove(true, { ps, p }); return openSendTo(ps);
   }
-  put(ps, settle({ x: end.at.x, y: end.at.y, w: p.w, h: p.h }, end.on, groupRects()));
+  put(ps, settle({ x: end.at.x, y: end.at.y, w: p.w, h: p.h }, end.on, groupRects(), ps));
   sendMove(true, { ps, p });
   const drop = pidOf();   // this drop, so the receiver's Undo covers just it
   for (const q of ps) broadcast((k) => peers.send(k, { t: 'dropcheck', pid: q.pid, drop }));
