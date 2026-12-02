@@ -70,7 +70,12 @@ const notify = (msg) => (DRY ? console.log(`DRY RUN would notify: ${msg}`) : spa
 // every GitHub write and push goes through here, so a dry run can log it instead
 const write = (what, fn, fake) => { if (!DRY) return fn(); console.log(`DRY RUN would ${what}`); return fake; };
 const stateFile = (n) => join(HOME, `${n}.json`);
-const load = (n) => existsSync(stateFile(n)) ? JSON.parse(readFileSync(stateFile(n), 'utf8')) : null;
+const load = (n) => {
+  const s = existsSync(stateFile(n)) ? JSON.parse(readFileSync(stateFile(n), 'utf8')) : null;
+  // a rehearsal on a copied live state must never reach the live ticket's folder (Qodo on #263)
+  if (DRY && s?.dir && !s.dir.startsWith(WORK + '/')) { console.error(`DRY RUN: #${n}'s saved folder ${s.dir} is outside ${WORK}, so a dry run won't touch it. Use an empty QODO_STATE.`); process.exit(2); }
+  return s;
+};
 const save = (n, s) => writeFileSync(stateFile(n), JSON.stringify(s, null, 2));
 const fence = (t) => '```\n' + t.slice(0, 3000) + '\n```';
 
