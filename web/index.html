@@ -1366,8 +1366,10 @@ function resize() {
     const r = afterResize(p, { w: W, h: H }, ps, resized.get(p.pid) || null);
     for (const q of ps) r.was ? resized.set(q.pid, r.was) : resized.delete(q.pid);
     return { anchor: id, x: r.x, y: r.y };
-  });
+  }, (p) => `${p.anchor}|${p.x}|${p.y}|${resizedFrom(p)}`);   // decks a resize pushed to one spot stay apart (#243)
 }
+// where a resize moved my print from, if nothing has moved it since ('' if not)
+const resizedFrom = (p) => { const w = resized.get(p.pid); return w && w.at.x === p.x && w.at.y === p.y ? `${w.from.x}|${w.from.y}` : ''; };
 const resized = new Map();   // pid → where a resize moved my print from and to, so it can go back (afterResize)
 addEventListener('resize', resize); resize();
 
@@ -1763,12 +1765,12 @@ const put = (ps, at) => { for (const q of ps) { q.anchor = at.anchor; q.x = at.x
 // Put the prints which(p) picks at rest where to(p, ps) says for their deck ps ({ anchor, x, y }, or null to leave
 // it), with one final move per deck so every device agrees (F16). A deck's prints can differ in size, so it is
 // placed whole, never by one of them (Qodo on #81). Prints this device or another one is moving right now are
-// theirs: left alone. Returns how many decks moved
-function putBack(which, to) {
+// theirs: left alone. key(p) says which deck a print is in: by default its place. Returns how many decks moved
+function putBack(which, to, key = (p) => `${p.anchor}|${p.x}|${p.y}`) {
   const decks = new Map();
   for (const p of prints.values()) {
     if (held(p) || movingNow(p.pid) || !which(p)) continue;
-    const k = `${p.anchor}|${p.x}|${p.y}`;
+    const k = key(p);
     (decks.get(k) || decks.set(k, []).get(k)).push(p);
   }
   let n = 0;
