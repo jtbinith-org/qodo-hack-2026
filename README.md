@@ -43,6 +43,7 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 
 - The room server is Supabase Realtime (`web/net.js`): who is in the heap, the shared clock and which screens are joined.
 - Photos and files go device to device over WebRTC (`web/peers.js`). When a network blocks that, they go through the room server sealed end to end with ECDH P-256, HKDF and AES-256-GCM (`web/seal.js`).
+- Two devices can compare four check words made from both public keys, so a room server that swapped the keys would show different words (`web/seal.js`).
 - Everything received from another device is checked before it is used (`web/check.js`), and a file is kept only if it matches its fingerprint.
 - `web/layout.js` works out where each screen sits on the shared table. `web/strip.js` removes details from JPEG photos.
 
@@ -177,10 +178,11 @@ npm run test:browsers:live  # the same browser tests against the real room serve
 - [Threat model](docs/THREAT-MODEL.md): how it could be attacked
 - [Testing](docs/TESTING.md): how it's tested
 - Coding-agent instructions: [AGENTS.md](AGENTS.md)
+- Evidence: [the proof run](evidence/proof-run/README.md) behind my final post's numbers, and [the fresh setup log](evidence/fresh-setup/log.md)
 
 Built for the [Qodo hackathon](https://hackathon.qodo.ai). This repo started as a different project (Polywogs); its history is kept.
 
-Uses [supabase-js](https://github.com/supabase/supabase-js), [exifr](https://github.com/MikeKovarik/exifr) and [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT), in `web/vendor/`.
+Uses [supabase-js](https://github.com/supabase/supabase-js), [exifr](https://github.com/MikeKovarik/exifr), [hash-wasm](https://github.com/Daninet/hash-wasm) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), in `web/vendor/`, [three.js](https://github.com/mrdoob/three.js) (MIT) for the home page's 3D scenes, in `web/scenes/vendor/`, and the Schibsted Grotesk and Anton fonts, in `web/vendor/fonts/` with their licences.
 
 ## License
 
