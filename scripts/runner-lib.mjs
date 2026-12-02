@@ -343,20 +343,25 @@ export const retryRestarts = (s, headSha) => !!s?.base && !s.head && headSha ===
 // nothing High or Medium is open on the head, and CI's required check passed. Anything else stays
 // incomplete. Returns the verdict to use instead ({ ok, g }).
 export const LOCAL_ONLY_REASON = 'Qodo could not verify all local findings on this PR.';
+const TIP_END = 'qodo-daily-tip:end -->';
 export function acceptLocalOnly({ read, head, review, ciOk }) {
+  // only a full commit can be matched: with no head, an empty read and comment would agree (#268)
+  if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) return { ok: false, why: 'no head commit to check' };
   const r = read?.review_session;
   if (!r || r.commit_sha !== head || r.status !== 'completed' || r.review_complete !== false) return { ok: false, why: 'not an incomplete finished review of the head' };
   if (!review || review.reviewed !== head) return { ok: false, why: "Qodo's review comment isn't for this head" };
   // the comment must be newer than this review run, so an older run's text can't stand in (Qodo on #117);
   // a run with no start time can't be dated, so it's never accepted (blind review on #117)
   if (!r.started_at || !(review.at >= Date.parse(r.started_at))) return { ok: false, why: "Qodo's review comment isn't newer than this review run" };
-  // Qodo's notice section (after its daily tip, before the commit marker) must hold exactly the
-  // local-findings line and nothing else: any other notice, however phrased, or a different layout,
-  // keeps the review incomplete (blind review on #117)
-  const tip = (review.body || '').lastIndexOf('qodo-daily-tip:end -->');
-  const after = tip < 0 ? null : review.body.slice(tip + 'qodo-daily-tip:end -->'.length);
-  const notice = after === null ? null : decodeEntities(after.slice(0, after.indexOf('<!--') < 0 ? after.length : after.indexOf('<!--')).replace(/<[^>]+>/g, '\n'))
+  // Qodo's notice section (after its daily tip, up to the head's own commit marker) must hold exactly
+  // the local-findings line and nothing else: any other notice, however phrased, anything behind an
+  // HTML comment, or a different layout keeps the review incomplete (blind review on #117, #268)
+  const body = String(review.body || ''), tip = body.lastIndexOf(TIP_END);
+  const after = tip < 0 ? '' : body.slice(tip + TIP_END.length), open = after.indexOf('<!--');
+  const marker = /^<!--\s*https:\/\/github\.com\/\S+?\/commit\/([0-9a-f]{40})\s*-->/.exec(open < 0 ? '' : after.slice(open))?.[1];
+  const notice = tip < 0 || marker !== head ? null : decodeEntities(after.slice(0, open).replace(/<[^>]+>/g, '\n'))
     .split('\n').map((l) => l.trim()).filter(Boolean);
+  if (tip >= 0 && marker !== head) return { ok: false, why: "Qodo's notice section doesn't end at this head's commit marker" };
   if (!notice || notice.length !== 1 || notice[0] !== LOCAL_ONLY_REASON) return { ok: false, why: notice?.length ? `Qodo's notice says: ${notice.join(' ')}` : "Qodo didn't say the local findings were the reason" };
   if (ciOk === 'pending') return { ok: false, wait: true, why: "CI's npm test is still running on the head" };   // wait for it (Qodo on #117)
   if (ciOk !== true) return { ok: false, why: "CI's npm test hasn't passed on the head" };
