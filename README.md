@@ -57,7 +57,7 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 
 ## Privacy
 
-heap has no analytics or tracking. The room server (Supabase) sees each device's name, the heap code, who is in which heap and when and sealed bytes when a transfer goes through it. It never sees a photo in readable form and nothing is stored on a server.
+heap has no analytics or tracking. The room server (Supabase) sees each device's name, the heap code, who is in which heap and when. It also sees sealed bytes when a transfer goes through it. It never sees a photo in readable form and nothing is stored on a server.
 
 ## The software factory
 
