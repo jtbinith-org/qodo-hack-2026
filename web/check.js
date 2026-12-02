@@ -39,6 +39,12 @@ export function validPrint(m) {
     (m.at === undefined || isNum(m.at, 1e15));        // when it was shared, for moments (2B.1)
 }
 
+// Who may announce a print (C10, C13): its owner, or, once the owner has left the heap, a device that lists
+// itself as holding the file. That is the rule the catch-up uses to choose who announces, so nobody else
+// can claim a print is someone else's (T-S9). here(k) says whether device k is still in the heap
+export const printFrom = (m, from, here) => !!m && isDevId(from) &&
+  (m.owner === from || (!here(m.owner) && Array.isArray(m.holders) && m.holders.includes(from)));
+
 export const validMove = (m) => !!m && isPid(m.pid) && isDevId(m.anchor) && isNum(m.x) && isNum(m.y);
 // a whole deck moving: one message with its photos (wireframe 2A.6)
 export const validMoves = (m) => !!m && Array.isArray(m.pids) && m.pids.length > 0 && m.pids.length <= LIMITS.prints && m.pids.every(isPid) &&

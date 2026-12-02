@@ -99,7 +99,7 @@ Every message from another device is checked in `web/check.js` (or `net.js` for 
 **Device messages** (direct link or sealed relay)
 | Message | Carries | Accepted from | Check |
 |---|---|---|---|
-| `print` | a shared item's name, type, size, SHA-256, place. Planned: whether it is for the joined group or everyone (F11, F12), a signature (S2) and, later, piece hashes (R1) | Any device | `validPrint` |
+| `print` | a shared item's name, type, size, SHA-256, place. Planned: whether it is for the joined group or everyone (F11, F12), a signature (S2) and, later, piece hashes (R1) | Its owner, or a holder once the owner has left (C13) | `validPrint`, `printFrom` |
 | `move` | a print's new place | Any device | `validMove` |
 | `want` | a request for a file | Any device. Planned: only devices it was shared with (S10) | `validPidMsg`, then only for a file we hold, at most `LIMITS.wholeSends` (3) whole sends per device per file in any `LIMITS.wholeWindow` (60 s) (S1.5) |
 | `have` | "I now hold this file" | Any device | `validPidMsg` |

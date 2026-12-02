@@ -1089,7 +1089,7 @@ import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall
 import { pickRoom, inviteLink, cleanUrl, watchJoin, ROOM_KEY } from './invite.js';
 import { isDemo, keepStorage, createDemoWire, createDemoNet, createDevice, addDemoExif, panelLines, brokenSince, whenReady, slidePath, phoneBox, BANNER, SAM, DEMO_ROOM, PHOTOS, STEPS } from './demo.js';
 import { isJpeg } from './strip.js';
-import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
+import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, printFrom, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -1537,7 +1537,7 @@ function expect(fid, from, size) {
 }
 function onMessage(from, m, bytes) {
   if (m.t === 'print') {
-    if (prints.has(m.pid) || prints.size >= LIMITS.prints || !validPrint(m) || refused(m.name, m.type)) return;   // a program is refused here too
+    if (prints.has(m.pid) || prints.size >= LIMITS.prints || !validPrint(m) || !printFrom(m, from, (k) => inRoom(net.peers, k)) || refused(m.name, m.type)) return;   // only from its owner, or a holder once the owner has left, as the catch-up announces (T-S9). A program is refused here too
     const { t, thumbSize, ...meta } = m;
     if (meta.text !== undefined) meta.text = cleanText(meta.text);   // plain text only (3.4)
     prints.set(m.pid, { ...meta, img: null, thumb: null });

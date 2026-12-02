@@ -61,7 +61,7 @@ test('7, 15: a photo is asked for only from a device that is here and let in', (
 test('8: programs are refused when they arrive too, and more kinds of them', () => {
   for (const n of ['a.command', 'a.url', 'a.desktop', 'a.iso', 'a.chm', 'a.msix', 'a.appimage', 'a.shtml', 'a.mht', 'a.svgz', 'a.docm', 'a.xlsm', 'a.pptm']) assert.ok(refused(n, ''), n);
   for (const n of ['photo.jpg', 'clip.mp4', 'notes.txt', 'report.pdf', 'sheet.xlsx']) assert.ok(!refused(n, ''), n);
-  assert.match(html, /m\.t === 'print'\) \{\s*if \(prints\.has\(m\.pid\) \|\| prints\.size >= LIMITS\.prints \|\| !validPrint\(m\) \|\| refused\(m\.name, m\.type\)\) return;/);
+  assert.match(html, /m\.t === 'print'\) \{\s*if \(prints\.has\(m\.pid\) \|\| prints\.size >= LIMITS\.prints \|\| !validPrint\(m\) \|\| !printFrom\(m, from, \(k\) => inRoom\(net\.peers, k\)\) \|\| refused\(m\.name, m\.type\)\) return;/);   // and only from its owner or a holder (#265)
 });
 
 test('9: hiding someone unpicks their photos', () => {
