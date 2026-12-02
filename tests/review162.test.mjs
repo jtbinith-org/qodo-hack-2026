@@ -30,7 +30,10 @@ test('4, 6: a drop on the map sends like Send to: only what this device has, and
 });
 
 test('5: a cancelled drag puts the drop map away', () => {
-  assert.match(html, /addEventListener\('pointercancel', \(e\) => \{[\s\S]{0,120}showDropMap\(false\)/);
+  // F16 (#81): pointercancel and a lost capture share cancelDrag; a moved drag goes back through dragBack, as Esc does
+  assert.match(html, /addEventListener\('pointercancel', cancelDrag\)/);
+  assert.match(html, /function cancelDrag\(e\) \{[\s\S]{0,120}if \(!drag\.moved\) \{ drag = null; showDropMap\(false\); return; \}\s*dragBack\(\);/);
+  assert.match(html, /function dragBack\(\) \{[\s\S]{0,160}showDropMap\(false\)/);
 });
 
 test('7: nothing is taken from a device that is not let in, and a waiting device sends nothing', () => {
