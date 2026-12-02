@@ -47,7 +47,7 @@ const LIMITS = {
   commandMin: 5,            // one gh or git command
 };
 const REPO = 'jtbinith/qodo-hack-2026', OWNER = 'jtbinith', QODO = 'qodo-code-review[bot]';
-const MAIN = join(homedir(), 'qodo-hack-2026');
+const MAIN = process.env.QODO_MAIN || join(homedir(), 'qodo-hack-2026');
 // QODO_STATE points a rehearsal at a copy of the state. QODO_DRY_RUN=1 logs every GitHub write and
 // push instead of doing it, and stops before any agent run or wait: the runner rehearsed, read-only.
 const HOME = process.env.QODO_STATE || join(homedir(), '.local/state/qodo-agent'), WORK = join(homedir(), 'qodo-agent');

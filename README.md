@@ -121,25 +121,39 @@ flowchart TD
 
 Before the first run, once per machine:
 
-- Linux with user systemd, and Docker running.
-- Node.js. The unit files expect it at `~/.nvm/versions/node/v25.2.1` and the checkout at `~/qodo-hack-2026`. To use other paths, change `WorkingDirectory`, `PATH` and `ExecStart` in `scripts/systemd/*.service`.
-- Logged-in `gh`, `claude` and `qodo` CLIs. `claude` needs whatever credentials it normally uses (here, an AWS credential command in `~/.claude/settings.json`).
-- `~/.config/qodo-agent/env` with a `PATH=` line that includes where `gh`, `claude`, `qodo` and `docker` are installed. The services read it.
-- On GitHub: write access to the repo, Qodo installed on it and a ruleset on `main` that requires the `npm test` and `qodo-gate` checks.
+- Linux with user systemd, and Docker running (the agent's code runs in a throwaway container).
+- Node.js 24 or newer (CI uses 24, my laptop 25). Any install works: the installer below uses the `node` you run it with.
+- Logged-in CLIs. Check each one:
+  - `gh auth status`
+  - `claude -p "say ok"` (it needs whatever credentials it normally uses, here an AWS credential command in `~/.claude/settings.json`)
+  - `qodo whoami`
+- `~/.config/qodo-agent/env` with one line, `PATH=…`, listing the folders of `gh`, `claude`, `qodo` and `docker` (systemd doesn't read your shell's PATH). Optional: `~/.config/qodo-agent/local.json` with `settingsKeys`, `denyDirs` and `passEnv`, the extra settings keys, folders to hide and environment variables to pass to the agent.
+- On GitHub: write access to `jtbinith/qodo-hack-2026` (the factory's repo name is fixed in `scripts/agent-watch.mjs` and `scripts/intake.mjs`), Qodo installed on it and a ruleset on `main` that requires the `npm test` and `qodo-gate` checks. The labels and the Decisions issue (#224) are already there.
 
-`npm test` and the browser download work on a clean machine: the "Fresh setup from the README" workflow in Actions runs the commands below on a new GitHub machine.
+`npm test` and the browser download work on a clean machine: the "Fresh setup from the README" workflow in Actions runs the first three commands on a new GitHub machine. On a bare Linux machine, use `npx playwright install --with-deps chromium` to get the system libraries too.
 
 ```sh
 npm install
 npx playwright install chromium
-npm test                       # unit tests, then the browser tests against a local room-server stand-in
-for u in qodo-agent qodo-intake; do
-  systemctl --user link "$PWD/scripts/systemd/$u.service" "$PWD/scripts/systemd/$u.timer"
-  systemctl --user enable --now "$u.timer"
-done
+npm test                                 # unit tests, then the browser tests against a local room-server stand-in
+node scripts/systemd/install.mjs         # writes the units with this folder and this node to ~/.config/systemd/user
+systemctl --user daemon-reload
+systemctl --user enable --now qodo-agent.timer qodo-intake.timer
 ```
 
-Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`. `QODO_DRY_RUN=1` logs every GitHub write instead of making it. Set `QODO_STATE` to an empty folder too, so a dry run doesn't share the live factory's state.
+The committed units in `scripts/systemd/` keep my laptop's paths (`~/qodo-hack-2026`, nvm's Node v25.2.1); the installer writes copies with yours and tells the scripts where the checkout is (`QODO_MAIN`). Each tick runs the scripts as merged on `origin/main`, unpacked into `~/.local/state/qodo-agent`, not your working tree, so a local edit to `scripts/` changes nothing until it's merged.
+
+Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`.
+
+To rehearse without touching GitHub, give a dry run its own state folder (both scripts refuse a dry run without one). It prints every GitHub write it would make, and how many tickets wait for intake, to the terminal:
+
+```sh
+mkdir -p /tmp/qodo-rehearsal
+QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/intake.mjs
+QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/agent-watch.mjs
+```
+
+A dry run still uses `~/qodo-agent` as its work folder, so don't run one on a machine whose factory is mid-build. My board sync (`qodo-board.timer`) isn't part of the factory and isn't in the repo.
 
 ### Still manual
 
