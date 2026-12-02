@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## What this is
-A website for sharing photos between any devices in the same room: phones, tablets and laptops. Devices join a room, push orbs to join their screens into one shared space (join strips are planned to replace the orbs: C15, #68) and drag photos across. Files go device to device over WebRTC. When the network blocks that, they go through the room server (Supabase Realtime) end-to-end encrypted.
+A website for sharing photos between any devices in the same room: phones, tablets and laptops. Devices join a room. Each person taps the edge of their screen that faces the next one to join the screens into one shared space. Then they drag photos across. Files go device to device over WebRTC. When the network blocks that, they go through the room server (Supabase Realtime) end-to-end encrypted.
 
 Every device in a room is a stranger: anyone with the room code can send anything. The code is written for that.
 
@@ -34,12 +34,13 @@ npx playwright install chromium
 npm run serve        # http://127.0.0.1:5199/ (local only)
 ```
 
-To let the factory pick up tickets (Linux, user systemd):
+To let the factory pick up tickets (Linux, user systemd), see "Run the factory" in `README.md`. In short:
 ```sh
-systemctl --user link ~/qodo-hack-2026/scripts/systemd/qodo-agent.service ~/qodo-hack-2026/scripts/systemd/qodo-agent.timer
-systemctl --user enable --now qodo-agent.timer
+node scripts/systemd/install.mjs
+systemctl --user daemon-reload
+systemctl --user enable --now qodo-agent.timer qodo-intake.timer
 ```
-Then label a ticket `ready-for-agent`. Progress is in `~/.local/state/qodo-agent/events.log`.
+Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`.
 
 ## Verify
 ```sh
@@ -120,7 +121,7 @@ Anything a run finds outside its ticket (a finding the scope check defers, `npm 
 
 ## Known gaps
 These are known. Don't flag them as new findings. Do flag any change that makes them worse.
-- The room server could swap public keys during key exchange. There is no check both people can compare yet.
-- Anyone with the room code can join the room. The host can't confirm who is in it yet.
+- The room server could swap public keys during key exchange. The four check words (S3) catch it, but only when two people compare them, and comparing is optional.
+- Anyone with the room code can join the room unless the host approves each device (S4). Device ids aren't tied to keys yet (S2).
 - Files from other devices aren't checked for what they contain, only for size and fingerprint. A file could be harmful.
 - HEIC, PNG, WebP and video are sent with their details. The sender sees "details not removed" (S17).

@@ -144,12 +144,14 @@ systemctl --user enable --now qodo-agent.timer qodo-intake.timer
 
 The committed units in `scripts/systemd/` keep my laptop's paths (`~/qodo-hack-2026`, nvm's Node v25.2.1); the installer writes copies with yours and tells the scripts where the checkout is (`QODO_MAIN`). Each tick runs the scripts as merged on `origin/main`, unpacked into `~/.local/state/qodo-agent`, not your working tree, so a local edit to `scripts/` changes nothing until it's merged.
 
+The installer accepts a folder whose path has only letters, digits and `. _ / + @ -`, because systemd and `sh` would split anything else. It's one factory per user: the state, work folder and timers live in your home folder. The scripts call `qodo` at `~/.local/bin/qodo`; set `QODO_BIN` in `~/.config/qodo-agent/env` if yours is elsewhere.
+
 Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`.
 
-To rehearse without touching GitHub, give a dry run its own state folder (both scripts refuse a dry run without one). It prints every GitHub write it would make and how many tickets wait for intake, to the terminal:
+To rehearse without touching GitHub, give a dry run its own state folder (both scripts refuse a dry run without one). It prints every GitHub write it would make and how many tickets wait for intake to the terminal. The build lane's dry run prints nothing when it has no work:
 
 ```sh
-mkdir -p /tmp/qodo-rehearsal
+mkdir -m 700 /tmp/qodo-rehearsal     # private: it gets a copy of some of your Claude settings
 QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/intake.mjs
 QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/agent-watch.mjs
 ```
