@@ -130,6 +130,15 @@ export function keepOn(b, scr, deck = [b]) {
   const lo = (k) => Math.max(...deck.map((d) => kept(d, k) - d[k])), hi = (k, s) => s - Math.max(...deck.map((d) => kept(d, k)));
   return { x: clamp(b.x, lo('w'), hi('w', scr.w)), y: clamp(b.y, lo('h'), hi('h', scr.h)) };
 }
+// where a print of mine rests after my screen changes size: keeping its 40 px, and, if an earlier resize moved it
+// and nothing has moved it since, as near as it can get to where it was before, so a keyboard or address bar
+// showing for a moment doesn't move it for good (Qodo on #81). was: what the last call said to remember
+// ({ from, at }) or null. Returns { x, y, was }, was being null once nothing needs remembering
+export function afterResize(b, scr, deck = [b], was = null) {
+  const from = was && was.at.x === b.x && was.at.y === b.y ? was.from : { x: b.x, y: b.y };
+  const at = keepOn(from, scr, deck);
+  return { ...at, was: at.x === from.x && at.y === from.y ? null : { from, at } };
+}
 // fully on the screen; one bigger than the screen shows its top-left corner
 export const fitInside = (b, scr, deck = [b]) => ({ x: Math.max(0, Math.min(b.x, scr.w - most(deck, 'w'))), y: Math.max(0, Math.min(b.y, scr.h - most(deck, 'h'))) });
 export const inView = (b, scr, deck = [b]) => b.x >= 0 && b.y >= 0 && b.x + most(deck, 'w') <= scr.w && b.y + most(deck, 'h') <= scr.h;

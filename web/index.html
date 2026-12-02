@@ -1082,7 +1082,7 @@ import { sendingLine, tookBack, comeBack, fits, memLine } from './edges.js';
 import { deckLabel, deckRow, say, progressStep, SHORTCUTS, keyAction, nextByRect } from './a11y.js';
 import { nameKey, nameTaken, isIn, waitingFor, overLimit, trimAdmits, openFor, rememberOpen, forgetOpen } from './gate.js';
 import { kindOf as itemKind, moments, momentLabel, kindCounts, KINDS } from './moments.js';
-import { solveLayout, addJoins, keepOn, fitInside, inView, canTake, stickyAnchor, settle, SEAM_BUFFER } from './layout.js';
+import { solveLayout, addJoins, keepOn, afterResize, fitInside, inView, canTake, stickyAnchor, settle, SEAM_BUFFER } from './layout.js';
 import { createPeers as realPeers, SendTimeout } from './peers.js';
 import { prepareFile } from './strip.js';
 import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall.js';
@@ -1361,8 +1361,14 @@ function resize() {
   if (DEMO) demoSize();
   cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   net?.resize(W, H);
-  if (net) putBack((p) => p.anchor === id, (p, ps) => ({ anchor: id, ...keepOn(p, { w: W, h: H }, ps) }));   // mine keep 40 px on my smaller screen (F16)
+  // mine keep 40 px on my smaller screen (F16), and go back where they were when it grows again (Qodo on #81)
+  if (net) putBack((p) => p.anchor === id, (p, ps) => {
+    const r = afterResize(p, { w: W, h: H }, ps, resized.get(p.pid) || null);
+    for (const q of ps) r.was ? resized.set(q.pid, r.was) : resized.delete(q.pid);
+    return { anchor: id, x: r.x, y: r.y };
+  });
 }
+const resized = new Map();   // pid → where a resize moved my print from and to, so it can go back (afterResize)
 addEventListener('resize', resize); resize();
 
 // ---------- prints ----------
