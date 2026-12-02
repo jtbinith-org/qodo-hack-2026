@@ -31,9 +31,12 @@ if (badCat) { console.error(`stops.csv: unknown category "${badCat.cat}" for ${b
 const count = (win, cat) => csv.filter((r) => r.win === win && (!cat || r.cat === cat)).length;
 
 // decisions-224.md: a copy of the Decisions issue (#224) as it was after the run
-const decisions = [...read('decisions-224.md').matchAll(/^- (?:\[ \] )?\*\*D-(\d+)\*\* \(([^)]*)\)(.*)$/gm)]
+const dLines = read('decisions-224.md').split('\n').filter((l) => /\*\*D-\d+\*\*/.test(l)).length;   // every decision line must parse (Qodo on #264)
+const decisions = [...read('decisions-224.md').matchAll(/^- (?:\[[ xX]\] )?\*\*D-(\d+)\*\* \(([^)]*)\)(.*)$/gm)]
   .map(([, d, t, rest]) => ({ d: Number(d), tickets: t.match(/\d+/g).map(Number), open: rest.includes('→ Recommended'), mine: rest.includes('(my answer)'), factory: rest.includes('decided by the factory') }))
   .filter((x) => x.tickets.some((n) => INTAKE_TICKETS.includes(n)) && x.d >= 16);
+const parsed = [...read('decisions-224.md').matchAll(/^- (?:\[[ xX]\] )?\*\*D-(\d+)\*\*/gm)].length;
+if (parsed !== dLines) { console.error(`decisions-224.md: ${dLines - parsed} decision line(s) in a shape count.mjs can't read`); process.exit(1); }
 
 // intake's handbacks (not-ready or needs-decision) for this run's tickets: the same kind of event as the
 // old build lane's Codebase Wisdom stops, a ticket sent back to me, but now before pickup (Qodo on #262)
