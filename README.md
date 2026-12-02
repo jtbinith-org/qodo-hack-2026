@@ -4,7 +4,7 @@ Share photos and videos between any devices in the same room, in the browser. No
 
 Devices join a room with a code and their screens join into one shared space. Photos appear as prints that everyone can see. You drag the ones you want onto your own screen to get the full file.
 
-Live: https://jtbinith.github.io/qodo-hack-2026/
+Live: https://jtbinith.github.io/qodo-hack-2026/heap/
 
 ## How it works
 
