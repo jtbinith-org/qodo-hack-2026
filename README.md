@@ -153,7 +153,7 @@ QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/inta
 QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/agent-watch.mjs
 ```
 
-A dry run still uses `~/qodo-agent` as its work folder, so don't run one on a machine whose factory is mid-build. My board sync (`qodo-board.timer`) isn't part of the factory and isn't in the repo.
+A dry run keeps its work folders under `QODO_STATE` too, so it never touches a live build. My board sync (`qodo-board.timer`) isn't part of the factory and isn't in the repo.
 
 ### Still manual
 
