@@ -186,6 +186,31 @@ Built for the [Qodo hackathon](https://hackathon.qodo.ai). This repo started as 
 
 Uses [supabase-js](https://github.com/supabase/supabase-js), [exifr](https://github.com/MikeKovarik/exifr), [hash-wasm](https://github.com/Daninet/hash-wasm) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), in `web/vendor/`, [three.js](https://github.com/mrdoob/three.js) (MIT) for the home page's 3D scenes, in `web/scenes/vendor/` and the Schibsted Grotesk and Anton fonts, in `web/vendor/fonts/` with their licences.
 
+## Daily hackathon posts
+
+My post for each challenge of the [Qodo hackathon](https://hackathon.qodo.ai), in order:
+
+1. [Your factory’s first delivery](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/2#discussioncomment-19539074)
+2. [Your factory, your rules](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/4#discussioncomment-19550238)
+3. [Connect your factory to the backlog](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/5#discussioncomment-19565149)
+4. [Automate your factory’s first job](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/6#discussioncomment-19605829)
+5. [Make your factory self-improve](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/7#discussioncomment-19681247)
+6. [Ask your codebase before you build](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/8#discussioncomment-19711246)
+7. [Close the feedback loop](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/9#discussioncomment-19730730)
+8. [Review before you commit](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/10#discussioncomment-19800746)
+9. [Set up quality gates](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/11#discussioncomment-19812996)
+10. [Factory with verification](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/12#discussioncomment-19835484)
+11. [Make the reviewer yours](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/13#discussioncomment-19838724)
+12. [Give your factory the full picture](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/14#discussioncomment-19861784)
+13. [Teach your factory a new skill](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/15#discussioncomment-19932350)
+14. [Turn your quality gate into a workflow](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/16#discussioncomment-20007532)
+15. [Show your factory](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/17#discussioncomment-20007807)
+16. [Scan your repo with Arnica](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/18#discussioncomment-20007881)
+17. [What did your agent decide?](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/19#discussioncomment-20009573)
+18. [Turn a red build into useful feedback](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/20#discussioncomment-20010499)
+19. [What is your factory learning?](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/21#discussioncomment-20011403)
+20. [Monitor your factory’s output](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/22#discussioncomment-20011713)
+
 ## License
 
 [MIT](LICENSE)
