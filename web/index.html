@@ -1362,11 +1362,17 @@ function resize() {
   cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
   net?.resize(W, H);
   // mine keep 40 px on my smaller screen (F16), and go back where they were when it grows again (Qodo on #81)
-  if (net) putBack((p) => p.anchor === id, (p, ps) => {
-    const r = afterResize(p, { w: W, h: H }, ps, resized.get(p.pid) || null);
+  if (!net) return;
+  // decks a resize pushed to one spot stay apart (#243), unless something was put on that spot since (a new photo
+  // on my deck, a move from another device): then it's one stack someone built, and it goes back as one
+  const built = new Set();
+  for (const p of prints.values()) if (p.anchor === id && !held(p) && !movingNow(p.pid) && !resizedFrom(p)) built.add(`${p.x}|${p.y}`);
+  putBack((p) => p.anchor === id, (p, ps) => {
+    const top = ps.findLast((q) => resizedFrom(q));   // the top print a resize moved here says where the deck was
+    const r = afterResize(p, { w: W, h: H }, ps, top ? resized.get(top.pid) : null);
     for (const q of ps) r.was ? resized.set(q.pid, r.was) : resized.delete(q.pid);
     return { anchor: id, x: r.x, y: r.y };
-  }, (p) => `${p.anchor}|${p.x}|${p.y}|${resizedFrom(p)}`);   // decks a resize pushed to one spot stay apart (#243)
+  }, (p) => `${p.anchor}|${p.x}|${p.y}|${built.has(`${p.x}|${p.y}`) ? '' : resizedFrom(p)}`);
 }
 // where a resize moved my print from, if nothing has moved it since ('' if not)
 const resizedFrom = (p) => { const w = resized.get(p.pid); return w && w.at.x === p.x && w.at.y === p.y ? `${w.from.x}|${w.from.y}` : ''; };
