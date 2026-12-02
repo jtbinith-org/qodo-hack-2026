@@ -24,18 +24,21 @@ for (const [name, w] of [['before', BEFORE], ['run', RUN]]) {
   const log = stopsIn(w).map((e) => `${e.t} #${e.n}`).sort(), mine = csv.filter((r) => r.win === name).map((r) => `${r.t} #${r.n}`).sort();
   if (log.join() !== mine.join()) { console.error(`stops.csv doesn't match events.log for the ${name} window`); process.exit(1); }
 }
+const CATS = { before: ['ticket-question', 'outside', 'inside'], run: ['ticket-question', 'outside', 'on-purpose', 'limit', 'mine'] };
+const badCat = csv.find((r) => !CATS[r.win]?.includes(r.cat));   // a typo must not count silently as inside (Qodo on #262)
+if (badCat) { console.error(`stops.csv: unknown category "${badCat.cat}" for ${badCat.t} #${badCat.n}`); process.exit(1); }
 const count = (win, cat) => csv.filter((r) => r.win === win && (!cat || r.cat === cat)).length;
 
 // decisions-224.md: a copy of the Decisions issue (#224) as it was after the run
 const decisions = [...read('decisions-224.md').matchAll(/^- (?:\[ \] )?\*\*D-(\d+)\*\* \(([^)]*)\)(.*)$/gm)]
-  .map(([, d, t, rest]) => ({ d: Number(d), tickets: t.match(/\d+/g).map(Number), open: rest.includes('→ Recommended'), factory: rest.includes('decided by the factory') }))
+  .map(([, d, t, rest]) => ({ d: Number(d), tickets: t.match(/\d+/g).map(Number), open: rest.includes('→ Recommended'), mine: rest.includes('(my answer)'), factory: rest.includes('decided by the factory') }))
   .filter((x) => !x.open && x.tickets.some((n) => RUN_TICKETS.includes(n)) && x.d >= 16);
 
 // intake's handbacks (not-ready or needs-decision) for this run's tickets: the same kind of event as the
 // old build lane's Codebase Wisdom stops, a ticket sent back to me, but now before pickup (Qodo on #262)
 const intake = events.filter(inWin(RUN)).filter((e) => RUN_TICKETS.includes(e.n) && /^intake: (not-ready|needs-decision)/.test(e.msg));
-const bQ = count('before', 'ticket-question'), bOut = count('before', 'outside'), bIn = count('before') - bQ - bOut;
-const rQ = intake.length + count('run', 'ticket-question'), rOut = count('run', 'outside'), rIn = count('run') - count('run', 'ticket-question') - rOut;
+const bQ = count('before', 'ticket-question'), bOut = count('before', 'outside'), bIn = count('before', 'inside');
+const rQ = intake.length + count('run', 'ticket-question'), rOut = count('run', 'outside'), rIn = count('run', 'on-purpose') + count('run', 'limit') + count('run', 'mine');
 const askedBefore = stopsIn(BEFORE).map((e) => /Codebase Wisdom found (\d+) question/.exec(e.msg)).filter(Boolean).reduce((a, m) => a + Number(m[1]), 0);
 const pct = (from, to) => `${Math.round((to - from) / from * 100)}%`, per = (n, t) => (n / t).toFixed(2);
 const T = BEFORE_TICKETS.length, R = RUN_TICKETS.length, B = BUILT.length;
@@ -44,7 +47,8 @@ console.log(`Handbacks to me in all:            ${bQ + bOut + bIn} vs ${rQ + rOu
 console.log(`  ticket questions:                ${bQ} in the build lane, after pickup  vs  ${intake.length} in intake, before pickup (${count('run', 'ticket-question')} in the build lane)`);
 console.log(`    per ticket:                    ${per(bQ, T)} vs ${per(rQ, R)}`);
 console.log(`  from outside the factory:        ${bOut} vs ${rOut}`);
-console.log(`  everything else (inside):        ${bIn} vs ${rIn}, per built ticket ${per(bIn, T)} vs ${per(rIn, B)} (${pct(bIn / T, rIn / B)})`);
+console.log(`  everything else (inside):        ${bIn} vs ${rIn}, per ticket picked up ${per(bIn, T)} vs ${per(rIn, B)} (${pct(bIn / T, rIn / B)})`);
 console.log(`This run's build-lane stops:       ${['outside', 'on-purpose', 'limit', 'mine', 'ticket-question'].map((c) => `${c} ${count('run', c)}`).join(', ')}`);
-console.log(`Design questions before:           all came to me (${askedBefore} asked across ${bQ - stopsIn(BEFORE).filter((e) => /wrong about the code/.test(e.msg)).length} stops, some asked again)`);
-console.log(`Design questions this run:         ${decisions.length}, ${decisions.filter((x) => x.factory).length} by the factory and ${decisions.filter((x) => !x.factory).length} by me`);
+const dF = decisions.filter((x) => x.factory).length, dM = decisions.filter((x) => x.mine).length, dU = decisions.length - dF - dM;
+console.log(`Design questions asked of me:      ${askedBefore} before (in ${bQ - stopsIn(BEFORE).filter((e) => /wrong about the code/.test(e.msg)).length} stops, a re-check could ask one again) vs ${dM + dU} this run`);
+console.log(`This run's ${decisions.length} logged decisions:    ${dF} marked "decided by the factory", ${dM} marked "(my answer)", ${dU} with no marker (I ticked the recommended answer)`);

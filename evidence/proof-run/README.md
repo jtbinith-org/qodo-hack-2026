@@ -13,7 +13,8 @@ The numbers in my final post, and where each one comes from. Run `node evidence/
 
 ## The two windows
 - **Before:** 13 to 30 Nov, the last 11 tickets on my old factory (#41, #49, #61, #96, #21, #72, #102, #199, #204, #71, #169).
-- **This run:** 1 Dec 22:13 to 2 Dec 20:35 UTC on the rebuilt factory. 5 tickets: #124, #81, #82, #233 (the fresh ticket) and #235. #235 was ready but I held it so the fresh ticket went first, so 4 were built.
+- **This run:** 1 Dec 22:13 to 2 Dec 20:35 UTC on the rebuilt factory. 5 tickets: #124, #81, #82, #233 (the fresh ticket) and #235. 4 were built. #235 was ready from 23:06 on 1 Dec but had the lowest priority (9), so it waited behind the others. From 18:00 on 2 Dec I held it so the fresh ticket would go first, and the runner skipped it (the `ignored` lines at 18:36 and 18:42).
+- **Neither window:** 1 Dec 00:00 to 22:13 was the rebuild and its rehearsals on #71 and #169, so those stops are in neither count. #173 went into intake at the start of the run but I dropped it from the run (it needs a design call, D-32 and D-36), so its handback isn't counted either.
 
 ## What `count.mjs` prints
 
@@ -24,19 +25,19 @@ Handbacks to me in all:            49 vs 27
   ticket questions:                16 in the build lane, after pickup  vs  6 in intake, before pickup (0 in the build lane)
     per ticket:                    1.45 vs 1.20
   from outside the factory:        5 vs 12
-  everything else (inside):        28 vs 9, per built ticket 2.55 vs 2.25 (-12%)
+  everything else (inside):        28 vs 9, per ticket picked up 2.55 vs 2.25 (-12%)
 This run's build-lane stops:       outside 12, on-purpose 5, limit 2, mine 2, ticket-question 0
-Design questions before:           all came to me (35 asked across 11 stops, some asked again)
-Design questions this run:         40, 33 by the factory and 7 by me
+Design questions asked of me:      35 before (in 11 stops, a re-check could ask one again) vs 7 this run
+This run's 40 logged decisions:    33 marked "decided by the factory", 5 marked "(my answer)", 2 with no marker (I ticked the recommended answer)
 ```
 
 ## How each is counted
 - **A handback** is any time the factory gives a ticket back to me. In the build lane it's a line `#<ticket> agent-needs-help: …`. In intake it's `intake: not-ready` or `intake: needs-decision`. Both count, so the two windows compare the same thing (Qodo's review of this PR pointed out that an earlier version counted only the build lane's).
 - **Ticket questions** are handbacks about the ticket, not the code: Codebase Wisdom (Qodo's ask-the-code check) found a design question the ticket left open, or found the ticket wrong about the code. On the old factory that happened in the build lane after pickup, which holds up every ticket behind it, because the build lane takes one ticket at a time. Now intake asks before pickup, several tickets at once. In this run the build lane had 0.
 - **Outside** means the cause wasn't the factory or the code: my credentials, network drops, GitHub errors and GitHub's incident on 2 Dec. Each one is named in `stops.csv`.
-- **Everything else (inside)** is the rest, per built ticket: 28 ÷ 11 before and 9 ÷ 4 now.
+- **Everything else (inside)** is the rest, per ticket picked up into the build lane: 28 ÷ 11 before (every one was picked up, even the two that never got as far as code) and 9 ÷ 4 now. `count.mjs` refuses a category it doesn't know, so a typo can't count as inside.
 - In this run's build lane, **on purpose** means the factory stopped rather than guess: a test that failed only sometimes, a design call that was mine, or a device check that had nothing to check (#240, #258). **Limit** means a limit I set did its job: the 45-minute agent limit and the 5 `/agent retry`s. **Mine** means I caused it.
-- **Design questions before** are the questions in those Codebase Wisdom stops. All of them came to me, and a ticket checked again could ask some again. **This run** counts the answers in #224 for this run's tickets (D-16 onward), not counting the ones still open. "Decided by the factory" is written on each one the factory answered itself.
+- **Design questions asked of me** before are the questions in those Codebase Wisdom stops. All of them came to me, and a re-check could ask one again. This run, they're the answers in #224 for this run's tickets (D-16 onward) that weren't the factory's own, not counting the ones still open. The factory writes a marker on each answer (`renderDecisions` in `scripts/runner-lib.mjs`): "decided by the factory" for its own, "(my answer)" when I wrote one with `/decide` and none when I ticked its recommended answer.
 - **Waiting on me (96.5 h) and machine time (about 16 h)** before the rebuild are my reading of the log on 30 Nov, in `plan-30-nov.md`. They aren't recounted here.
 
 ## Lines worth reading
