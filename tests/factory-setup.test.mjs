@@ -67,3 +67,16 @@ test('Qodo on #263: the installer refuses a checkout or Node path that systemd o
     assert.throws(() => lib.unitFor(unit('qodo-agent.service'), bad), /can't go in a unit file/, JSON.stringify(bad));
   }
 });
+test('Qodo local review on #263: services run the exact node the installer ran with, whatever its file is called', () => {
+  const out = lib.unitFor(unit('qodo-agent.service'), { checkout: '/srv/heap', nodeBin: '/opt/node/bin', nodeExe: '/opt/node/bin/nodejs' });
+  assert.match(out, /^ExecStart=\/opt\/node\/bin\/nodejs /m);
+});
+test('Qodo local review on #263: a dry run refuses a state whose work folder is, or leads into, the live one', () => {
+  const src = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.match(src, /if \(DRY && \(insideOrSame\(real\(join\(homedir\(\), 'qodo-agent'\)\), real\(WORK\)\) \|\| insideOrSame\(real\(WORK\), real\(join\(homedir\(\), 'qodo-agent'\)\)\)\)\)/);
+  assert.match(src, /const real = \(p\) => \{ let head = resolve\(p\), tail = ''; while \(!existsSync\(head\)/, 'a missing path resolves through its nearest existing parent, so a symlinked parent is followed');
+});
+test('the agent settings copy is private to its owner', () => {
+  const src = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
+  assert.match(src, /writeFileSync\(AGENT_SETTINGS, [^\n]*\{ mode: 0o600 \}\); chmodSync\(AGENT_SETTINGS, 0o600\)/);
+});
