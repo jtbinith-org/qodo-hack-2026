@@ -1514,3 +1514,35 @@ test('#268: the runner waits a named time before reading again and limits the tr
   assert.match(none, /sleep\(LIMITS\.scopeWaitSec \* 1000\); continue;/);
   assert.doesNotMatch(none, /publish\(n, s\); continue;/, 'no read again at once');
 });
+
+// #268 (Qodo's whole-project review): acceptLocalOnly accepts an incomplete review in one documented case
+// only: Qodo's own notice for the head commit is exactly LOCAL_ONLY_REASON. These pin that, near misses included.
+const real = (head, notice = LINE, marker = head) => `<h3>Code Review by Qodo</h3> findings\n<img alt="Grey Divider">\n<!-- qodo-daily-tip:end -->\n\n\n${notice}\n<!-- https://github.com/jtbinith/qodo-hack-2026/commit/${marker} -->\n\n<a href="https://www.qodo.ai"><img alt="Qodo Logo"></a>\n`;
+const lo = (o = {}) => { const r = incomplete(fx('pr-87')), h = HEAD(r); return acc({ read: r, head: h, review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h) }, ciOk: true, ...o(r, h) }); };
+test("#268: acceptLocalOnly's documented case is LOCAL_ONLY_REASON, and Qodo's real layout of it is accepted", () => {
+  assert.equal(lib.LOCAL_ONLY_REASON, 'Qodo could not verify all local findings on this PR.');
+  const a = lo(() => ({}));
+  assert.equal(a.ok, true); assert.equal(a.g?.state, 'done');
+});
+test('#268: a near miss of the reason is never accepted', () => {
+  for (const notice of ['qodo could not verify all local findings on this PR.', 'Qodo could not verify all local findings on this PR', 'Qodo could not verify all local findings on this PR. 3 files were skipped.',
+    '⚠️ Qodo could not verify all local findings on this PR.', 'Qodo could not verify all findings on this PR.', `${LINE}\n${LINE}`, ''])
+    assert.equal(lo((r, h) => ({ review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h, notice) } })).ok, false, JSON.stringify(notice));
+});
+test('#268: anything else in the notice section, even behind an HTML comment, keeps it incomplete', () => {
+  const notice = `${LINE}\n<!-- qodo-notice -->\nQodo could not complete the security review on this PR.`;
+  assert.equal(lo((r, h) => ({ review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h, notice) } })).ok, false);
+});
+test("#268: the notice must sit on the head's own commit marker, whatever the caller says the comment reviewed", () => {
+  assert.equal(lo((r, h) => ({ review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h, LINE, 'e'.repeat(40)) } })).ok, false);
+});
+test('#268: with no full head commit to check, nothing is accepted, even when the read and the comment agree', () => {
+  for (const head of [undefined, '', 'abc1234', 'E'.repeat(40)]) {
+    const r = incomplete(fx('pr-87')), read = { ...r, review_session: { ...r.review_session, commit_sha: head } };
+    assert.equal(acc({ read, head, review: { reviewed: head, at: Date.parse('2099-01-01'), body: real(head) }, ciOk: true }).ok, false, String(head));
+  }
+});
+test('#268: CI counts only as a real true, and a pending CI is a wait', () => {
+  for (const ciOk of ['true', 1, 'success', null, undefined]) assert.equal(lo(() => ({ ciOk })).ok, false, String(ciOk));
+  assert.equal(lo(() => ({ ciOk: 'pending' })).wait, true);
+});
