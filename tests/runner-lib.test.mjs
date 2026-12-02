@@ -1481,3 +1481,36 @@ test('#232: a run only starts work from an intake check of the ticket as it is n
 test('#232: the triage label the runner hands tickets back with is created if it is missing', () => {
   assert.match(runnerSrc(), /\[L\.triage\]: \['0E8A16', 'Intake lane: check this ticket before any code'\]/);
 });
+
+// #268 (Qodo's whole-project review): a PR scope check that leaves nothing to fix used to read Qodo again at
+// once and, if Qodo still showed a dismissed finding open, check and dismiss it again, with no wait or limit.
+const sf = (id, title = `finding ${id}`) => ({ id, title, action_level: 'remediation_recommended', attribution_status: 'pending' });
+const swp = (o) => lib.scopeWaitPlan?.({ head: 'a'.repeat(40), limit: 3, waitSec: 60, ...o }) ?? {};
+test('#268: the same findings still open after a scope check left nothing to fix are waited on, not checked again', () => {
+  const left = { head: 'a'.repeat(40), ids: ['f1', 'f2'], tries: 0 };
+  assert.deepEqual(swp({ left, open: [sf('f1')] }), { action: 'wait', tries: 1 });
+  assert.deepEqual(swp({ left: { ...left, tries: 1 }, open: [sf('f1'), sf('f2')] }), { action: 'wait', tries: 2 });
+});
+test('#268: a new head, a new finding or no earlier scope check gets a scope check as before', () => {
+  const left = { head: 'a'.repeat(40), ids: ['f1'], tries: 2 };
+  assert.equal(swp({ left: null, open: [sf('f1')] }).action, 'scope');
+  assert.equal(swp({ left: { ...left, head: 'b'.repeat(40) }, open: [sf('f1')] }).action, 'scope');
+  assert.equal(swp({ left, open: [sf('f1'), sf('f9')] }).action, 'scope');
+});
+test('#268: after the named number of tries it stops, and says why', () => {
+  const p = swp({ left: { head: 'a'.repeat(40), ids: ['f1'], tries: 2 }, open: [sf('f1', 'Late keys drop prints')] });
+  assert.equal(p.action, 'stop');
+  assert.match(p.why || '', /Qodo still shows 1 High or Medium finding open on aaaaaaa/);
+  assert.match(p.why || '', /3 reads, 60 s apart/);
+  assert.match(p.why || '', /Late keys drop prints/);
+  assert.match(p.why || '', /\/agent retry/);
+});
+test('#268: the runner waits a named time before reading again and limits the tries with a named constant', () => {
+  const src = runnerSrc();
+  assert.match(src, /scopeWaitSec: \d+,/); assert.match(src, /scopeTries: \d+,/);
+  assert.match(src, /scopeWaitPlan\(\{ left: s\.scopeLeft, head: s\.head, open: g\.blocking, limit: LIMITS\.scopeTries, waitSec: LIMITS\.scopeWaitSec \}\)/);
+  const none = src.slice(src.indexOf('if (!plan.fix.length) {'), src.indexOf('g = { ...g, blocking: g.blocking.filter((f) => plan.fix.includes(f.id)) };'));
+  assert.match(none, /s\.scopeLeft = \{ head: s\.head, ids: g\.blocking\.map\(\(f\) => f\.id\), tries: 0 \}/);
+  assert.match(none, /sleep\(LIMITS\.scopeWaitSec \* 1000\); continue;/);
+  assert.doesNotMatch(none, /publish\(n, s\); continue;/, 'no read again at once');
+});
