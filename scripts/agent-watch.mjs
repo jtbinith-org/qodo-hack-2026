@@ -28,7 +28,7 @@ import { join, resolve, sep } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
-import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, transientGh, ghIsRead, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, ownEvents, readDecisions, ownText, retryRestarts, disputedLines, carryDisputed, qodoMet, readyLine, failSignatures, foundPlan, foundBody, foundRollup, raisedLine, reportNotes } from './runner-lib.mjs';
+import { testNames as namesInDiff, oneBoxEach, assertionFailures, decodeEntities, parseAsk, retryPlan, afterOwnerRound, staleFiles, publishPlan, allPages, askPlan, gateVerdict, gateStatus, statusChange, severityOf, lowsReport, stopTitle, gateSection, findingTypes, publicText, agentSettings, agentEnv, machineReady, localRead, blindVerdict, blindRepros, testRetry, reaskPlan, resumePlan, roundCounts, acceptLocalOnly, LOCAL_ONLY_REASON, scopePlan, scopeRepros, dismissedOk, transientGh, ghIsRead, convergePlan, convergeAfterScope, blindSince, reproBundle, notAcceptanceIds, scopeProofCommit, agentPrs, agentBranchNames, newestAgentPr, redOnMain, redCommand, fallbackGate, passedIntake, ownEvents, readDecisions, ownText, retryRestarts, disputedLines, carryDisputed, qodoMet, readyLine, failSignatures, foundPlan, foundBody, foundRollup, raisedLine, reportNotes, scopeWaitPlan } from './runner-lib.mjs';
 
 // Measured on PRs #39-#47: Qodo's first review took 0:25-3:19, re-reviews about 1 min.
 const LIMITS = {
@@ -42,6 +42,8 @@ const LIMITS = {
   retryRounds: 5,           // `/agent retry` comments: they start no agent, so they have their own limit
   reviewWaitMin: 10,        // minutes to wait for Qodo after a push (about 3x the slowest seen)
   reviewPollSec: 30,        // how often to look for Qodo's review while waiting (re-reviews take about 1 min)
+  scopeWaitSec: 60,         // after a scope check left nothing to fix: the wait before reading Qodo again (a dismissal can lag)
+  scopeTries: 5,            // reads of the same still-open findings after that before the run stops (#268)
   agentRunMin: 45,          // one subagent run
   testRunMin: 15,           // one `npm test`
   commandMin: 5,            // one gh or git command
@@ -717,7 +719,7 @@ function continueRun(n, s) {
       const told = asked.filter((a) => !a.retry);
       if (!told.length) {   // only /agent retry: the runner was wrong, so re-check without an agent run
         if (retryPlan(head(s), s.head) === 'push') checkAndPush(n, s, 'owner retry');
-        else { s.waitFrom = Date.now(); save(n, s); event(n, `owner retry: nothing new to push, waiting for Qodo's review of ${s.head.slice(0, 7)} again`); }   // pushedAt stays: it times Qodo's review
+        else { s.waitFrom = Date.now(); s.scopeLeft = null; save(n, s); event(n, `owner retry: nothing new to push, waiting for Qodo's review of ${s.head.slice(0, 7)} again`); }   // pushedAt stays: it times Qodo's review; a retry gets a fresh scope check (#268)
         continue;
       }
       // instructions go to the agent. A retry alongside them is covered by the checks that follow.
@@ -852,6 +854,16 @@ function continueRun(n, s) {
         checkAndPush(n, s, `blind review round ${s.round}`);
         continue;
       }
+      // the findings a scope check on this head already deferred or disputed, still open: Qodo hasn't shown
+      // the dismissal yet, so wait and read again rather than check and dismiss them again, up to a limit (#268)
+      const again = scopeWaitPlan({ left: s.scopeLeft, head: s.head, open: g.blocking, limit: LIMITS.scopeTries, waitSec: LIMITS.scopeWaitSec });
+      if (again.action === 'stop') throw new Stop(again.why);
+      if (again.action === 'wait') {
+        s.scopeLeft = { ...s.scopeLeft, tries: again.tries }; save(n, s);
+        event(n, `Qodo still shows ${g.blocking.length} finding${g.blocking.length === 1 ? '' : 's'} the scope check handled open on ${s.head.slice(0, 7)}: reading again in ${LIMITS.scopeWaitSec} s (${again.tries} of ${LIMITS.scopeTries})`);
+        if (DRY) { console.log(`DRY RUN would wait for Qodo to show the scope check's dismissals`); process.exit(0); }
+        sleep(LIMITS.scopeWaitSec * 1000); continue;
+      }
       // only what this branch introduced or the ticket asks for is fixed; the rest is deferred (scopeCheck)
       const plan = scopeCheck(n, s, g.blocking.map((f) => ({ id: f.id, title: decodeEntities(f.title), severity: severityOf(f), where: `${f.location?.file_path || '?'}:${f.location?.start_line || '?'}`, text: decodeEntities(f.description || '') })), 'pr');
       if (!plan.fix.length) {
@@ -862,7 +874,11 @@ function continueRun(n, s) {
           s.proofs = [...(s.proofs || []), `**Disputed by the factory** on ${s.head.slice(0, 7)}: no repro failed on this branch for ${disputed.length} of Qodo's High or Medium findings, so the run carried on. Qodo keeps them open, so \`qodo-gate\` stays red until you decide.\n${disputedLines(disputed).join('\n')}`]; save(n, s);
           event(n, `Qodo's review of ${s.head.slice(0, 7)}: ${disputed.length} disputed, no repro failed here (${listed(g.blocking.filter((f) => plan.unproven.includes(f.id))).join('; ')}): carrying on`);
         }
-        publish(n, s); continue;   // all deferred or disputed: read the gate again
+        // all deferred or disputed: read the gate again after a wait, so Qodo can show the dismissals (#268)
+        s.scopeLeft = { head: s.head, ids: g.blocking.map((f) => f.id), tries: 0 }; save(n, s);
+        publish(n, s);
+        if (DRY) { console.log(`DRY RUN would wait for Qodo to show the scope check's dismissals`); process.exit(0); }
+        sleep(LIMITS.scopeWaitSec * 1000); continue;
       }
       g = { ...g, blocking: g.blocking.filter((f) => plan.fix.includes(f.id)) };
       // the round limit counts only what needs fixing, after the scope check (Qodo on #120)

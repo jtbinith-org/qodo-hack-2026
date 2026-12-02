@@ -390,6 +390,19 @@ export function scopePlan(ids, j, onBranch, onMain) {
   return out;
 }
 
+// After a PR scope check that left nothing to fix (each finding deferred and dismissed in Qodo, or
+// disputed), Qodo can take a while to show a dismissal. While the open High or Medium findings are the
+// ones that check already handled on this head, the runner waits and reads again rather than checking
+// and dismissing them again, and stops after `limit` reads (#268). `left`: { head, ids, tries }, noted
+// when the scope check left nothing to fix. A new head or a new finding gets a scope check as before.
+export function scopeWaitPlan({ left, head, open, limit, waitSec }) {
+  const fs = Array.isArray(open) ? open : [];
+  if (!left || left.head !== head || !Array.isArray(left.ids) || !fs.length || !fs.every((f) => left.ids.includes(f?.id))) return { action: 'scope' };
+  const tries = (Number(left.tries) || 0) + 1;
+  if (tries < limit) return { action: 'wait', tries };
+  return { action: 'stop', tries, why: `Qodo still shows ${fs.length} High or Medium finding${fs.length === 1 ? '' : 's'} open on ${String(head).slice(0, 7)} that the factory's scope check deferred (dismissed in Qodo) or disputed, after ${tries} reads, ${waitSec} s apart: ${fs.map((f) => decodeEntities(String(f.title || f.id))).join('; ')}. Check each in Qodo (dismiss it, or confirm it so it's fixed), then \`/agent retry\`.` };
+}
+
 // A High or Medium whose repro passed on this branch is disputed, not a stop: the run carries on and the
 // PR lists it, while Qodo keeps it open, so qodo-gate stays red until the owner confirms or dismisses it.
 // Items: { id, kind: 'local'|'pr', head, severity, title }.
