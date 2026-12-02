@@ -119,7 +119,15 @@ flowchart TD
 
 ### Run the factory
 
-Requires Linux with user systemd, Node.js, Docker, and logged-in `gh`, `claude` and `qodo` CLIs.
+Before the first run, once per machine:
+
+- Linux with user systemd, and Docker running.
+- Node.js. The unit files expect it at `~/.nvm/versions/node/v25.2.1` and the checkout at `~/qodo-hack-2026`. To use other paths, change `WorkingDirectory`, `PATH` and `ExecStart` in `scripts/systemd/*.service`.
+- Logged-in `gh`, `claude` and `qodo` CLIs. `claude` needs whatever credentials it normally uses (here, an AWS credential command in `~/.claude/settings.json`).
+- `~/.config/qodo-agent/env` with a `PATH=` line that includes where `gh`, `claude`, `qodo` and `docker` are installed. The services read it.
+- On GitHub: write access to the repo, Qodo installed on it and a ruleset on `main` that requires the `npm test` and `qodo-gate` checks.
+
+`npm test` and the browser download work on a clean machine: the "Fresh setup from the README" workflow in Actions runs the commands below on a new GitHub machine.
 
 ```sh
 npm install
@@ -131,7 +139,7 @@ for u in qodo-agent qodo-intake; do
 done
 ```
 
-Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`. `QODO_DRY_RUN=1` logs every GitHub write instead of making it.
+Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`. `QODO_DRY_RUN=1` logs every GitHub write instead of making it. Set `QODO_STATE` to an empty folder too, so a dry run doesn't share the live factory's state.
 
 ### Still manual
 
