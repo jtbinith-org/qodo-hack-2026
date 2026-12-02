@@ -125,3 +125,15 @@ test('a deck of different sizes let go across a shared edge snaps every member f
   const low = settle({ x: 975, y: 720, ...tall[0] }, 'them', rects, tall);
   assert.ok(fully({ x: low.x, y: low.y }, tall[1], rects.them), JSON.stringify(low));
 });
+
+// jtbinith on PR #243 (D-25): a window changing size moves nothing, so PRD F16 says the 40 px rule holds
+// whenever a print comes to rest, and Tidy up brings back anything out of view. Not "always".
+test('PRD F16 says a print keeps 40 px whenever it comes to rest, and Tidy up brings back anything out of view', async () => {
+  const { readFileSync } = await import('node:fs');
+  const prd = readFileSync(new URL('../docs/PRD.md', import.meta.url), 'utf8');
+  const row = prd.split('\n').find((l) => l.startsWith('| F16 |'));
+  assert.ok(row, 'docs/PRD.md has an F16 row');
+  assert.doesNotMatch(row, /always keeps at least 40 px/, 'F16 no longer says a print always keeps 40 px');
+  assert.match(row, /keeps at least 40 px on its screen whenever it comes to rest/);
+  assert.match(row, /Tidy up" button brings back anything out of view/);
+});
