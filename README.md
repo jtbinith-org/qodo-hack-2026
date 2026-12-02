@@ -18,12 +18,17 @@ A tour of the demo (a pretend second screen, nothing is sent):
 
 https://github.com/user-attachments/assets/df8bf4ca-51b8-4d82-8a66-b32d50b16596
 
+<details>
+<summary>Screenshots: 8 screens from the demo</summary>
+
 <table>
 <tr><td width="50%" valign="top"><img src="docs/img/gallery/home.jpg" alt="The home page: start a heap, join with a code or try the demo"><br><sub>The home page: start a heap, join with a code or try the demo</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/00-join.jpg" alt="Sam's phone joins my screen"><br><sub>Sam's phone joins my screen</sub></td></tr>
 <tr><td width="50%" valign="top"><img src="docs/img/gallery/01-arrive.jpg" alt="A photo arrives: sealed, checked and with its details removed"><br><sub>A photo arrives: sealed, checked and with its details removed</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/03-drag.jpg" alt="I drag a photo from my stack onto Sam's phone"><br><sub>I drag a photo from my stack onto Sam's phone</sub></td></tr>
 <tr><td width="50%" valign="top"><img src="docs/img/gallery/04-people.jpg" alt="Everyone in the heap in one list"><br><sub>Everyone in the heap in one list</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/05-check.jpg" alt="Check words: the same four words on both screens"><br><sub>Check words: the same four words on both screens</sub></td></tr>
 <tr><td width="50%" valign="top"><img src="docs/img/gallery/06-list.jpg" alt="Decks as a list, for large text or a screen reader"><br><sub>Decks as a list, for large text or a screen reader</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/07-leave.jpg" alt="Leave and clear: nothing stays on this device"><br><sub>Leave and clear: nothing stays on this device</sub></td></tr>
 </table>
+
+</details>
 
 ## Features
 
