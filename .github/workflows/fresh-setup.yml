@@ -1,0 +1,39 @@
+# A fresh-setup check, by hand: a brand-new GitHub machine (plain ubuntu-latest, no container, nothing cached)
+# runs the README's own "Run the factory" commands, read from README.md itself, up to and including `npm test`.
+# It stops before the systemd lines: a GitHub machine has no user systemd. It needs no secrets and uses no
+# Supabase quota (npm test runs against the local room-server stand-in).
+name: Fresh setup from the README
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-setup:
+    name: README steps on a clean machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: The machine before any step
+        run: |
+          node --version; npm --version; head -2 /etc/os-release
+          ls ~/.cache/ms-playwright 2>&1 || true
+      - name: The README's commands, run in order
+        run: |
+          set +e
+          # the lines of the README's "Run the factory" block that start with npm or npx, before the systemd loop
+          sed -n '/^### Run the factory/,/^```$/p' README.md | sed -n '/^```sh$/,/^```$/p' \
+            | sed -n '/^for /q;p' | grep -E '^(npm|npx) ' | sed 's/ *#.*$//' > steps.txt
+          echo "Steps from README.md:"; cat steps.txt
+          test -s steps.txt || exit 1
+          n=0
+          while IFS= read -r cmd; do
+            n=$((n + 1)); echo "::group::step $n: $cmd"; start=$(date +%s)
+            bash -c "$cmd"; code=$?; echo "::endgroup::"
+            echo "step $n | $cmd | exit $code | $(( $(date +%s) - start )) s" | tee -a summary.txt
+            [ "$code" -eq 0 ] || { cat summary.txt >> "$GITHUB_STEP_SUMMARY"; exit "$code"; }
+          done < steps.txt
+          { echo '| Step | Command | Exit | Time |'; echo '|---|---|---|---|'; sed 's/^step \([0-9]*\) | \(.*\) | exit \([0-9]*\) | \(.*\)$/| \1 | `\2` | \3 | \4 |/' summary.txt; } >> "$GITHUB_STEP_SUMMARY"
