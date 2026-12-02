@@ -8,6 +8,7 @@ The numbers in my final post, and where each one comes from. Run `node evidence/
 | [`stops.csv`](stops.csv) | Every stop in `events.log` for the two windows below, one row each, with my reading of why it stopped. `count.mjs` refuses to count if a stop is missing or extra. |
 | [`decisions-224.md`](decisions-224.md) | A copy of the [Decisions issue (#224)](https://github.com/jtbinith/qodo-hack-2026/issues/224) after the run. Each answer says whether the factory decided it or I did. |
 | [`count.mjs`](count.mjs) | Recounts the numbers below. Read only. |
+| [`bugs.md`](bugs.md) | The 12 real bugs found in review, who found each and what happened to it. |
 | [`plan-30-nov.md`](plan-30-nov.md) | What I found when I read the log on 30 Nov, before rebuilding anything, and what I decided to change. |
 | [`plan-1-dec.md`](plan-1-dec.md) | The rebuild plan and the targets I set for this run. |
 
