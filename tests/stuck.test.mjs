@@ -153,19 +153,22 @@ test('if Sam\'s screen is smaller than the print it can\'t take it: the print sn
   await page.close();
 });
 
-test('when my screen gets smaller, every print on it still keeps 40 px on screen', async () => {
+// jtbinith on PR #243: the 40 px rule is kept only when a print comes to rest (D-25), so my window shrinking or
+// growing moves none of my prints and tells nobody anything; Tidy up brings back any it leaves out of view
+const places = (page) => page.evaluate(() => Object.fromEntries([...window.__t.prints.values()].map((p) => [p.pid, `${p.anchor}|${p.x}|${p.y}`])));
+test('when my window shrinks and grows again, none of my prints moves and no move is sent', async () => {
   const page = await demo();
   const s = await look(page);
-  const before = await printAt(page, s.top);
+  assert.ok(s.at.y - s.mine.y > 400 - 40, 'my stack is low enough that a 400 px window would leave less than 40 px of it');
+  const before = await places(page);
+  await spySends(page);
   await page.setViewportSize({ width: 1280, height: 400 });
   await page.waitForTimeout(300);
-  const off = await page.evaluate(() => {
-    const t = window.__t, W = t.net.peers[t.id].w, H = t.net.peers[t.id].h;
-    return [...t.prints.values()].filter((p) => p.anchor === t.id && !(p.x >= 40 - p.w && p.x <= W - 40 && p.y >= 40 - p.h && p.y <= H - 40)).map((p) => [p.x, p.y, W, H]);
-  });
-  assert.deepEqual(off, [], 'none of mine has less than 40 px showing');
-  const q = await printAt(page, s.top);
-  assert.ok(q.y < before.y, 'my stack came up to stay in view');
+  assert.deepEqual(await places(page), before, 'nothing moved when the window shrank');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(300);
+  assert.deepEqual(await places(page), before, 'nothing moved when it grew again');
+  assert.deepEqual((await sent(page)).filter((m) => m.t === 'move' || m.t === 'moves'), [], 'no move sent');
   await page.close();
 });
 

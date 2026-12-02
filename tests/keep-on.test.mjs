@@ -116,50 +116,6 @@ test('a screen can take a deck only if every member fits on it', () => {
   assert.equal(canTake({ w: 1000, h: 800 }, deck[0], deck), true);
 });
 
-// Qodo on #81: my screen shrinking for a moment (a phone's keyboard or address bar) moves my prints in to keep
-// their 40 px, and when it grows back they go back where they were, unless something has moved them since
-const afterResize = fn('afterResize');
-const short = { w: 1000, h: 500 };
-
-test('a print my screen shrinks away from comes in to keep its 40 px, and goes back when the screen grows again', () => {
-  const p = P(100, 700);
-  const small = afterResize(p, short, [p], null);
-  assert.deepEqual({ x: small.x, y: small.y }, { x: 100, y: 500 - 40 }, 'moved in on the short screen');
-  const back = afterResize({ ...p, x: small.x, y: small.y }, scr, [p], small.was);
-  assert.deepEqual({ x: back.x, y: back.y }, { x: 100, y: 700 }, 'back where it was on the full screen');
-  assert.equal(back.was, null, 'nothing left to remember once it is back');
-});
-
-test('growing back part way puts it as near where it was as its 40 px allow', () => {
-  const p = P(100, 700);
-  const small = afterResize(p, short, [p], null);
-  const mid = afterResize({ ...p, x: small.x, y: small.y }, { w: 1000, h: 600 }, [p], small.was);
-  assert.deepEqual({ x: mid.x, y: mid.y }, { x: 100, y: 560 });
-  const full = afterResize({ ...p, x: mid.x, y: mid.y }, scr, [p], mid.was);
-  assert.deepEqual({ x: full.x, y: full.y }, { x: 100, y: 700 }, 'and all the way back once there is room');
-});
-
-test('a print moved after a resize moved it stays where it was moved to', () => {
-  const p = P(100, 700);
-  const small = afterResize(p, short, [p], null);
-  const moved = { ...p, x: 300, y: 200 };   // dragged, tidied or moved by another device since
-  const after = afterResize(moved, scr, [p], small.was);
-  assert.deepEqual({ x: after.x, y: after.y }, { x: 300, y: 200 });
-  assert.equal(after.was, null);
-});
-
-test('a print a resize doesn\'t move has nothing to remember', () => {
-  const p = P(100, 100);
-  assert.deepEqual(afterResize(p, short, [p], null), { x: 100, y: 100, was: null });
-});
-
-test('a deck of different sizes goes back whole when my screen grows again', () => {
-  const at = { x: 100, y: 700 }, small = afterResize({ ...at, ...deck[0] }, short, deck, null);
-  for (const d of deck) assert.ok(shows(small, d, short), `${JSON.stringify(d)} at ${JSON.stringify(small)}`);
-  const back = afterResize({ ...deck[0], x: small.x, y: small.y }, scr, deck, small.was);
-  assert.deepEqual({ x: back.x, y: back.y }, at);
-});
-
 test('a deck of different sizes let go across a shared edge snaps every member fully onto the screen', () => {
   const tall = [{ w: 150, h: 110 }, { w: 150, h: 150 }];
   // centre on theirs, left edge over mine, low down: the 150 px one must not hang below their screen
