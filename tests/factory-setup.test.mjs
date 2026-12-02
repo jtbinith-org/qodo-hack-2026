@@ -51,3 +51,9 @@ test('an intake dry run without QODO_STATE is refused before it touches anything
     assert.deepEqual(readdirSync(home), [], 'nothing was created');
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+test('a dry run works in its own folder under QODO_STATE, never in the live ~/qodo-agent', () => {
+  for (const f of ['agent-watch.mjs', 'intake.mjs']) {
+    const src = readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8');
+    assert.match(src, /WORK = DRY \? join\(HOME, 'work'\) : join\(homedir\(\), 'qodo-agent'\)/, f);
+  }
+});
