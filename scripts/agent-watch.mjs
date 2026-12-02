@@ -24,7 +24,7 @@
 // from text written by jtbinith and qodo-code-review only (the repo is public).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, cpSync, writeFileSync, existsSync, appendFileSync, symlinkSync, openSync, closeSync, unlinkSync, rmSync, readdirSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve, sep, relative, isAbsolute } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
@@ -70,10 +70,13 @@ const notify = (msg) => (DRY ? console.log(`DRY RUN would notify: ${msg}`) : spa
 // every GitHub write and push goes through here, so a dry run can log it instead
 const write = (what, fn, fake) => { if (!DRY) return fn(); console.log(`DRY RUN would ${what}`); return fake; };
 const stateFile = (n) => join(HOME, `${n}.json`);
+// resolved, so a saved folder with .. or a symlink can't point a dry run back at a live worktree (Qodo on #263)
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+const insideWork = (p) => { const r = relative(real(WORK), real(p)); return r !== '' && !r.startsWith('..') && !isAbsolute(r); };
 const load = (n) => {
   const s = existsSync(stateFile(n)) ? JSON.parse(readFileSync(stateFile(n), 'utf8')) : null;
   // a rehearsal on a copied live state must never reach the live ticket's folder (Qodo on #263)
-  if (DRY && s?.dir && !s.dir.startsWith(WORK + '/')) { console.error(`DRY RUN: #${n}'s saved folder ${s.dir} is outside ${WORK}, so a dry run won't touch it. Use an empty QODO_STATE.`); process.exit(2); }
+  if (DRY && s?.dir && !insideWork(s.dir)) { console.error(`DRY RUN: #${n}'s saved folder ${s.dir} is outside ${WORK}, so a dry run won't touch it. Use an empty QODO_STATE.`); process.exit(2); }
   return s;
 };
 const save = (n, s) => writeFileSync(stateFile(n), JSON.stringify(s, null, 2));
