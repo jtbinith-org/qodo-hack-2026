@@ -227,6 +227,7 @@ Every feature of the product is listed here. IDs are permanent: a dropped requir
 | F16 | A print can't get stuck | S | US24. A drag cut off by the phone (`pointercancel` or lost pointer capture) returns the print to where it started. A print keeps at least 40 px on its screen whenever it comes to rest. On a shared edge, a print belongs to the screen its centre is on and snaps fully onto it, with a small buffer so it doesn't flick back and forth. If the other screen can't take it, it snaps back. A "Tidy up" button brings back anything out of view |
 | F17 | Easy dragging on laptops | S | US25. Click to pick up, click to drop, with no button held. Esc cancels. Arrow keys move a focused print |
 | F18 | Drags stay clear of the phone's own gestures | S | Nothing that is dragged needs to start within 24 px of a screen edge. Checked on a real iPhone (Safari) and Android phone (Chrome): back swipes, pull-down panels and the home bar are never triggered by using the site |
+| F19 | The tab title counts the devices in the heap | C | #233. In a heap the tab title is `heap (N) · share side by side`, where N is this device and the others the People list (`#inroom`) shows, and it changes within 2 s of a device joining or leaving. A device waiting to be let in counts only itself. Outside a heap it is `heap · share side by side`. The title never holds the heap's code or anyone's name: it shows in screen shares and the browser history |
 
 ### 7.3 Trust and safety
 Each of these answers a threat in the [threat model](THREAT-MODEL.md).

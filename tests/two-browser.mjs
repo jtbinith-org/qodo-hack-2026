@@ -872,6 +872,8 @@ try {
   check(leaveSheet && /^Nothing from “.+’s heap” is left on this device\.$/.test(cleared), `Leave opens "Leave and clear?" (${leaveSheet}), then "All cleared" says "${cleared}"`);
   await L.click('#clearedhome', { timeout: 3000 }).catch(() => {});
   const leftHome = await until(L, () => document.getElementById("lobby")?.hidden === false, null, 10000).then(() => true, () => false);
+  const titleLeft = await L.evaluate(() => document.title);
+  check(titleLeft === 'heap · share side by side', `#233: after leaving, the tab title is "${titleLeft}"`);
   const l1 = await L.evaluate(() => ({ room: sessionStorage.getItem('room'), url: location.href, cards: document.getElementById('s-home')?.hidden === false && !!document.getElementById('heapsite')?.shadowRoot?.getElementById('herostart') }));
   check(leaveShown && leftHome && l1.room === null && !l1.url.includes('room=') && l1.cards,
     `Leave shows in a heap (${leaveShown}), goes back to the home screen (${leftHome}) with the two cards (${l1.cards}), forgets the heap (${l1.room === null}) and leaves no code in the address bar (${!l1.url.includes('room=')})`);
@@ -906,6 +908,7 @@ try {
   // the invite sheet shows who's in the heap: just the host at first, then the guest once they join
   const inHeap = () => S.evaluate(() => [...document.querySelectorAll('#inroom li')].map((li) => li.textContent));
   const hostAlone = await inHeap();
+  const titleAlone = await S.evaluate(() => document.title);   // #233: the tab title counts the devices in the heap
   const G = await (await newContext({ viewport: { width: 390, height: 700 } })).newPage();
   await G.addInitScript(() => { try { localStorage.setItem('heap-name', 'Guest'); } catch {} });
   await G.goto(`${BASE}?room=${s1.tiles}&auto`);
@@ -913,6 +916,7 @@ try {
   await G.fill('#yourname', 'Guest'); await G.click('#go');
   const waitSays = await until(G, () => document.getElementById('s-wait')?.hidden === false, null, 15000).then(() => G.evaluate(() => document.getElementById('waittitle').textContent), () => '');
   const askSays = await until(S, () => !document.getElementById('askbox').hidden, null, 15000).then(() => S.evaluate(() => document.getElementById('asktitle').textContent), () => '');
+  const titleWaiting = await G.evaluate(() => document.title);
   const guestSeesNothing = await G.evaluate(() => window.__t.prints.size === 0 && document.getElementById('lobby').hidden === false);
   await S.click('#letin');
   const letIn = await until(G, () => document.getElementById('lobby').hidden && document.getElementById('s-wait').hidden, null, 10000).then(() => true, () => false);
@@ -944,6 +948,10 @@ try {
   check(linkAsk.step && linkAsk.name === 'Guest', `an invite link asks for the name first, filled in with the saved one (${JSON.stringify(linkAsk)})`);
   const guestShown = await until(S, () => [...document.querySelectorAll('#inroom li')].some((li) => li.textContent === 'Guest'), null, 20000).then(() => true, () => false);
   const withGuest = await inHeap();
+  const titleTwo = await until(S, () => document.title === 'heap (2) · share side by side', null, 2000).then(() => true, () => false);
+  const titleTwoG = await until(G, () => document.title === 'heap (2) · share side by side', null, 2000).then(() => true, () => false);
+  check(titleAlone === 'heap (1) · share side by side' && titleWaiting === 'heap (1) · share side by side' && titleTwo && titleTwoG,
+    `#233: the tab title is "${titleAlone}" alone, "${titleWaiting}" while waiting to be let in, then "heap (2) · share side by side" on both once the guest is in (${titleTwo}, ${titleTwoG}): "${await S.evaluate(() => document.title)}"`);
   const head = await S.evaluate(() => ({ name: document.getElementById('heapname').textContent, sub: document.getElementById('heapsub').textContent, faces: [...document.querySelectorAll('#people i')].map((x) => x.textContent) }));
   check(hostAlone.length === 2 && hostAlone[0] === 'Host (you)' && /Just you so far/.test(hostAlone[1]) && guestShown && withGuest.length === 2 && withGuest[0] === 'Host (you)',
     `the invite sheet lists who's in the heap: first ${JSON.stringify(hostAlone)}, then the guest appears (${guestShown}): ${JSON.stringify(withGuest)}`);
@@ -978,6 +986,7 @@ try {
   await T3.goto(`${BASE}?room=${s1.tiles}&auto`); await enter(T3);
   await until(S, () => !document.getElementById('askbox').hidden, null, 15000); await S.click('#letin');
   await until(S, () => Object.keys(window.__t.net.peers).length === 3, null, 20000);
+  const titleThree = await until(S, () => document.title === 'heap (3) · share side by side', null, 2000).then(() => true, () => false);
   const labels = await S.evaluate(() => window.__t.edgeLabels());
   await S.click('#mapbtn'); await until(S, () => !document.getElementById('mapbox').hidden, null, 5000);
   const mapSays = await S.evaluate(() => ({ title: document.getElementById('maptitle').textContent, key: document.getElementById('mapkey').textContent, tiles: window.__t.mapTiles().map((t) => [t.id === window.__t.id ? 'me' : t.name, t.joined]) }));
@@ -995,6 +1004,9 @@ try {
   const mapped = await until(T3, (pid) => window.__t.files.has(pid), mp.pid, 30000).then(() => true, () => false);
   check(dm && !!t3At && mapped, `dragging brings the map up (${dm}) and a drop on Third's tile sends it there (${mapped})`);
   await T3.context().close();
+  await until(S, () => Object.keys(window.__t.net.peers).length === 2, null, 20000).catch(() => {});
+  const titleBack = await until(S, () => document.title === 'heap (2) · share side by side', null, 2000).then(() => true, () => false);
+  check(titleThree && titleBack, `#233: the tab title says "heap (3) · share side by side" within 2 s of Third joining (${titleThree}) and "heap (2) · share side by side" within 2 s of it leaving (${titleBack}): "${await S.evaluate(() => document.title)}"`);
   await S.evaluate(() => window.__t.net.unjoin(Object.keys(window.__t.net.peers).find((k) => k !== window.__t.id)));
   await until(S, () => window.__t.net.joins.length === 0, null, 10000);
   // remove your own photos: G picks its 2 in its deck and removes them; S's table loses them; Undo brings them back
