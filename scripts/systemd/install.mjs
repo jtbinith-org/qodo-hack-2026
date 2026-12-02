@@ -14,7 +14,7 @@ mkdirSync(to, { recursive: true });
 for (const name of ['qodo-agent.service', 'qodo-agent.timer', 'qodo-intake.service', 'qodo-intake.timer']) {
   const out = join(to, name);
   try { if (lstatSync(out).isSymbolicLink()) unlinkSync(out); } catch {}   // a `systemctl link` points into a checkout: never write through it
-  writeFileSync(out, unitFor(readFileSync(join(here, name), 'utf8'), { checkout, nodeBin }));
+  writeFileSync(out, unitFor(readFileSync(join(here, name), 'utf8'), { checkout, nodeBin, nodeExe: process.execPath }));
   console.log(`wrote ${out}`);
 }
 console.log(`checkout ${checkout}, node ${process.execPath}`);
