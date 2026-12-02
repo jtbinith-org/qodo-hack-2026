@@ -24,3 +24,6 @@ export function landingState(batches, has, coming) {
 // ending a heap (2D.11, 2D.12): everyone gets this long to save, shown as m:ss
 export const END_GRACE = 5 * 60000;
 export const countdown = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+// the tab title (#233): how many devices are in the heap, so a background tab shows joins and leaves.
+// Never the heap's code or names: a title shows up in screen shares and the browser history. Under 1: not in a heap
+export const tabTitle = (n) => (n >= 1 ? `heap (${n}) · share side by side` : 'heap · share side by side');

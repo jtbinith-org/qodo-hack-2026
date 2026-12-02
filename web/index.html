@@ -1073,7 +1073,7 @@
 <script src="vendor/qrcode.js"></script>
 <script type="module">
 import { joinRoom } from './net.js';
-import { heapTitle, heapSub, inviteRoom, initials, batchLine, landingState, countdown, END_GRACE } from './words.js';
+import { heapTitle, heapSub, inviteRoom, initials, batchLine, landingState, countdown, END_GRACE, tabTitle } from './words.js';
 import { groupDecks, deckSpot } from './decks.js';
 import { mb, pickSummary, pickLine, toFetch } from './picks.js';
 import { velocity, glideAt, landing } from './flick.js';
@@ -2007,7 +2007,7 @@ function start(room, again = false) {
     },
     failed: () => {   // watchJoin shuts the attempt down right after this (#199)
       if (net !== attempt) return;
-      $('code').value = room; $('lobby').hidden = false; screen('code');
+      $('code').value = room; $('lobby').hidden = false; screen('code'); document.title = tabTitle(0);   // back in the lobby (#233)
       toast('Couldn’t join the room. Try again');
     },
   });
@@ -3032,6 +3032,7 @@ function showWho() {
   const li = (text, cls) => Object.assign(document.createElement('li'), { textContent: text, className: cls || '' });
   const rest = others().map((k) => net.peers[k]?.name || 'a device');
   $('inroom').replaceChildren(li(`${name} (you)`), ...(rest.length ? rest.map((n) => li(n)) : [li('Just you so far. Others show here when they join.', 'empty')]));
+  document.title = tabTitle(1 + rest.length);   // the same devices as #inroom (#233)
   // how full it is (#170): away devices are still in net.peers until they leave, so they still count
   const room = inviteRoom(seats(), LIMITS.devices);
   $('whohead').textContent = room.line; $('invfull').hidden = !room.full;
