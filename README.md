@@ -1,31 +1,166 @@
-# qodo-hack-2026
+# heap
 
-Share photos and videos between any devices in the same room, in the browser. No app, no account. Files, links and text are planned (see the PRD).
+<p align="center"><img src="docs/img/heap-wordmark.gif" alt="Four screens slide together and spell heap, one letter each; the a is heap's own glyph and bounces when the pointer taps it" width="720"></p>
 
-Devices join a room with a code and their screens join into one shared space. Photos appear as prints that everyone can see. You drag the ones you want onto your own screen to get the full file.
+Share photos and videos side by side between phones, tablets and laptops in the same room. heap runs in the browser, with no app and no account: put the screens together and drag a photo across the seam.
 
-Live: https://jtbinith.github.io/qodo-hack-2026/
+[Live site](https://jtbinith.github.io/qodo-hack-2026/heap/site.html) • [Open heap](https://jtbinith.github.io/qodo-hack-2026/heap/) • [Try the demo](https://jtbinith.github.io/qodo-hack-2026/heap/?demo) • [Gallery](#gallery) • [The software factory](#the-software-factory) • [Docs](#docs)
+
+## Quick Start
+
+Open [heap](https://jtbinith.github.io/qodo-hack-2026/heap/) on two devices. One taps Start a heap; the other scans its QR code or types the 10-letter heap code. Put the screens side by side and tap the edges that face each other. The two screens are now one table, and a photo dragged over the seam lands on the other screen.
+
+To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-2026/heap/?demo): a pretend second screen on the same page, where nothing is sent.
+
+## Gallery
+
+A tour of the demo (a pretend second screen, nothing is sent):
+
+https://github.com/user-attachments/assets/df8bf4ca-51b8-4d82-8a66-b32d50b16596
+
+<table>
+<tr><td width="50%" valign="top"><img src="docs/img/gallery/home.jpg" alt="The home page: start a heap, join with a code or try the demo"><br><sub>The home page: start a heap, join with a code or try the demo</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/00-join.jpg" alt="Sam's phone joins my screen"><br><sub>Sam's phone joins my screen</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/img/gallery/01-arrive.jpg" alt="A photo arrives: sealed, checked and with its details removed"><br><sub>A photo arrives: sealed, checked and with its details removed</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/03-drag.jpg" alt="I drag a photo from my stack onto Sam's phone"><br><sub>I drag a photo from my stack onto Sam's phone</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/img/gallery/04-people.jpg" alt="Everyone in the heap in one list"><br><sub>Everyone in the heap in one list</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/05-check.jpg" alt="Check words: the same four words on both screens"><br><sub>Check words: the same four words on both screens</sub></td></tr>
+<tr><td width="50%" valign="top"><img src="docs/img/gallery/06-list.jpg" alt="Decks as a list, for large text or a screen reader"><br><sub>Decks as a list, for large text or a screen reader</sub></td><td width="50%" valign="top"><img src="docs/img/gallery/07-leave.jpg" alt="Leave and clear: nothing stays on this device"><br><sub>Leave and clear: nothing stays on this device</sub></td></tr>
+</table>
+
+## Features
+
+- Joining screens: each person taps the edge that faces the other, and up to 15 devices (the limit in `web/check.js`) share one table.
+- Moving photos: drag or flick a photo over the seam and it lands on the next screen. Send to… does the same from a menu, for screens that aren't joined.
+- Save all: every photo in the heap in one tap, through the share sheet, or as downloads where the browser can't share files.
+- Invite: a QR code and a link, plus a second QR code that adds your own other device without asking the host.
+- Letting people in: the host approves each new device, or lets everyone in.
+- Check words: both screens show four words worked out from their keys. If they match, nobody is in the middle, the room server included.
+- Photos keep their place and camera details only if Keep photo details is on: JPEG photos have them removed before sharing.
+- Files up to 200 MB. Programs and scripts can't be shared, and a pasted link is shown as plain text until someone taps it.
+- Ending a heap: the host ends it for everyone, people get 5 minutes to save what they haven't saved, and nothing is kept after that.
+- Decks as a list and keyboard shortcuts, for large text, screen readers and keyboard use.
 
 ## How it works
 
-- Rooms, screen joins and the shared clock run over Supabase Realtime (`web/net.js`, `web/layout.js`).
-- Files go device to device over WebRTC. If the network blocks that, they go through the room server, end-to-end encrypted (`web/peers.js`, `web/seal.js`).
-- Everything received from other devices is checked before use (`web/check.js`).
+- The room server is Supabase Realtime (`web/net.js`): who is in the heap, the shared clock and which screens are joined.
+- Photos and files go device to device over WebRTC (`web/peers.js`). When a network blocks that, they go through the room server sealed end to end with ECDH P-256, HKDF and AES-256-GCM (`web/seal.js`).
+- Everything received from another device is checked before it is used (`web/check.js`), and a file is kept only if it matches its fingerprint.
+- `web/layout.js` works out where each screen sits on the shared table. `web/strip.js` removes details from JPEG photos.
 
-## Limits
+## Limitations
 
-- The room server could swap encryption keys (an active attack). There is no check for this yet.
-- Anyone with the room code can join the room.
-- **Photos keep their location and camera details.** Anyone in the room can read them from the file. Removing them is planned (S6). Don't share photos whose location you want to keep private.
+- At most 15 devices in a heap: it keeps the free room server's 200 connections enough for several heaps at once (`web/check.js`).
+- Files are held in memory while they arrive, up to 200 MB each (`web/check.js`).
+- HEIC, PNG, WebP and video are sent with their details. The sender sees "details not removed" before sharing.
+- Files from other devices are checked for size and fingerprint, not for what they contain.
 - Test with your own photos only.
+
+## Privacy
+
+heap has no analytics or tracking. The room server (Supabase) sees each device's name, the heap code, who is in which heap and when, and sealed bytes when a transfer goes through it. It never sees a photo in readable form, and nothing is stored on a server.
+
+## The software factory
+
+Most of heap is built by an unattended factory on my laptop: I write and label tickets, it checks, builds and reviews them, and I merge.
+
+<p align="center"><img src="docs/img/factory.png" alt="The factory's two lanes: intake checks each ticket against the code with Codebase Wisdom and two blind scorers, asks me only the questions on its must-ask list (what users see, accessibility, security or privacy, data loss, anything hard to undo, quota, message format, a PRD conflict, scope) in the Decisions issue and decides the rest; the build lane's agent writes tests first, the runner proves each test commit fails on its own, then Qodo's local review, a scope check, Qodo's PR review, a blind review and qodo-gate with CI come before I merge. Arnica and Checkly run after the merge, and what they find becomes a new ticket." width="900"></p>
+
+1. Intake (`scripts/intake.mjs`, every 5 minutes) checks every ticket labelled `triage` before any code. Codebase Wisdom checks what the ticket says about the code, and the runner checks every quote. Two scorers rate it on a rubric from SWE-bench Verified. Questions on the must-ask list (AGENTS.md rule 8: what users see, accessibility, security or privacy, heap's security rules, data loss, anything hard to undo, money or quota, message format, a PRD conflict, scope or past decisions) go to one Decisions issue with a recommended answer to tick, and the factory decides and logs the rest. A ready ticket gets `ready-for-agent`.
+2. The build lane (`scripts/agent-watch.mjs`, every 5 minutes) works one ticket at a time, in its own worktree and branch. A Claude Code agent works it with the `work-ticket` skill, tests first. It has no GitHub access, and the code it writes runs only in a throwaway container.
+3. Before the push: `npm test`, each `test:` commit proven to fail on its own, the device check for website and sharing tickets, and Qodo's review of the unpushed commits.
+4. On the PR: Qodo's review, then a blind review that never sees Qodo's findings. Every High or Medium is fixed test first, or disputed with evidence.
+5. The gate: `qodo-gate` (`scripts/qodo-gate.mjs`) and CI's `npm test` are required by the `protect main` ruleset. Only I merge.
+
+Anything a run finds outside its ticket becomes a `found-by: factory` ticket, which waits until I label it `triage`.
+
+<details>
+<summary>The same flow as a diagram GitHub draws</summary>
+
+```mermaid
+flowchart TD
+  T[I write a short ticket and label it triage] --> W
+  subgraph Intake[Intake lane, read only]
+    W[Codebase Wisdom: every claim checked against main] --> S[Two blind scorers: SWE-bench Verified rubric]
+    S -->|needs a fix| F[I fix the ticket]
+    S -->|a must-ask question| Q[Decisions issue: I tick or /decide]
+    S -->|anything else| L[Decided and logged as D-n]
+    F --> W
+    Q --> W
+  end
+  S -->|ready| A
+  subgraph Build[Build lane, one ticket at a time]
+    A[Agent with the work-ticket skill: tests first] --> R[Runner: npm test, each test commit proven red]
+    R --> DC[Device check for website and sharing tickets]
+    DC --> LR[Qodo's local review before the push]
+    LR -->|High or Medium| SC[Scope check: repro on the branch and on main]
+    SC -->|the branch's| A
+    SC -->|on main too| FB[found-by: factory ticket]
+    LR --> PR[Qodo's PR review]
+    SC -->|clean or disputed| PR
+    PR --> BR[Blind review: never sees Qodo's findings]
+    BR --> G[qodo-gate and CI, both required]
+  end
+  G --> M[I merge]
+  M --> AR[Arnica scans a fork of main] --> AF[I read the findings]
+  M --> CK[Checkly opens the live site every hour] -->|fails| EM[Email to me]
+  AF -->|a real one| T
+  EM --> T
+  FB -->|I label it triage| T
+```
+
+</details>
+
+https://github.com/user-attachments/assets/b72c9546-8942-4a68-808c-2e712f118174
+
+### Qodo in the factory
+
+- Codebase Wisdom (`qodo read`, through the `qodo-codebase-wisdom` skill) checks every statement a ticket makes about the code, before any code is written.
+- Qodo's local review (`qodo review`, through the `qodo-review` skill) runs on the unpushed commits before every push, so most findings are fixed before the PR exists.
+- Qodo's PR review runs on every push. The runner reads its findings through `qodo-review-resolver` and decides from them, never from scraped comments.
+- `qodo-gate` (`scripts/qodo-gate.mjs`) posts the gate as a required status: no open High or Medium, and a complete review of the head.
+- Qodo reviews against the rules in [AGENTS.md](AGENTS.md), which grew from the causes of its own earlier findings.
+
+### Run the factory
+
+Requires Linux with user systemd, Node.js, Docker, and logged-in `gh`, `claude` and `qodo` CLIs.
+
+```sh
+npm install
+npx playwright install chromium
+npm test                       # unit tests, then the browser tests against a local room-server stand-in
+for u in qodo-agent qodo-intake; do
+  systemctl --user link "$PWD/scripts/systemd/$u.service" "$PWD/scripts/systemd/$u.timer"
+  systemctl --user enable --now "$u.timer"
+done
+```
+
+Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`. `QODO_DRY_RUN=1` logs every GitHub write instead of making it.
+
+### Still manual
+
+- Answering must-ask questions in the Decisions issue, and merging.
+- Checks on real devices (phones, other browsers) and against the live room server: they stay unticked in the PR for me.
+- Changes to the factory itself (`scripts/`, `.github/`, `.claude/`, `AGENTS.md`): agents may not edit them, so I make them in my own PRs.
+
+## Testing
+
+```sh
+npm test                    # unit tests, then two browsers direct and over the relay, on a local room-server stand-in
+npm run test:browsers:live  # the same browser tests against the real room server
+```
+
+`npm test` uses no Supabase quota. The live run does, so it runs by hand, once before merging a change to joining or transfer. What each test covers is in [docs/TESTING.md](docs/TESTING.md).
 
 ## Docs
 
-- [PRD](docs/PRD.md): what it should do and why
-- [Architecture](docs/ARCHITECTURE.md): how it's built
+- [PRD](docs/PRD.md): what heap should do and why
+- [Architecture](docs/ARCHITECTURE.md): how it's built, and every message between devices
 - [Threat model](docs/THREAT-MODEL.md): how it could be attacked
 - [Testing](docs/TESTING.md): how it's tested
+- Coding-agent instructions: [AGENTS.md](AGENTS.md)
 
 Built for the [Qodo hackathon](https://hackathon.qodo.ai). This repo started as a different project (Polywogs); its history is kept.
 
 Uses [supabase-js](https://github.com/supabase/supabase-js), [exifr](https://github.com/MikeKovarik/exifr) and [hash-wasm](https://github.com/Daninet/hash-wasm) (MIT), in `web/vendor/`.
+
+## License
+
+[MIT](LICENSE)
