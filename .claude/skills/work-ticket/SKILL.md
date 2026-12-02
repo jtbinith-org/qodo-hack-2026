@@ -57,7 +57,9 @@ A test this branch didn't write fails: step 4 says how to find whose it is (unat
 
 ## 7. Handle the review
 Started separately, for example "handle the review of #N".
-- Read the findings: `gh pr view <PR> --json comments,reviews` for Qodo's summary and `gh api repos/{owner}/{repo}/pulls/<PR>/comments` for inline comments. Use `--json`: the plain `--comments` form fails here and can print nothing while still exiting 0.
+- Read the findings from Qodo's review session, the same read the gate makes (`scripts/qodo-gate.mjs`): `qodo read pr-review-session findings --pr-url https://github.com/jtbinith/qodo-hack-2026/pull/<PR> --json`. Qodo's rendered PR comment is edited in place and can lag behind it, so it isn't the source.
+- Check the findings are for the head before using them: `review_session.commit_sha` must be the PR's head (`gh pr view <PR> --json headRefOid -q .headRefOid`), and its `status` is `completed` and `review_complete` is `true`. If not, Qodo hasn't finished reviewing the head: wait and read again, and don't work from an older review. `node scripts/qodo-gate.mjs <PR>` prints the gate's verdict from the same read.
+- Qodo's comments are for context only: `gh pr view <PR> --json comments` shows each finding's type, and `gh api repos/{owner}/{repo}/pulls/<PR>/comments` its inline comments. Use `--json`: the plain `--comments` form fails here and can print nothing while still exiting 0.
 - For each Qodo finding, note its type and severity (see **Quality gate**) and say whether it is valid, wrong or out of scope, checked against the code and the ticket. Note anything the ticket asked for that the review didn't check.
 - Fix what the **Quality gate** says to fix, test first: a `test:` commit, then a `fix:` commit, for each finding. Rerun `npm test`. Stop before pushing, as in step 6.
 - End with the gate report (see **Quality gate**).
