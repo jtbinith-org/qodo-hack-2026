@@ -86,3 +86,20 @@ test('the intake check reads what each must-ask reason means from rule 8, not fr
   assert.match(src, /AGENTS\.md rule 8/);
   assert.doesNotMatch(src, /"hard to undo" is/);
 });
+
+// #268 (Qodo's whole-project review): step 7 read Qodo's findings from the rendered PR comments, which
+// Qodo edits in place and which can lag. It reads them from Qodo's review session, as the gate does.
+test("#268: step 7 reads the findings from Qodo's review session, the same read as scripts/qodo-gate.mjs", () => {
+  const gate = readFileSync(file('scripts/qodo-gate.mjs'), 'utf8');
+  const args = /sh\(QODO_BIN, \[([^\]]*'--pr-url')/.exec(gate)?.[1].match(/'([^']+)'/g).map((a) => a.slice(1, -1)).join(' ');
+  assert.equal(args, 'read pr-review-session findings --pr-url');
+  assert.ok(step(7).includes(`qodo ${args} https://github.com/jtbinith/qodo-hack-2026/pull/<PR> --json`), 'step 7 runs the gate\'s read');
+  assert.doesNotMatch(step(7), /Read the findings: `gh pr view/, 'the rendered comments are not the source');
+});
+test("#268: step 7 checks the findings are for the PR's head commit before using them", () => {
+  const s = step(7);
+  assert.match(s, /headRefOid/);
+  assert.match(s, /`review_session\.commit_sha`/);
+  assert.match(s, /`status` is `completed` and `review_complete` is `true`/);
+  assert.match(s, /don't work from an older review/i);
+});
