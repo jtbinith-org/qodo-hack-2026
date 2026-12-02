@@ -31,14 +31,20 @@ const decisions = [...read('decisions-224.md').matchAll(/^- (?:\[ \] )?\*\*D-(\d
   .map(([, d, t, rest]) => ({ d: Number(d), tickets: t.match(/\d+/g).map(Number), open: rest.includes('→ Recommended'), factory: rest.includes('decided by the factory') }))
   .filter((x) => !x.open && x.tickets.some((n) => RUN_TICKETS.includes(n)) && x.d >= 16);
 
+// intake's handbacks (not-ready or needs-decision) for this run's tickets: the same kind of event as the
+// old build lane's Codebase Wisdom stops, a ticket sent back to me, but now before pickup (Qodo on #262)
 const intake = events.filter(inWin(RUN)).filter((e) => RUN_TICKETS.includes(e.n) && /^intake: (not-ready|needs-decision)/.test(e.msg));
-const b = count('before'), r = count('run'), bOut = count('before', 'outside'), rOut = count('run', 'outside');
-const pct = (from, to) => `${Math.round((to - from) / from * 100)}%`;
-console.log(`Before (13–30 Nov, ${BEFORE_TICKETS.length} tickets) vs this run (1–2 Dec, ${BUILT.length} tickets built)\n`);
-console.log(`Stops in all:                      ${b} vs ${r}  (${(b / BEFORE_TICKETS.length).toFixed(2)} vs ${(r / BUILT.length).toFixed(2)} a ticket)`);
-console.log(`Ticket questions found mid-build:  ${count('before', 'ticket-question')} vs ${count('run', 'ticket-question')}`);
-console.log(`Stops from outside the factory:    ${bOut} vs ${rOut}`);
-console.log(`Stops from inside, per ticket:     ${((b - bOut) / BEFORE_TICKETS.length).toFixed(2)} vs ${((r - rOut) / BUILT.length).toFixed(2)}  (${pct((b - bOut) / BEFORE_TICKETS.length, (r - rOut) / BUILT.length)})`);
-console.log(`This run's stops by category:      ${['outside', 'on-purpose', 'limit', 'mine', 'ticket-question'].map((c) => `${c} ${count('run', c)}`).join(', ')}`);
-console.log(`Ticket problems intake sent back before any code: ${intake.length}, on ${new Set(intake.map((e) => e.n)).size} tickets`);
-console.log(`Design questions decided:          ${decisions.length}, ${decisions.filter((x) => x.factory).length} by the factory and ${decisions.filter((x) => !x.factory).length} by me`);
+const bQ = count('before', 'ticket-question'), bOut = count('before', 'outside'), bIn = count('before') - bQ - bOut;
+const rQ = intake.length + count('run', 'ticket-question'), rOut = count('run', 'outside'), rIn = count('run') - count('run', 'ticket-question') - rOut;
+const askedBefore = stopsIn(BEFORE).map((e) => /Codebase Wisdom found (\d+) question/.exec(e.msg)).filter(Boolean).reduce((a, m) => a + Number(m[1]), 0);
+const pct = (from, to) => `${Math.round((to - from) / from * 100)}%`, per = (n, t) => (n / t).toFixed(2);
+const T = BEFORE_TICKETS.length, R = RUN_TICKETS.length, B = BUILT.length;
+console.log(`Before (13–30 Nov, ${T} tickets) vs this run (1–2 Dec, ${R} tickets through intake, ${B} built)\n`);
+console.log(`Handbacks to me in all:            ${bQ + bOut + bIn} vs ${rQ + rOut + rIn}`);
+console.log(`  ticket questions:                ${bQ} in the build lane, after pickup  vs  ${intake.length} in intake, before pickup (${count('run', 'ticket-question')} in the build lane)`);
+console.log(`    per ticket:                    ${per(bQ, T)} vs ${per(rQ, R)}`);
+console.log(`  from outside the factory:        ${bOut} vs ${rOut}`);
+console.log(`  everything else (inside):        ${bIn} vs ${rIn}, per built ticket ${per(bIn, T)} vs ${per(rIn, B)} (${pct(bIn / T, rIn / B)})`);
+console.log(`This run's build-lane stops:       ${['outside', 'on-purpose', 'limit', 'mine', 'ticket-question'].map((c) => `${c} ${count('run', c)}`).join(', ')}`);
+console.log(`Design questions before:           all came to me (${askedBefore} asked across ${bQ - stopsIn(BEFORE).filter((e) => /wrong about the code/.test(e.msg)).length} stops, some asked again)`);
+console.log(`Design questions this run:         ${decisions.length}, ${decisions.filter((x) => x.factory).length} by the factory and ${decisions.filter((x) => !x.factory).length} by me`);

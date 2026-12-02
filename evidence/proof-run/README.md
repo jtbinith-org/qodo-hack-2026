@@ -18,25 +18,25 @@ The numbers in my final post, and where each one comes from. Run `node evidence/
 ## What `count.mjs` prints
 
 ```
-Before (13–30 Nov, 11 tickets) vs this run (1–2 Dec, 4 tickets built)
+Before (13–30 Nov, 11 tickets) vs this run (1–2 Dec, 5 tickets through intake, 4 built)
 
-Stops in all:                      49 vs 21  (4.45 vs 5.25 a ticket)
-Ticket questions found mid-build:  16 vs 0
-Stops from outside the factory:    5 vs 12
-Stops from inside, per ticket:     4.00 vs 2.25  (-44%)
-This run's stops by category:      outside 12, on-purpose 5, limit 2, mine 2, ticket-question 0
-Ticket problems intake sent back before any code: 6, on 3 tickets
-Design questions decided:          40, 33 by the factory and 7 by me
+Handbacks to me in all:            49 vs 27
+  ticket questions:                16 in the build lane, after pickup  vs  6 in intake, before pickup (0 in the build lane)
+    per ticket:                    1.45 vs 1.20
+  from outside the factory:        5 vs 12
+  everything else (inside):        28 vs 9, per built ticket 2.55 vs 2.25 (-12%)
+This run's build-lane stops:       outside 12, on-purpose 5, limit 2, mine 2, ticket-question 0
+Design questions before:           all came to me (35 asked across 11 stops, some asked again)
+Design questions this run:         40, 33 by the factory and 7 by me
 ```
 
 ## How each is counted
-- **A stop** is a line `#<ticket> agent-needs-help: …` in `events.log`. That's the moment the factory hands a ticket back to me.
-- **Ticket questions found mid-build** are stops where Codebase Wisdom (Qodo's ask-the-code check) found that the ticket left a design question open or was wrong about the code. On the old factory that happened inside a build. Now intake asks first, so in this run it happened 0 times.
+- **A handback** is any time the factory gives a ticket back to me. In the build lane it's a line `#<ticket> agent-needs-help: …`. In intake it's `intake: not-ready` or `intake: needs-decision`. Both count, so the two windows compare the same thing (Qodo's review of this PR pointed out that an earlier version counted only the build lane's).
+- **Ticket questions** are handbacks about the ticket, not the code: Codebase Wisdom (Qodo's ask-the-code check) found a design question the ticket left open, or found the ticket wrong about the code. On the old factory that happened in the build lane after pickup, which holds up every ticket behind it, because the build lane takes one ticket at a time. Now intake asks before pickup, several tickets at once. In this run the build lane had 0.
 - **Outside** means the cause wasn't the factory or the code: my credentials, network drops, GitHub errors and GitHub's incident on 2 Dec. Each one is named in `stops.csv`.
-- **Inside, per ticket** is (all stops − outside stops) ÷ tickets: (49 − 5) ÷ 11 = 4.0 before and (21 − 12) ÷ 4 = 2.25 now.
-- **On purpose** means the factory stopped rather than guess: a test that failed only sometimes, a design call that was mine, or a device check that had nothing to check (#240, #258). **Limit** means a limit I set did its job: the 45-minute agent limit and the 5 `/agent retry`s. **Mine** means I caused it.
-- **Sent back by intake** are `intake: not-ready` or `intake: needs-decision` lines for this run's tickets, before any code was written.
-- **Design questions** are the answers in #224 for this run's tickets (D-16 onward), not counting the ones still open. "Decided by the factory" is written on each one the factory answered itself.
+- **Everything else (inside)** is the rest, per built ticket: 28 ÷ 11 before and 9 ÷ 4 now.
+- In this run's build lane, **on purpose** means the factory stopped rather than guess: a test that failed only sometimes, a design call that was mine, or a device check that had nothing to check (#240, #258). **Limit** means a limit I set did its job: the 45-minute agent limit and the 5 `/agent retry`s. **Mine** means I caused it.
+- **Design questions before** are the questions in those Codebase Wisdom stops. All of them came to me, and a ticket checked again could ask some again. **This run** counts the answers in #224 for this run's tickets (D-16 onward), not counting the ones still open. "Decided by the factory" is written on each one the factory answered itself.
 - **Waiting on me (96.5 h) and machine time (about 16 h)** before the rebuild are my reading of the log on 30 Nov, in `plan-30-nov.md`. They aren't recounted here.
 
 ## Lines worth reading
