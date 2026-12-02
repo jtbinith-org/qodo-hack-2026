@@ -1,0 +1,71 @@
+window,time,ticket,category,why (my reading),what the factory said (first 100 characters)
+before,2026-11-13T07:07:53Z,#41,inside,,The agent stopped instead of guessing:
+before,2026-11-13T07:14:54Z,#49,inside,,The agent stopped instead of guessing:
+before,2026-11-13T07:28:50Z,#49,inside,,The agent stopped instead of guessing:
+before,2026-11-13T08:05:11Z,#41,inside,,"`756e022 test: a tap with every incoming slot taken asks for nothing (C6, #52 review)` fails, but no"
+before,2026-11-13T08:58:33Z,#41,inside,,The agent stopped instead of guessing. This branch changes only save()/dropped()/expect() in web/ind
+before,2026-11-13T09:28:57Z,#41,inside,,The agent stopped instead of guessing. This branch changes only save()/dropped()/expect() in web/ind
+before,2026-11-13T09:51:23Z,#41,outside,GitHub changed its API (classic Projects retired) and the runner crashed,The runner crashed: Command failed: gh pr edit 52 -R jtbinith/qodo-hack-2026 --body-file ~/.local/st
+before,2026-11-21T21:40:09Z,#61,inside,,The agent stopped instead of guessing. The branch changes only how the time keeper sends layouts (we
+before,2026-11-21T22:08:22Z,#61,inside,,The agent stopped instead of guessing. The branch changes only how a device handles a layout message
+before,2026-11-21T23:03:46Z,#61,inside,,Agent run 1 (work) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/61-1-work.log`
+before,2026-11-22T17:47:04Z,#96,inside,,`4f75dbc test: a device that hears late that the time keeper changed shows its Joined in the browser
+before,2026-11-22T21:29:01Z,#96,inside,,"The agent stopped instead of guessing. This exact timeout (the first transfer, files.size === 4, rig"
+before,2026-11-22T22:27:34Z,#96,inside,,"Qodo's review of f642be7 is not complete, so the gate can't be checked. Ask Qodo to review it again,"
+before,2026-11-22T23:47:10Z,#96,outside,my credential setting returned nothing,Agent run 4 (owner-comment) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/96-4-owner-c
+before,2026-11-23T00:15:54Z,#96,inside,,Something changed on GitHub during agent run 5 (owner-comment). The agent isn't allowed to touch Git
+before,2026-11-23T00:47:00Z,#96,outside,network: could not reach GitHub,The runner crashed: Command failed: gh api repos/jtbinith/qodo-hack-2026/pulls/112 error connecting 
+before,2026-11-23T01:55:15Z,#96,inside,,"Qodo's review of b927d48 is not complete, and Qodo hadn't started a new review 10 min after it was a"
+before,2026-11-23T02:19:56Z,#96,inside,,The agent judged none of the 1 High or Medium findings from Qodo's local review valid (its evidence 
+before,2026-11-23T03:00:28Z,#96,inside,,The /agent instruction limit (3) is used up.
+before,2026-11-23T04:44:14Z,#21,inside,,"Qodo's review of d264fe6 is not complete, twice: the runner asked Qodo to review again and the new r"
+before,2026-11-23T10:56:47Z,#21,inside,,"Qodo's review of cc2cc80 is not complete, twice: the runner asked Qodo to review again and the new r"
+before,2026-11-23T12:21:49Z,#21,outside,GitHub returned HTTP 504,The runner crashed: Command failed: gh api repos/jtbinith/qodo-hack-2026/pulls/116 gh: HTTP 504
+before,2026-11-23T13:02:12Z,#21,inside,,The agent made no commit for the 1 findings the blind review reproduced: it judged them wrong or sto
+before,2026-11-23T13:34:22Z,#72,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 3 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-23T13:46:42Z,#72,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 2 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-23T13:58:36Z,#72,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 3 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-23T15:57:29Z,#72,inside,,The agent made no commit for the 1 High or Medium findings from Qodo's local review: it judged them 
+before,2026-11-26T13:08:54Z,#72,inside,,1 High or Medium findings from Qodo's local review still open after 2 local rounds: High: Settled sh
+before,2026-11-26T21:55:11Z,#102,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 4 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-26T22:06:55Z,#102,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 4 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-26T22:59:14Z,#102,ticket-question,found mid-build: the ticket was wrong about the code,"Codebase Wisdom found the ticket wrong about the code on main, before any code was written. Each quo"
+before,2026-11-26T23:11:44Z,#102,ticket-question,found mid-build: the ticket was wrong about the code,"Codebase Wisdom found the ticket wrong about the code on main, before any code was written. Each quo"
+before,2026-11-29T14:38:17Z,#199,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 2 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-29T16:01:30Z,#204,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 2 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-29T16:24:34Z,#204,inside,,Something changed on GitHub during agent run 1 (wisdom). The agent isn't allowed to touch GitHub. 
+before,2026-11-29T17:07:07Z,#204,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 2 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-29T18:04:56Z,#204,inside,,The runner crashed: Cannot read properties of undefined (reading 'slice')
+before,2026-11-29T19:56:59Z,#204,inside,,No repro failed on this branch for 1 of the local review's High or Medium findings: Medium: Later li
+before,2026-11-29T21:01:01Z,#204,outside,my credential setting returned nothing,Agent run 6 (blind-review-0) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/204-6-blind
+before,2026-11-29T22:35:55Z,#204,inside,,Something changed on GitHub during agent run 9 (blind-1). The agent isn't allowed to touch GitHub. 
+before,2026-11-29T23:15:28Z,#204,inside,,No repro failed on this branch for 1 of the local review's High or Medium findings: High: Resize sen
+before,2026-11-30T00:07:41Z,#204,inside,,Something changed on GitHub during agent run 13 (blind-2). The agent isn't allowed to touch GitHub. 
+before,2026-11-30T01:31:12Z,#71,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 6 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-30T01:44:13Z,#71,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 4 questions the ticket leaves open that decide the design. Nothing was built. 
+before,2026-11-30T01:57:18Z,#71,ticket-question,found mid-build: the ticket was wrong about the code,"Codebase Wisdom found the ticket wrong about the code on main, before any code was written. Each quo"
+before,2026-11-30T02:10:26Z,#71,ticket-question,found mid-build: the ticket was wrong about the code,"Codebase Wisdom found the ticket wrong about the code on main, before any code was written. Each quo"
+before,2026-11-30T02:24:29Z,#71,ticket-question,found mid-build: the ticket was wrong about the code,"Codebase Wisdom found the ticket wrong about the code on main, before any code was written. Each quo"
+before,2026-11-30T03:11:46Z,#71,inside,,"Agent run 2 left uncommitted changes, so the tested code wouldn't be the pushed code: ?? core"
+before,2026-11-30T03:24:53Z,#169,ticket-question,found mid-build: a design question the ticket left open,Codebase Wisdom found 3 questions the ticket leaves open that decide the design. Nothing was built. 
+run,2026-12-01T23:35:39Z,#124,mine,my board sync moved the card mid-run (fixed the same night),Something changed on GitHub during agent run 4 (blind-review-0). The agent isn't allowed to touch Gi
+run,2026-12-02T00:44:01Z,#81,on-purpose,"device check had no check point for this change, so it would not pass it (#240)","The device check stopped (exit 2), so this isn't a pass: no check point ran"
+run,2026-12-02T00:54:08Z,#82,outside,my login expired,Agent run 1 (work) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/82-1-work.log`
+run,2026-12-02T02:18:05Z,#81,outside,network dropped when the laptop was unplugged; the stop comment could not post,Found #81 labelled agent-working with no run in progress (phase: help). A run probably crashed.
+run,2026-12-02T03:13:44Z,#81,on-purpose,a test failed only sometimes; it stopped rather than guess,The agent stopped instead of guessing. It is intermittent.
+run,2026-12-02T05:46:13Z,#81,mine,I commented on the PR mid-run (#245),Something changed on GitHub during agent run 12 (blind-2). The agent isn't allowed to touch GitHub. 
+run,2026-12-02T06:49:37Z,#81,on-purpose,it disputed a Qodo finding that went against my design; my call (D-25),The agent made no commit for the 1 High or Medium findings from Qodo's local review: it judged them 
+run,2026-12-02T09:39:23Z,#81,outside,credential setting broken by a tool update,Agent run 15 (owner-comment) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/81-15-owner
+run,2026-12-02T09:49:16Z,#81,outside,credential setting broken by a tool update,Agent run 16 (owner-comment) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/81-16-owner
+run,2026-12-02T09:59:02Z,#81,outside,credential setting broken by a tool update,Agent run 17 (owner-comment) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/81-17-owner
+run,2026-12-02T10:31:19Z,#81,outside,network blip: Qodo could not be reached,Qodo's local review of the unpushed commits didn't give a complete result (Qodo's review couldn't be
+run,2026-12-02T13:22:33Z,#82,on-purpose,a test failed only sometimes; flake-or-regression then found it already flaky on main (#250),"The agent stopped instead of guessing. FAIL a flick let go on A glides across to B (false); B says """
+run,2026-12-02T14:42:10Z,#82,outside,GitHub API error while posting a comment,The runner crashed: Command failed: gh issue comment 249 -R jtbinith/qodo-hack-2026 --body **Blind r
+run,2026-12-02T16:47:02Z,#82,limit,an agent hit its 45-minute limit just as it finished,"Agent run 11 (blind-3) didn't finish: exit 255, ETIMEDOUT. Log: `~/.local/state/qodo-agent/logs/82-1"
+run,2026-12-02T16:52:10Z,#82,outside,GitHub incident: label search out of date,Found #82 labelled agent-working with no run in progress (phase: help). A run probably crashed.
+run,2026-12-02T16:57:17Z,#82,outside,GitHub incident: label search out of date,Found #82 labelled agent-working with no run in progress (phase: help). A run probably crashed.
+run,2026-12-02T18:31:43Z,#82,outside,GitHub incident: Qodo never got the review notification,Qodo hasn't finished a review of 7d2a330 yet after 10 min.
+run,2026-12-02T19:17:49Z,#82,outside,credential setting rewritten when an agent started,Agent run 12 (scope-pr) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/82-12-scope-pr.l
+run,2026-12-02T19:23:08Z,#82,limit,the 5 /agent retries were used up,The /agent retry limit (5) is used up.
+run,2026-12-02T20:03:55Z,#233,on-purpose,"device check cannot read a tab title, so it would not pass it (#258)","The device check stopped (exit 2), so this isn't a pass: no check point ran"
+run,2026-12-02T20:25:45Z,#233,outside,credential setting rewritten when an agent started,Agent run 2 (blind-review-0) didn't finish: exit 1. Log: `~/.local/state/qodo-agent/logs/233-2-blind
