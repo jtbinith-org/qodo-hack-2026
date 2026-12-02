@@ -8,7 +8,7 @@ Share photos and videos side by side between phones, tablets and laptops in the 
 
 ## Quick Start
 
-Open [heap](https://jtbinith.github.io/qodo-hack-2026/heap/) on two devices. One taps Start a heap; the other scans its QR code or types the 10-letter heap code. Put the screens side by side and tap the edges that face each other. The two screens are now one table, and a photo dragged over the seam lands on the other screen.
+Open [heap](https://jtbinith.github.io/qodo-hack-2026/heap/) on two devices. One taps Start a heap; the other scans its QR code or types the 10-letter heap code. Put the screens side by side and tap the edges that face each other. The two screens are now one table and a photo dragged over the seam lands on the other screen.
 
 To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-2026/heap/?demo): a pretend second screen on the same page, where nothing is sent.
 
@@ -28,15 +28,15 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 
 ## Features
 
-- Joining screens: each person taps the edge that faces the other, and up to 15 devices (the limit in `web/check.js`) share one table.
+- Joining screens: each person taps the edge that faces the other and up to 15 devices (the limit in `web/check.js`) share one table.
 - Moving photos: drag or flick a photo over the seam and it lands on the next screen. Send to… does the same from a menu, for screens that aren't joined.
-- Save all: every photo in the heap in one tap, through the share sheet, or as downloads where the browser can't share files.
+- Save all: every photo in the heap in one tap, through the share sheet or as downloads where the browser can't share files.
 - Invite: a QR code and a link, plus a second QR code that adds your own other device without asking the host.
-- Letting people in: the host approves each new device, or lets everyone in.
+- Letting people in: the host approves each new device or lets everyone in.
 - Check words: both screens show four words worked out from their keys. If they match, nobody is in the middle, the room server included.
 - Photos keep their place and camera details only if Keep photo details is on: JPEG photos have them removed before sharing.
-- Files up to 200 MB. Programs and scripts can't be shared, and a pasted link is shown as plain text until someone taps it.
-- Ending a heap: the host ends it for everyone, people get 5 minutes to save what they haven't saved, and nothing is kept after that.
+- Files up to 200 MB. Programs and scripts can't be shared and a pasted link is shown as plain text until someone taps it.
+- Ending a heap: the host ends it for everyone, people get 5 minutes to save what they haven't saved and nothing is kept after that.
 - Decks as a list and keyboard shortcuts, for large text, screen readers and keyboard use.
 
 ## How it works
@@ -44,7 +44,7 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 - The room server is Supabase Realtime (`web/net.js`): who is in the heap, the shared clock and which screens are joined.
 - Photos and files go device to device over WebRTC (`web/peers.js`). When a network blocks that, they go through the room server sealed end to end with ECDH P-256, HKDF and AES-256-GCM (`web/seal.js`).
 - Two devices can compare four check words made from both public keys, so a room server that swapped the keys would show different words (`web/seal.js`).
-- Everything received from another device is checked before it is used (`web/check.js`), and a file is kept only if it matches its fingerprint.
+- Everything received from another device is checked before it is used (`web/check.js`) and a file is kept only if it matches its fingerprint.
 - `web/layout.js` works out where each screen sits on the shared table. `web/strip.js` removes details from JPEG photos.
 
 ## Limitations
@@ -57,18 +57,18 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 
 ## Privacy
 
-heap has no analytics or tracking. The room server (Supabase) sees each device's name, the heap code, who is in which heap and when, and sealed bytes when a transfer goes through it. It never sees a photo in readable form, and nothing is stored on a server.
+heap has no analytics or tracking. The room server (Supabase) sees each device's name, the heap code, who is in which heap and when and sealed bytes when a transfer goes through it. It never sees a photo in readable form and nothing is stored on a server.
 
 ## The software factory
 
-Most of heap is built by an unattended factory on my laptop: I write and label tickets, it checks, builds and reviews them, and I merge.
+Most of heap is built by an unattended factory on my laptop: I write and label tickets, it checks, builds and reviews them and I merge.
 
-<p align="center"><img src="docs/img/factory.png" alt="The factory's two lanes: intake checks each ticket against the code with Codebase Wisdom and two blind scorers, asks me only the questions on its must-ask list (what users see, accessibility, security or privacy, data loss, anything hard to undo, quota, message format, a PRD conflict, scope) in the Decisions issue and decides the rest; the build lane's agent writes tests first, the runner proves each test commit fails on its own, then Qodo's local review, a scope check, Qodo's PR review, a blind review and qodo-gate with CI come before I merge. Arnica and Checkly run after the merge, and what they find becomes a new ticket." width="900"></p>
+<p align="center"><img src="docs/img/factory.png" alt="The factory's two lanes: intake checks each ticket against the code with Codebase Wisdom and two blind scorers, asks me only the questions on its must-ask list (what users see, accessibility, security or privacy, data loss, anything hard to undo, quota, message format, a PRD conflict, scope) in the Decisions issue and decides the rest; the build lane's agent writes tests first, the runner proves each test commit fails on its own, then Qodo's local review, a scope check, Qodo's PR review, a blind review and qodo-gate with CI come before I merge. Arnica and Checkly run after the merge and what they find becomes a new ticket." width="900"></p>
 
-1. Intake (`scripts/intake.mjs`, every 5 minutes) checks every ticket labelled `triage` before any code. Codebase Wisdom checks what the ticket says about the code, and the runner checks every quote. Two scorers rate it on a rubric from SWE-bench Verified. Questions on the must-ask list (AGENTS.md rule 8: what users see, accessibility, security or privacy, heap's security rules, data loss, anything hard to undo, money or quota, message format, a PRD conflict, scope or past decisions) go to one Decisions issue with a recommended answer to tick, and the factory decides and logs the rest. A ready ticket gets `ready-for-agent`.
-2. The build lane (`scripts/agent-watch.mjs`, every 5 minutes) works one ticket at a time, in its own worktree and branch. A Claude Code agent works it with the `work-ticket` skill, tests first. It has no GitHub access, and the code it writes runs only in a throwaway container.
-3. Before the push: `npm test`, each `test:` commit proven to fail on its own, the device check for website and sharing tickets, and Qodo's review of the unpushed commits.
-4. On the PR: Qodo's review, then a blind review that never sees Qodo's findings. Every High or Medium is fixed test first, or disputed with evidence.
+1. Intake (`scripts/intake.mjs`, every 5 minutes) checks every ticket labelled `triage` before any code. Codebase Wisdom checks what the ticket says about the code and the runner checks every quote. Two scorers rate it on a rubric from SWE-bench Verified. Questions on the must-ask list (AGENTS.md rule 8: what users see, accessibility, security or privacy, heap's security rules, data loss, anything hard to undo, money or quota, message format, a PRD conflict, scope or past decisions) go to one Decisions issue with a recommended answer to tick and the factory decides and logs the rest. A ready ticket gets `ready-for-agent`.
+2. The build lane (`scripts/agent-watch.mjs`, every 5 minutes) works one ticket at a time, in its own worktree and branch. A Claude Code agent works it with the `work-ticket` skill, tests first. It has no GitHub access and the code it writes runs only in a throwaway container.
+3. Before the push: `npm test`, each `test:` commit proven to fail on its own, the device check for website and sharing tickets and Qodo's review of the unpushed commits.
+4. On the PR: Qodo's review, then a blind review that never sees Qodo's findings. Every High or Medium is fixed test first or disputed with evidence.
 5. The gate: `qodo-gate` (`scripts/qodo-gate.mjs`) and CI's `npm test` are required by the `protect main` ruleset. Only I merge.
 
 Anything a run finds outside its ticket becomes a `found-by: factory` ticket, which waits until I label it `triage`.
@@ -115,14 +115,14 @@ flowchart TD
 - Codebase Wisdom (`qodo read`, through the `qodo-codebase-wisdom` skill) checks every statement a ticket makes about the code, before any code is written.
 - Qodo's local review (`qodo review`, through the `qodo-review` skill) runs on the unpushed commits before every push, so most findings are fixed before the PR exists.
 - Qodo's PR review runs on every push. The runner reads its findings through `qodo-review-resolver` and decides from them, never from scraped comments.
-- `qodo-gate` (`scripts/qodo-gate.mjs`) posts the gate as a required status: no open High or Medium, and a complete review of the head.
+- `qodo-gate` (`scripts/qodo-gate.mjs`) posts the gate as a required status: no open High or Medium and a complete review of the head.
 - Qodo reviews against the rules in [AGENTS.md](AGENTS.md), which grew from the causes of its own earlier findings.
 
 ### Run the factory
 
 Before the first run, once per machine:
 
-- Linux with user systemd, and Docker running (the agent's code runs in a throwaway container).
+- Linux with user systemd and Docker running (the agent's code runs in a throwaway container).
 - Node.js 24 or newer (CI uses 24, my laptop 25). Any install works: the installer below uses the `node` you run it with.
 - Logged-in CLIs. Check each one:
   - `gh auth status`
@@ -146,7 +146,7 @@ The committed units in `scripts/systemd/` keep my laptop's paths (`~/qodo-hack-2
 
 Then label a ticket `triage`. Progress is in `~/.local/state/qodo-agent/events.log`.
 
-To rehearse without touching GitHub, give a dry run its own state folder (both scripts refuse a dry run without one). It prints every GitHub write it would make, and how many tickets wait for intake, to the terminal:
+To rehearse without touching GitHub, give a dry run its own state folder (both scripts refuse a dry run without one). It prints every GitHub write it would make and how many tickets wait for intake, to the terminal:
 
 ```sh
 mkdir -p /tmp/qodo-rehearsal
@@ -158,7 +158,7 @@ A dry run keeps its work folders under `QODO_STATE` too, so it never touches a l
 
 ### Still manual
 
-- Answering must-ask questions in the Decisions issue, and merging.
+- Answering must-ask questions in the Decisions issue and merging.
 - Checks on real devices (phones, other browsers) and against the live room server: they stay unticked in the PR for me.
 - Changes to the factory itself (`scripts/`, `.github/`, `.claude/`, `AGENTS.md`): agents may not edit them, so I make them in my own PRs.
 
@@ -174,15 +174,15 @@ npm run test:browsers:live  # the same browser tests against the real room serve
 ## Docs
 
 - [PRD](docs/PRD.md): what heap should do and why
-- [Architecture](docs/ARCHITECTURE.md): how it's built, and every message between devices
+- [Architecture](docs/ARCHITECTURE.md): how it's built and every message between devices
 - [Threat model](docs/THREAT-MODEL.md): how it could be attacked
 - [Testing](docs/TESTING.md): how it's tested
 - Coding-agent instructions: [AGENTS.md](AGENTS.md)
-- Evidence: [the proof run](evidence/proof-run/README.md) behind my final post's numbers, and [the fresh setup log](evidence/fresh-setup/log.md)
+- Evidence: [the proof run](evidence/proof-run/README.md) behind my final post's numbers and [the fresh setup log](evidence/fresh-setup/log.md)
 
 Built for the [Qodo hackathon](https://hackathon.qodo.ai). This repo started as a different project (Polywogs); its history is kept.
 
-Uses [supabase-js](https://github.com/supabase/supabase-js), [exifr](https://github.com/MikeKovarik/exifr), [hash-wasm](https://github.com/Daninet/hash-wasm) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), in `web/vendor/`, [three.js](https://github.com/mrdoob/three.js) (MIT) for the home page's 3D scenes, in `web/scenes/vendor/`, and the Schibsted Grotesk and Anton fonts, in `web/vendor/fonts/` with their licences.
+Uses [supabase-js](https://github.com/supabase/supabase-js), [exifr](https://github.com/MikeKovarik/exifr), [hash-wasm](https://github.com/Daninet/hash-wasm) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT), in `web/vendor/`, [three.js](https://github.com/mrdoob/three.js) (MIT) for the home page's 3D scenes, in `web/scenes/vendor/` and the Schibsted Grotesk and Anton fonts, in `web/vendor/fonts/` with their licences.
 
 ## License
 
