@@ -80,3 +80,8 @@ test('the agent settings copy is private to its owner', () => {
   const src = readFileSync(new URL('../scripts/agent-watch.mjs', import.meta.url), 'utf8');
   assert.match(src, /writeFileSync\(AGENT_SETTINGS, [^\n]*\{ mode: 0o600 \}\); chmodSync\(AGENT_SETTINGS, 0o600\)/);
 });
+test('Qodo on #263: a refused path leaves every existing unit as it was', () => {
+  const src = readFileSync(new URL('../scripts/systemd/install.mjs', import.meta.url), 'utf8');
+  const prep = src.indexOf('const outs = '), firstWrite = src.indexOf('unlinkSync(');
+  assert.ok(prep > 0 && prep < firstWrite, 'every unit is generated (and every path checked) before anything is removed or written');
+});
