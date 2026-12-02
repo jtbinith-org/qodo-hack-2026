@@ -34,11 +34,12 @@ export function overlapCount(L, sizes, tol = 6) {
 }
 
 // Is this a well-formed list of joins between known devices? Used on layouts received
-// from the network, which may be malformed or forged.
+// from the network, which may be malformed or forged. Screens only join on facing edges (C15):
+// anything else would be drawn from edgeA alone, so it is malformed (#266)
 export function isValidJoins(joins, ids) {
   return Array.isArray(joins) && joins.every((j) => j && typeof j === 'object' &&
     ids.includes(j.a) && ids.includes(j.b) && j.a !== j.b &&
-    Object.hasOwn(OPPOSITE, j.edgeA) && Object.hasOwn(OPPOSITE, j.edgeB) &&
+    Object.hasOwn(OPPOSITE, j.edgeA) && j.edgeB === OPPOSITE[j.edgeA] &&
     Number.isFinite(j.alongA) && Number.isFinite(j.alongB));
 }
 
