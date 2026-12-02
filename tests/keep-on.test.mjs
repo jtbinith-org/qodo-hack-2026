@@ -86,3 +86,42 @@ test('a print let go at an outer edge, touching no other screen, only keeps its 
   assert.deepEqual(settle({ x: 1300, y: 760, w: 150, h: 150 }, 'them', rects), { anchor: 'them', x: 300, y: 760 }, 'below their screen: only the 40 px');
   assert.deepEqual(settle({ x: 1300, y: 900, w: 150, h: 150 }, 'them', rects), { anchor: 'them', x: 300, y: 804 });
 });
+
+// Qodo on #81: a deck can hold prints of different sizes (150×110 for a file with no thumbnail, 40–400 px from
+// another device). Every helper takes the whole deck, so every member of it comes to rest where the rule says
+const deck = [{ w: 150, h: 110 }, { w: 150, h: 150 }, { w: 400, h: 60 }];
+const shows = (at, d, s) => Math.min(at.x + d.w, s.w) - Math.max(at.x, 0) >= KEEP_ON && Math.min(at.y + d.h, s.h) - Math.max(at.y, 0) >= KEEP_ON;
+const fully = (at, d, s) => at.x >= 0 && at.y >= 0 && at.x + d.w <= s.w && at.y + d.h <= s.h;
+
+test('a deck of different sizes pushed past any edge keeps 40 px of every member on screen', () => {
+  for (const b of [{ x: -5000, y: -5000 }, { x: 5000, y: 5000 }, { x: -5000, y: 5000 }, { x: 5000, y: -5000 }])
+    for (const order of [deck, [...deck].reverse()]) {
+      const at = keepOn({ ...b, ...order[0] }, scr, order);
+      for (const d of order) assert.ok(shows(at, d, scr), `${JSON.stringify(d)} at ${JSON.stringify(at)}`);
+    }
+});
+
+test('a deck of different sizes fitted inside its screen has every member fully on it', () => {
+  for (const b of [{ x: -5000, y: -5000 }, { x: 5000, y: 5000 }])
+    for (const order of [deck, [...deck].reverse()]) {
+      const at = fitInside({ ...b, ...order[0] }, scr, order);
+      for (const d of order) assert.ok(fully(at, d, scr), `${JSON.stringify(d)} at ${JSON.stringify(at)}`);
+    }
+  assert.equal(inView({ x: 850, y: 690 }, scr, deck), false, 'the 150 px one hangs off the bottom');
+  assert.equal(inView({ x: 600, y: 650 }, scr, deck), true);
+});
+
+test('a screen can take a deck only if every member fits on it', () => {
+  assert.equal(canTake({ w: 390, h: 844 }, deck[0], deck), false, 'the 400 px one is wider than a phone');
+  assert.equal(canTake({ w: 1000, h: 800 }, deck[0], deck), true);
+});
+
+test('a deck of different sizes let go across a shared edge snaps every member fully onto the screen', () => {
+  const tall = [{ w: 150, h: 110 }, { w: 150, h: 150 }];
+  // centre on theirs, left edge over mine, low down: the 150 px one must not hang below their screen
+  const at = settle({ x: 975, y: 790, ...tall[0] }, 'them', rects, tall);
+  for (const d of tall) assert.ok(fully({ x: at.x, y: at.y }, d, rects.them), `${JSON.stringify(d)} at ${JSON.stringify(at)}`);
+  // the 110 px one ends above their screen's bottom edge, but the 150 px one goes past it: still fully on
+  const low = settle({ x: 975, y: 720, ...tall[0] }, 'them', rects, tall);
+  assert.ok(fully({ x: low.x, y: low.y }, tall[1], rects.them), JSON.stringify(low));
+});

@@ -195,3 +195,44 @@ test('Tidy up, in the menu\'s View group, brings every print of my screen back f
   if (samPrint) { const q = await printAt(page, samPrint.pid); assert.deepEqual({ x: q.x, y: q.y }, { x: samPrint.x, y: samPrint.y }, 'a print on Sam\'s screen is Sam\'s to tidy'); }
   await page.close();
 });
+
+// Qodo on #81: a deck can hold prints of different sizes, so Tidy up fits the whole deck, not just one of them
+test('Tidy up brings every member of a deck of different sizes fully into view', async () => {
+  const page = await demo();
+  const s = await look(page);
+  assert.ok(s.pids.length >= 2, 'my stack holds more than one print');
+  // the first of the deck in the page's order is a short one, as a file with no thumbnail is
+  await page.evaluate((pids) => {
+    const ps = [...window.__t.prints.values()].filter((p) => pids.includes(p.pid));
+    ps[0].h = 110; for (const p of ps) { p.x = 5000; p.y = 5000; }
+  }, s.pids);
+  await page.locator('#menu').click();
+  await page.locator('#menubox .sheet').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await page.locator('#tidy').click();
+  await page.waitForTimeout(400);
+  for (const pid of s.pids) {
+    const q = await printAt(page, pid);
+    assert.ok(q.x >= 0 && q.x + q.w <= s.mine.w && q.y >= 0 && q.y + q.h <= s.mine.h, `fully in view: ${JSON.stringify(q)}`);
+  }
+  await page.close();
+});
+
+// Qodo on #81: my own screen always takes a print let go on it, even one bigger than it (up to 400 px from another device)
+test('a print taller than my screen, let go on my screen, stays there with no Send to…', async () => {
+  const page = await demo();
+  const s = await look(page);
+  const mid = await page.evaluate(({ pids, H }) => {
+    const t = window.__t;
+    for (const pid of pids) { const p = t.prints.get(pid); p.h = H + 40; p.y = -20; }
+    const p = t.prints.get(pids[0]), [x] = t.world(p), [mx] = t.layout.pos[t.id] || [0, 0];
+    return { x: x - mx + p.w / 2, y: H / 2 };
+  }, { pids: s.pids, H: s.mine.h });
+  const before = await printAt(page, s.top);
+  await press(page, mid, -200, 0);
+  await letGoStill(page);
+  const q = await printAt(page, s.top);
+  assert.equal(q.anchor, s.me);
+  near(q.wx, before.wx - 200, 'it stays where it was let go');
+  assert.ok(await page.locator('#sendbox').isHidden(), 'no Send to…: my screen took it');
+  await page.close();
+});
