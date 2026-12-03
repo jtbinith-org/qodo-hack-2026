@@ -211,6 +211,7 @@ My post for each challenge of the [Qodo hackathon](https://hackathon.qodo.ai), i
 18. [Turn a red build into useful feedback](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/20#discussioncomment-20010499)
 19. [What is your factory learning?](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/21#discussioncomment-20011403)
 20. [Monitor your factory’s output](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/22#discussioncomment-20011713)
+21. [Final submission: the final 3 days](https://github.com/qodo-hackathon/software-factory-hackathon/discussions/23#discussioncomment-20094324)
 
 ## License
 
