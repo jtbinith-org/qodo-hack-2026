@@ -1,6 +1,6 @@
 ---
 name: group-device-check
-description: Check what a person sees on several devices at once. Opens a build of the app in N browser windows (phone, tablet, laptop sizes) on 127.0.0.1, joins them with the real orbs, runs a ticket's steps and compares every on-screen message, count and download with the ticket's expected text. Use before calling a ticket labelled "area: ui" or "area: sharing" done, or when asked to check a build or PR against a ticket on several devices.
+description: Check what a person sees on several devices at once. Opens a build of the app in N browser windows (phone, tablet, laptop sizes) on 127.0.0.1, joins them with the real join strips, runs a ticket's steps and compares every on-screen message, count and download with the ticket's expected text. Use before calling a ticket labelled "area: ui" or "area: sharing" done, or when asked to check a build or PR against a ticket on several devices.
 ---
 
 # Group device check
@@ -38,7 +38,7 @@ You check one or more **builds** (a commit, branch or PR head) against one **tic
    node scripts/group-check.mjs --app /tmp/gdc-<ticket>-<sha7> --scenario <evidence>/scenario.json --out <evidence>/<build>/
    ```
    To check that a missing device stops the run, add `--absent <i>`: device i opens a different room, as if it never joined. That run must STOP.
-   It needs the internet (the room server). Exit codes: **0 PASS, 1 FAIL, 2 STOP.** It prints one line per check point and writes `<out>/facts.json` and screenshots. Use the same `scenario.json` for every build.
+   The room server is a stand-in inside the script, so it needs no internet and uses no Realtime messages. `--live` uses the real room server, by hand only. Exit codes: **0 PASS, 1 FAIL, 2 STOP.** It prints one line per check point and writes `<out>/facts.json` and screenshots. Use the same `scenario.json` for every build.
 5. **Read `facts.json`** for each build, not only the last line. For a FAIL, name the check point: its ticket source, expected and actual. Look at the screenshot for that check point and say whether it shows the same thing.
 6. **Report** a table: build, commit, verdict, the first failing or stopping check (expected vs actual), evidence folder. If the Not checked list isn't empty, a passing build is **"PASS on what was checked"**, never a plain PASS. List what wasn't checked under the table, because a build can break exactly that. Say which windows used the stand-in share sheet (see below).
 7. **Clean up:** `git worktree remove --force /tmp/gdc-<ticket>-<sha7>` for each build.
@@ -46,7 +46,7 @@ You check one or more **builds** (a commit, branch or PR head) against one **tic
 ## What the script does (so you can check it did it)
 - Serves the build's `web/` on 127.0.0.1 only.
 - Opens each device in its own browser context, all in one fresh room.
-- Joins neighbours with the orbs: device i's right edge to device i+1's left edge. Each window drags its own orb straight to the side edge, and both let go together. It retries a pair at most 3 times on "No match", and records every attempt in `facts.json` under `joinAttempts`. Every device must then see all the others and its share of the joins, or it's a STOP.
+- Joins neighbours with the join strips: device i's right edge to device i+1's left edge. Each window opens Join a screen and taps the strip on the edge that faces the other, both together. It retries a pair at most 3 times on "No match", and records every attempt in `facts.json` under `joinAttempts`. Every device must then see all the others and its share of the joins, or it's a STOP.
 - Photos are numbered cards (`1.jpg`, `2.jpg` …) drawn on the sending device and picked through the real file input.
 - Downloads are hashed against the bytes the sender holds.
 - **Stand-in share sheet:** headless Chromium has none. A device with `"share": "fail-once"` or `"share": "works"` gets a stand-in that records each call (and with `fail-once`, rejects the first with `NotAllowedError`). Say so in your report. It shows the app's logic, not a real phone.
