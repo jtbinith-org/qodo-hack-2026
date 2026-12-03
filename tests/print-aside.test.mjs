@@ -80,3 +80,58 @@ test('only prints whose sender is in the heap and not blocked are given back, on
   assert.match(html, /function releaseAside\(\) \{ for \(const \{ from, m \} of aside\.take\(inRoomNow, \(k\) => inHeap\(k\) && !blocked\.has\(k\)\)\) onMessage\(from, m\); \}/);
   assert.match(html, /if \(blocked\.has\(personK\)\) \{ blocked\.delete\(personK\); releaseAside\(\);/);
 });
+
+// Qodo on #271 (d68cb9d): an unshared photo came back from aside once its owner left. Anything that withdraws a
+// print drops it from aside too, and an owner's unshare that comes first stops a later holder's announce being kept
+const api = (aside, k) => (typeof aside[k] === 'function' ? aside[k] : () => `${k} is missing`);
+test('an owner’s unshare drops its print from aside: it can’t come back when the owner leaves', () => {
+  const aside = make(clock());
+  aside.keep(print(), 'B', here('A', 'B'));
+  api(aside, 'withdraw')(pidOf(1), 'A');
+  assert.deepEqual(aside.take(here('B')), [], 'withdrawn: nothing comes back');
+});
+test('an unshare that comes before the holder’s announce stops it being kept', () => {
+  const aside = make(clock());
+  api(aside, 'withdraw')(pidOf(1), 'A');
+  assert.equal(aside.keep(print(), 'B', here('A', 'B')), false);
+  assert.deepEqual(aside.take(here('B')), []);
+});
+test('only the owner can withdraw a print from aside', () => {
+  const aside = make(clock());
+  aside.keep(print(), 'B', here('A', 'B', 'C'));
+  api(aside, 'withdraw')(pidOf(1), 'C');
+  assert.equal(aside.take(here('B', 'C')).length, 1, 'C isn’t the owner: it stays');
+});
+test('a holder that lets its copy go or takes it back drops its own entry, nobody else’s', () => {
+  const aside = make(clock());
+  aside.keep(print(), 'B', here('A', 'B', 'C'));
+  api(aside, 'forget')(pidOf(1), 'C');
+  aside.keep(print({ pid: pidOf(2) }), 'B', here('A', 'B', 'C'));
+  api(aside, 'forget')(pidOf(2), 'B');
+  assert.deepEqual(aside.take(here('B', 'C')).map((h) => h?.m?.pid), [pidOf(1)]);
+});
+test('blocking a device drops what it has aside and what is aside of its own', () => {
+  const aside = make(clock()), all = here('A', 'B', 'C', 'D');
+  aside.keep(print(), 'B', all);                                                   // B's, owned by A
+  aside.keep(print({ pid: pidOf(2), owner: 'D', holders: ['D', 'C'] }), 'C', all);  // C's, owned by D
+  aside.keep(print({ pid: pidOf(3), owner: 'D', holders: ['D', 'B'] }), 'B', all);  // B's, owned by D
+  api(aside, 'forgetDevice')('B');
+  api(aside, 'forgetDevice')('D');
+  assert.deepEqual(aside.take(here('B', 'C')), []);
+});
+test('withdrawals are remembered for LIMITS.asideMs, at most LIMITS.asidePrints of them', () => {
+  const now = clock(), aside = make(now);
+  api(aside, 'withdraw')(pidOf(1), 'A');
+  now.at(MS);
+  assert.equal(aside.keep(print(), 'B', here('A', 'B')), true, 'long past: forgotten');
+  const full = make(clock());
+  for (let i = 0; i < CAP; i++) api(full, 'withdraw')(pidOf(100 + i), 'A');
+  api(full, 'withdraw')(pidOf(1), 'A');
+  assert.equal(full.keep(print(), 'B', here('A', 'B')), true, 'full: a new withdrawal isn’t remembered, never pushing one out');
+});
+test('unshare, gone, takeback and a block drop the print from aside in index.html', () => {
+  assert.match(html, /if \(m\.t === 'unshare'\) \{[^\n]*\n(?:        [^\n]*\n){5}        if \(validPidMsg\(m\)\) aside\.withdraw\(m\.pid, from\);[^\n]*\n        return;/);
+  assert.match(html, /\} else if \(m\.t === 'gone'\) \{[^\n]*\n    if \(validPidMsg\(m\)\) aside\.forget\(m\.pid, from\);/);
+  assert.match(html, /if \(m\.t === 'takeback'\) \{[^\n]*\n        if \(validPidMsg\(m\)\) aside\.forget\(m\.pid, from\);/);
+  assert.match(html, /function blockNow\(k\) \{ blocked\.add\(k\); aside\.forgetDevice\(k\);/);
+});
