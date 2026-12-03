@@ -23,8 +23,8 @@
 // The agent never sees GitHub. The script writes the ticket and the review to .agent/ for it,
 // from text written by jtbinith and qodo-code-review only (the repo is public).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, cpSync, writeFileSync, existsSync, appendFileSync, symlinkSync, openSync, closeSync, unlinkSync, rmSync, readdirSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { chmodSync, mkdirSync, readFileSync, realpathSync, cpSync, writeFileSync, existsSync, appendFileSync, symlinkSync, openSync, closeSync, unlinkSync, rmSync, readdirSync } from 'node:fs';
+import { join, resolve, sep, relative, isAbsolute, dirname, basename } from 'node:path';
 import { qodoRead, postGate, postBlind, ciPassed, reviewComment, QODO_BIN, QODO_ENV } from './qodo-gate.mjs';
 import { ticketTextProblems, scenarioProblems } from './group-check-lib.mjs';
 import { homedir, userInfo } from 'node:os';
@@ -47,11 +47,11 @@ const LIMITS = {
   commandMin: 5,            // one gh or git command
 };
 const REPO = 'jtbinith/qodo-hack-2026', OWNER = 'jtbinith', QODO = 'qodo-code-review[bot]';
-const MAIN = join(homedir(), 'qodo-hack-2026');
+const MAIN = process.env.QODO_MAIN || join(homedir(), 'qodo-hack-2026');
 // QODO_STATE points a rehearsal at a copy of the state. QODO_DRY_RUN=1 logs every GitHub write and
 // push instead of doing it, and stops before any agent run or wait: the runner rehearsed, read-only.
-const HOME = process.env.QODO_STATE || join(homedir(), '.local/state/qodo-agent'), WORK = join(homedir(), 'qodo-agent');
 const DRY = process.env.QODO_DRY_RUN === '1';
+const HOME = process.env.QODO_STATE || join(homedir(), '.local/state/qodo-agent'), WORK = DRY ? join(HOME, 'work') : join(homedir(), 'qodo-agent');   // a rehearsal never touches a live build's folders
 if (DRY && !process.env.QODO_STATE) { console.error('A dry run needs QODO_STATE pointing at a copy of the state, so it can never change the live one.'); process.exit(2); }
 const L = { ready: 'ready-for-agent', working: 'agent-working', done: 'agent-done', help: 'agent-needs-help', manual: 'needs-manual-check',
   blocked: 'agent-refused: blocked', notOwner: 'agent-refused: not owner\'s ticket', found: 'found-by: factory', triage: 'triage' };
@@ -70,7 +70,17 @@ const notify = (msg) => (DRY ? console.log(`DRY RUN would notify: ${msg}`) : spa
 // every GitHub write and push goes through here, so a dry run can log it instead
 const write = (what, fn, fake) => { if (!DRY) return fn(); console.log(`DRY RUN would ${what}`); return fake; };
 const stateFile = (n) => join(HOME, `${n}.json`);
-const load = (n) => existsSync(stateFile(n)) ? JSON.parse(readFileSync(stateFile(n), 'utf8')) : null;
+// resolved, so a saved folder with .. or a symlink can't point a dry run back at a live worktree (Qodo on #263)
+const real = (p) => { let head = resolve(p), tail = ''; while (!existsSync(head) && dirname(head) !== head) { tail = join(basename(head), tail); head = dirname(head); } return join(realpathSync(head), tail); };
+const insideOrSame = (outer, p) => { const r = relative(outer, p); return !r.startsWith('..') && !isAbsolute(r); };
+if (DRY && (insideOrSame(real(join(homedir(), 'qodo-agent')), real(WORK)) || insideOrSame(real(WORK), real(join(homedir(), 'qodo-agent'))))) { console.error(`DRY RUN: ${WORK} is or leads into the live work folder. Use an empty QODO_STATE.`); process.exit(2); }
+const insideWork = (p) => { const r = relative(real(WORK), real(p)); return r !== '' && !r.startsWith('..') && !isAbsolute(r); };
+const load = (n) => {
+  const s = existsSync(stateFile(n)) ? JSON.parse(readFileSync(stateFile(n), 'utf8')) : null;
+  // a rehearsal on a copied live state must never reach the live ticket's folder (Qodo on #263)
+  if (DRY && s?.dir && !insideWork(s.dir)) { console.error(`DRY RUN: #${n}'s saved folder ${s.dir} is outside ${WORK}, so a dry run won't touch it. Use an empty QODO_STATE.`); process.exit(2); }
+  return s;
+};
 const save = (n, s) => writeFileSync(stateFile(n), JSON.stringify(s, null, 2));
 const fence = (t) => '```\n' + t.slice(0, 3000) + '\n```';
 
@@ -209,7 +219,7 @@ let ready = null;
 const hasImage = () => spawnSync('docker', ['image', 'inspect', IMAGE], { stdio: 'ignore', timeout: 30000 }).status === 0
   || spawnSync('docker', ['pull', IMAGE], { stdio: 'ignore', timeout: 15 * 60000 }).status === 0;
 const machineCheck = () => (ready ??= machineReady({ localConfig: existsSync(LOCAL_FILE), claude: spawnSync('claude', ['--version'], { stdio: 'ignore', timeout: 30000 }).status === 0, image: hasImage() }));
-writeFileSync(AGENT_SETTINGS, JSON.stringify(agentSettings(JSON.parse(readFileSync(join(homedir(), '.claude/settings.json'), 'utf8')), LOCAL)));
+writeFileSync(AGENT_SETTINGS, JSON.stringify(agentSettings(JSON.parse(readFileSync(join(homedir(), '.claude/settings.json'), 'utf8')), LOCAL)), { mode: 0o600 }); chmodSync(AGENT_SETTINGS, 0o600);
 const TOOLS = 'Read,Edit,Write,Glob,Grep,Bash,Skill';
 const ALLOW = ['Skill',   // Read, Glob, Grep and Edit are allowed only inside the worktree (in agent())
   // A prefix rule only matches when a space follows the prefix ("npm run test:*" never matched

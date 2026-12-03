@@ -20,9 +20,10 @@ import { join, resolve, sep } from 'node:path';
 import { allPages, ghIsRead, transientGh, publicText, iceScore, renderDecisions, readDecisions, intakeComment, MUST_ASK, MAX_ASK, intakeDecide, withLabel, intakeRetry, INTAKE_RETRIES, ticketVersion } from './runner-lib.mjs';
 
 const REPO = 'jtbinith/qodo-hack-2026', OWNER = 'jtbinith';
-const MAIN = join(homedir(), 'qodo-hack-2026');
-const HOME = process.env.QODO_STATE || join(homedir(), '.local/state/qodo-agent'), WORK = join(homedir(), 'qodo-agent');
+const MAIN = process.env.QODO_MAIN || join(homedir(), 'qodo-hack-2026');
 const DRY = process.env.QODO_DRY_RUN === '1';
+const HOME = process.env.QODO_STATE || join(homedir(), '.local/state/qodo-agent'), WORK = DRY ? join(HOME, 'work') : join(homedir(), 'qodo-agent');   // a rehearsal never touches a live build's folders
+if (DRY && !process.env.QODO_STATE) { console.error('A dry run needs QODO_STATE pointing at a copy of the state, so it can never change the live one.'); process.exit(2); }
 const L = { triage: 'triage', needs: 'needs-decision', ready: 'ready-for-agent', fix: 'needs-ticket-fix', split: 'needs-split', decisions: 'decisions' };
 const LIMITS = { perTick: 3, agentMin: 25, commandMin: 5 };
 mkdirSync(join(HOME, 'logs'), { recursive: true }); mkdirSync(WORK, { recursive: true });
@@ -147,6 +148,7 @@ const retryLater = (t, why) => {
   retries[`${k}:untold`] = why; saveRetries(); tell(t, k);
 };
 for (const t of withLabel(all, L.triage)) { const k = `${t.number}:${ticketVersion(t)}`; if (retries[`${k}:untold`]) tell(t, k); }
+if (DRY) console.log(`DRY RUN: ${withLabel(all, L.triage, justSet).length} open ticket(s) labelled ${L.triage}`);   // a dry run with nothing to do still says so (fresh-setup gap 5)
 for (const t of withLabel(all, L.triage, justSet).filter((x) => x.user.login === OWNER && (retries[`${x.number}:${ticketVersion(x)}`] || 0) <= INTAKE_RETRIES && labelledByMe(x.number, L.triage)).slice(0, LIMITS.perTick)) {
   event(t.number, 'checking');
   const r = check(t, log);

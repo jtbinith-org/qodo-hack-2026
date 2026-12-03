@@ -881,3 +881,13 @@ export function reportNotes(report) {
     return { ...x, title: first.length > 80 ? `${first.slice(0, 79).replace(/\s+\S*$/, '')}…` : first, file };
   });
 }
+
+// A unit file with this machine's paths swapped for the real checkout and Node (fresh-setup gap 1).
+// The committed files keep ~/qodo-hack-2026 and nvm's v25.2.1; scripts/systemd/install.mjs writes copies.
+export function unitFor(text, { checkout, nodeBin, nodeExe = `${nodeBin}/node` }) {
+  if (!/^\[Service\]/m.test(text)) return text;   // timers have no paths
+  // systemd splits on spaces and expands %, and the units pass these paths through sh -c (Qodo on #263)
+  for (const p of [checkout, nodeBin, nodeExe]) if (!/^\/[A-Za-z0-9._\/+@-]*$/.test(p)) throw new Error(`${p} can't go in a unit file: use an absolute path of letters, digits and . _ / + @ - only`);
+  return text.replaceAll('%h/qodo-hack-2026', checkout).replaceAll('%h/.nvm/versions/node/v25.2.1/bin/node ', `${nodeExe} `).replaceAll('%h/.nvm/versions/node/v25.2.1/bin', nodeBin)
+    .replace(/^(WorkingDirectory=.*)$/m, `$1\nEnvironment=QODO_MAIN=${checkout}`);
+}
