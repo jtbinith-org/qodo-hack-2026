@@ -119,13 +119,13 @@ test('blocking a device drops what it has aside and what is aside of its own', (
   api(aside, 'forgetDevice')('D');
   assert.deepEqual(aside.take(here('B', 'C')), []);
 });
-test('withdrawals are remembered for LIMITS.asideMs, at most LIMITS.asidePrints of them', () => {
+test('withdrawals are remembered for LIMITS.asideMs, at most LIMITS.asideWithdrawnPerDevice from one owner', () => {
   const now = clock(), aside = make(now);
   api(aside, 'withdraw')(pidOf(1), 'A');
   now.at(MS);
   assert.equal(aside.keep(print(), 'B', here('A', 'B')), true, 'long past: forgotten');
   const full = make(clock());
-  for (let i = 0; i < CAP; i++) api(full, 'withdraw')(pidOf(100 + i), 'A');
+  for (let i = 0; i < (LIMITS.asideWithdrawnPerDevice ?? CAP); i++) api(full, 'withdraw')(pidOf(100 + i), 'A');
   api(full, 'withdraw')(pidOf(1), 'A');
   assert.equal(full.keep(print(), 'B', here('A', 'B')), true, 'full: a new withdrawal isn’t remembered, never pushing one out');
 });
@@ -137,15 +137,15 @@ test('unshare, gone, takeback and a block drop the print from aside in index.htm
 });
 
 // Qodo on #271 (6d66494): one device's fake withdrawals filled the list, so a real one wasn't remembered
-test('withdrawals are capped per device by LIMITS.asideWithdrawnPerDevice (100), so fake ones can’t crowd out a real one', () => {
-  assert.equal(LIMITS.asideWithdrawnPerDevice, 100);
-  assert.equal(LIMITS.asidePrints, LIMITS.asideWithdrawnPerDevice * LIMITS.devices, 'every device’s share fits in all');
-  const aside = make(clock()), W = LIMITS.asideWithdrawnPerDevice ?? 100;
-  for (let i = 0; i < CAP; i++) api(aside, 'withdraw')(pidOf(100 + i), 'C');   // C claims far more than its share
+test('withdrawals are capped per device by LIMITS.asideWithdrawnPerDevice, so fake ones can’t crowd out a real one', () => {
+  assert.equal(LIMITS.asideWithdrawnPerDevice, LIMITS.prints, 'every print an owner can share can also be withdrawn (Qodo on #271)');
+  assert.equal(LIMITS.asideWithdrawn, LIMITS.asideWithdrawnPerDevice * LIMITS.devices, 'every device’s share fits in all');
+  const aside = make(clock()), W = LIMITS.asideWithdrawnPerDevice;
+  for (let i = 0; i < W + 1; i++) api(aside, 'withdraw')(pidOf(100 + i), 'C');   // C claims far more than its share
   api(aside, 'withdraw')(pidOf(1), 'A');
   assert.equal(aside.keep(print(), 'B', here('A', 'B', 'C')), false, 'A’s real withdrawal is still remembered');
-  api(aside, 'withdraw')(pidOf(100 + CAP), 'C');
-  assert.equal(aside.keep(print({ pid: pidOf(100 + CAP), owner: 'C', holders: ['C', 'B'] }), 'B', here('A', 'B', 'C')), true, `past its ${W}, C’s aren’t remembered`);
+  assert.equal(aside.keep(print({ pid: pidOf(100 + W), owner: 'C', holders: ['C', 'B'] }), 'B', here('A', 'B', 'C')), true, `past its ${W}, C’s aren’t remembered`);
+  assert.equal(aside.keep(print({ pid: pidOf(100 + W - 1), owner: 'C', holders: ['C', 'B'] }), 'B', here('A', 'B', 'C')), false, `its ${W}th still is`);
 });
 test('a fake withdrawal of someone else’s print first doesn’t stop the owner’s being remembered', () => {
   const aside = make(clock());
