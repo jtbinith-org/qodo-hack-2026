@@ -1089,7 +1089,7 @@ import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall
 import { pickRoom, inviteLink, cleanUrl, watchJoin, ROOM_KEY } from './invite.js';
 import { isDemo, keepStorage, createDemoWire, createDemoNet, createDevice, addDemoExif, panelLines, brokenSince, whenReady, slidePath, phoneBox, BANNER, SAM, DEMO_ROOM, PHOTOS, STEPS } from './demo.js';
 import { isJpeg } from './strip.js';
-import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, printFrom, announcesPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
+import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, printFrom, announcesPrint, printsAside, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -1374,6 +1374,8 @@ const prints = new Map();
 const files = new Map();      // pid -> File (bytes I hold)
 const incoming = new Map();   // pid -> { parts: [], got, n }
 const asks = askLimiter();    // how much each device has made us send of each file (S1.5)
+const aside = printsAside();   // holders' prints that came while their owner still looked present here (Qodo on #271)
+const inRoomNow = (k) => inRoom(net?.peers, k);
 // Give back the share of an allowed send that never left. `s` is sendFile's { sent, of }; anything
 // else (an error that couldn't say) gives nothing back, so a send that moved data stays counted.
 const refund = (tok, s) => { if (s && Number.isInteger(s.sent) && s.of > 0 && s.sent < s.of) asks.undo(tok, (s.of - s.sent) / s.of); };
@@ -1537,7 +1539,8 @@ function expect(fid, from, size) {
 }
 function onMessage(from, m, bytes) {
   if (m.t === 'print') {
-    if (prints.has(m.pid) || prints.size >= LIMITS.prints || !validPrint(m) || !printFrom(m, from, (k) => inRoom(net.peers, k)) || refused(m.name, m.type)) return;   // only from its owner, or a holder once the owner has left, as the catch-up announces (T-S9). A program is refused here too
+    if (prints.has(m.pid) || prints.size >= LIMITS.prints || !validPrint(m) || refused(m.name, m.type)) return;   // a program is refused here too
+    if (!printFrom(m, from, inRoomNow)) { aside.keep(m, from, inRoomNow); return; }   // only from its owner, or a holder once the owner has left (T-S9). A holder's that came early waits aside
     const { t, thumbSize, ...meta } = m;
     if (meta.text !== undefined) meta.text = cleanText(meta.text);   // plain text only (3.4)
     prints.set(m.pid, { ...meta, img: null, thumb: null });
@@ -1911,12 +1914,9 @@ function start(room, again = false) {
     });
   }
   const known = new Set(), seen = {}, LEFT_AFTER = 5000;   // seen: who was here, by device name, to say who left
-  // settled: devices that left and have stayed gone for LEFT_AFTER, so every device has seen them go by now
-  const settled = new Set();
-  // gone: not in the room, and either gone LEFT_AFTER or never seen here (it left before I came)
-  const ownerGone = (k) => !inRoom(net.peers, k) && (!known.has(k) || settled.has(k));
-  // Catch everyone up. The owner announces its prints; once the owner has been gone LEFT_AFTER, anyone
-  // still holding a print announces it (sooner, a device still seeing the owner would drop it: printFrom).
+  const ownerGone = (k) => !inRoom(net.peers, k);
+  // Catch everyone up. The owner announces its prints; once the owner has left, anyone still holding a
+  // print announces it (a device that still sees the owner keeps it aside until it sees it go: printsAside).
   // Re-checked on every change in who's here, because a device that closes can take a while to drop out
   // of the room, and whenever a device's key arrives, because a print to it may have been dropped while
   // we waited (S1.3).
@@ -1930,9 +1930,11 @@ function start(room, again = false) {
   if (!again) peers.onReady(catchUp);
   const roomChanged = () => {
     showWho(); showHeader(); gate(); hostChanged();
-    for (const k of Object.keys(seen)) if (!net.peers[k]) { const was = seen[k]; delete seen[k]; setTimeout(() => { if (!net.peers[k]) speak(say.left(was)); }, LEFT_AFTER); const mineThere = comeBack(prints, k, id); setTimeout(() => { if (!net.peers[k]) bringBack(k, was, mineThere); }, LEFT_AFTER); setTimeout(() => { if (!net.peers[k]) { settled.add(k); catchUp(); } }, LEFT_AFTER); }   // spoken (6.4), unless it was only a blip
-    for (const k of Object.keys(net.peers)) if (k !== id) { seen[k] = deviceName(k); settled.delete(k); }
+    for (const k of Object.keys(seen)) if (!net.peers[k]) { const was = seen[k]; delete seen[k]; setTimeout(() => { if (!net.peers[k]) speak(say.left(was)); }, LEFT_AFTER); const mineThere = comeBack(prints, k, id); setTimeout(() => { if (!net.peers[k]) bringBack(k, was, mineThere); }, LEFT_AFTER); }   // spoken (6.4), unless it was only a blip
+    for (const k of Object.keys(net.peers)) if (k !== id) seen[k] = deviceName(k);
     for (const k of others()) if (!known.has(k)) { known.add(k); peers.connect(k); } // swap keys, try a direct link
+    // a holder's print kept aside while its owner still looked present: now gone, it goes through every check again
+    for (const { from, m } of aside.take(inRoomNow)) if (inHeap(from) && !blocked.has(from)) onMessage(from, m);
     catchUp();
   };
   net.on((ev) => {

@@ -20,6 +20,8 @@ export const LIMITS = {
   stops: 1000,                   // Stop and take-back markers kept at once
   retryList: 50,                 // devices and pushes a retry may list. A real one lists at most one batch: MAX_BATCH (8) in web/net.js
   holders: 50,                   // devices a print may list as holding its file (validPrint, and what index.html keeps)
+  asidePrints: 500,              // holders' prints kept aside at once while their owner still looks present (printsAside): a heap's worth, LIMITS.prints
+  asideMs: 60 * 1000,            // how long one is kept aside before it is dropped
 };
 
 const isStr = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -46,9 +48,33 @@ export function validPrint(m) {
 export const printFrom = (m, from, here) => !!m && isDevId(from) &&
   (m.owner === from || (!here(m.owner) && Array.isArray(m.holders) && m.holders.includes(from)));
 // The catch-up's side of the same rule: who announces print p. Its owner, or a device holding its file once
-// ownerGone(owner) says the owner has been gone long enough that every device has seen it leave. Sooner, a
-// device that still sees the owner would drop it (printFrom) and it would never be announced to it again
+// ownerGone(owner) says the owner has left
 export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!holds && ownerGone(p.owner));
+
+// Devices see an owner leave at slightly different times (Qodo on #271). A holder that has seen it go announces
+// at once; here the owner can still look present, so printFrom refuses it, and the holder counts it as sent.
+// Only that announce is kept aside: at most LIMITS.asidePrints at once, each for LIMITS.asideMs. take(here)
+// gives back the ones whose owner presence no longer lists, to go through every check again. When full, a new
+// one is refused, never pushing one out. One per print: the first holder's
+export function printsAside(now = () => performance.now()) {
+  const held = new Map();   // pid -> { from, m, t }
+  const sweep = (t) => { for (const [pid, h] of held) if (t - h.t >= LIMITS.asideMs) held.delete(pid); };
+  function keep(m, from, here) {
+    if (!validPrint(m) || !isDevId(from) || m.owner === from || !here(m.owner) || !m.holders.includes(from) || held.has(m.pid)) return false;
+    const t = now();
+    sweep(t);
+    if (held.size >= LIMITS.asidePrints) return false;
+    held.set(m.pid, { from, m, t });
+    return true;
+  }
+  function take(here) {
+    sweep(now());
+    const out = [];
+    for (const [pid, h] of held) if (!here(h.m.owner)) { held.delete(pid); out.push({ from: h.from, m: h.m }); }
+    return out;
+  }
+  return { keep, take, get size() { return held.size; } };
+}
 
 export const validMove = (m) => !!m && isPid(m.pid) && isDevId(m.anchor) && isNum(m.x) && isNum(m.y);
 // a whole deck moving: one message with its photos (wireframe 2A.6)
