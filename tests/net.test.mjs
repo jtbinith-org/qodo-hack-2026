@@ -1194,7 +1194,42 @@ test('a POST carries at most INBOX_BATCH_BYTES of JSON (#168)', async () => {
   for (let n = 0; n < 4; n++) { await tick(200); held[n]?.ok(); }
   await tick(200);
   assert.deepEqual(held.map((h) => h.p.body.messages.length), [2, 2, 1]);
-  for (const h of held) assert.ok(Buffer.byteLength(JSON.stringify(h.p.body.messages)) <= 200 * 1024);
+  for (const h of held) assert.ok(Buffer.byteLength(JSON.stringify(h.p.body)) <= 200 * 1024, 'the whole body, wrapper and commas included');
+});
+
+// a sig from a to b whose whole JSON message (topic, event, payload, private) is exactly `bytes` long
+const sizedSig = (bytes) => {
+  const item = (r) => Buffer.byteLength(JSON.stringify({ topic: INBOX('b'), event: 'sig', payload: { from: 'a', to: 'b', data: { r } }, private: false }));
+  return { r: 'x'.repeat(bytes - item('')) };
+};
+const WRAP = Buffer.byteLength(JSON.stringify({ messages: [] }));   // {"messages":[]}
+
+test('the byte cap counts the whole POST body: two messages that fit only without the wrapper and comma go in two POSTs (#168, Qodo on #279)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  const half = (200 * 1024) / 2 - 3;   // two of them: 6 bytes under the cap, but over it with {"messages":[…,…]}
+  a.signal('b', sizedSig(half)); a.signal('b', sizedSig(half));
+  for (let n = 0; n < 3; n++) { await tick(200); held[n]?.ok(); }
+  await tick(200);
+  assert.deepEqual(held.map((h) => h.p.body.messages.length), [1, 1]);
+  for (const h of held) assert.ok(Buffer.byteLength(JSON.stringify(h.p.body)) <= 200 * 1024);
+});
+
+test('a message too big for a POST on its own resolves false, is logged and is never posted; the next one goes (#168, Qodo on #279)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  let big, fits, next;
+  const { warned } = await watching(async () => {
+    big = state(a.signal('b', sizedSig(200 * 1024 - WRAP + 1)));   // its body would be 1 byte over
+    fits = state(a.signal('b', sizedSig(200 * 1024 - WRAP)));      // exactly the cap
+    next = state(a.signal('b', cand(1)));
+    await tick(500);
+  });
+  assert.deepEqual(big, { done: true, value: false });
+  assert.deepEqual([fits.value, next.value], [true, true]);
+  const sent = postsTo('b').map((p) => p.body.messages.length);
+  assert.deepEqual(sent, [1, 1], 'the one that fits alone, then the next; never the one too big');
+  for (const p of postsTo('b')) assert.ok(Buffer.byteLength(JSON.stringify(p.body)) <= 200 * 1024);
+  assert.equal(warned, 1);
 });
 
 test('at most INBOX_QUEUE messages wait for one inbox; more resolve false at once (#168)', async () => {

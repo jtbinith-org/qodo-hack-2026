@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join as path } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as standIn from '../scripts/room-stand-in.mjs';
 import { createHub, pageCode, STAND_IN_LAG, STAND_IN_PRESENCE_LAG, STAND_IN_SUBSCRIBE_LAG, STAND_IN_MAX_BYTES } from '../scripts/room-stand-in.mjs';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 }));
@@ -344,4 +345,12 @@ test('a POST the stand-in can\'t read, a private message or one over STAND_IN_MA
   mock.timers.tick(STAND_IN_LAG);
   assert.deepEqual(b.heard, []);
   assert.equal(hub.problems.length, 4, JSON.stringify(hub.problems));
+});
+
+test('the stand-in answers only this project\'s broadcast endpoint, the host in web/net.js (Qodo on #279)', () => {
+  const host = new URL(readFileSync(new URL('../web/net.js', import.meta.url), 'utf8').match(/SUPABASE_URL = '([^']+)'/)[1]).hostname;
+  assert.equal(standIn.PROJECT_HOST, host);
+  assert.equal(standIn.isBroadcast?.(`https://${host}/realtime/v1/api/broadcast`), true);
+  for (const no of ['https://otherproject.supabase.co/realtime/v1/api/broadcast', `https://${host}/realtime/v1/api/other`, `https://${host}.evil.example/realtime/v1/api/broadcast`])
+    assert.equal(standIn.isBroadcast?.(no), false, no);
 });

@@ -109,5 +109,15 @@ test('a POST to Supabase\'s broadcast endpoint is answered by the stand-in, 202,
   await a.evaluate(() => fetch('https://nyvutckalryqakntkluw.supabase.co/realtime/v1/api/other', { method: 'POST', body: '{}' }).catch(() => {}));
   await new Promise((r) => setTimeout(r, 200));
   assert.ok(hub.problems.some((x) => x.includes('/realtime/v1/api/other')), `any other address is still a leak: ${JSON.stringify(hub.problems)}`);
+  // another Supabase project's broadcast endpoint isn't ours: a leak (Qodo on #279)
+  const other = await a.evaluate(async (t) => {
+    const r = await fetch('https://otherproject.supabase.co/realtime/v1/api/broadcast', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ topic: t, event: 'hi', payload: { n: 8 }, private: false }] }) }).catch(() => null);
+    return r?.status ?? null;
+  }, topic + ':b');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.notEqual(other, 202, 'not answered by the stand-in');
+  assert.ok(hub.problems.some((x) => x.includes('otherproject.supabase.co')), `another project's endpoint is a leak: ${JSON.stringify(hub.problems)}`);
+  assert.deepEqual(await b.evaluate(() => window.__heard), [{ n: 7 }], 'and nothing reached the topic');
   await ctx.close();
 });
