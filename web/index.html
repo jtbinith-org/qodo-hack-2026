@@ -1579,6 +1579,7 @@ function onMessage(from, m, bytes) {
     const tok = typeof bytes === 'number' && inRoom(net.peers, from) && inHeap(from) && asks.allow(from, m.fid, bytes, src.size, m.missing !== null);
     if (tok) peers.sendFile(from, m.fid, src, m.missing, m.missing ? cs : null).then((s) => refund(tok, s), (e) => { refund(tok, e?.sent); if (m.fid === pid) gaveUp(from, pid, e); });
   } else if (m.t === 'gone') {           // they let their copy go to make room (2D.13): don't ask them for it
+    if (validPidMsg(m)) aside.forget(m.pid, from);   // nor take their announce from aside (Qodo on #271)
     const p = validPidMsg(m) && prints.get(m.pid);
     if (p) p.holders = p.holders.filter((k) => k !== from);
   } else if (m.t === 'stop') {           // the receiver tapped Stop: what I'm sending it stops between pieces
@@ -1885,6 +1886,7 @@ function start(room, again = false) {
       if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
       if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who, from); return; }   // a member vouches for their own other device (4.9)
       if (m.t === 'takeback') {   // the sender took it back before it arrived (2D.4). Only the device it's coming from can (Qodo on #166)
+        if (validPidMsg(m)) aside.forget(m.pid, from);   // its announce kept aside goes too (Qodo on #271)
         const p = validPidMsg(m) && prints.get(m.pid);
         const fromThem = p && (incoming.get(p.pid)?.from === from || (!incoming.has(p.pid) && landings.some((b) => b.from === from && b.pids.includes(p.pid))));
         if (fromThem) {
@@ -1904,6 +1906,7 @@ function start(room, again = false) {
           if ((incoming.has(p.pid) || files.has(p.pid)) && cutShort.size < 500) cutShort.add(p.pid);   // if Undo brings it back, ask for it again
           prints.delete(p.pid); files.delete(p.pid); incoming.delete(p.pid); picked.delete(p.pid); moving.delete(p.pid); showPicks();
         }
+        if (validPidMsg(m)) aside.withdraw(m.pid, from);   // and it can't come back from aside (Qodo on #271)
         return;
       }
       if (m.t === 'give') {   // sent to me with Send to…: only from someone who has it
@@ -2884,7 +2887,7 @@ $('pblock').onclick = () => {
 };
 $('blockyes').onclick = () => { blockNow(personK); $('blockbox').hidden = true; };
 $('blockno').onclick = () => { $('blockbox').hidden = true; };
-function blockNow(k) { blocked.add(k); for (const p of [...picked]) if (prints.get(p)?.owner === k) picked.delete(p); showPicks(); roomChangedLater(); }
+function blockNow(k) { blocked.add(k); aside.forgetDevice(k); for (const p of [...picked]) if (prints.get(p)?.owner === k) picked.delete(p); showPicks(); roomChangedLater(); }
 const roomChangedLater = () => setTimeout(() => { showWho(); showHeader(); }, 0);
 $('premove').onclick = () => {   // host only: turn them away, as if Not now
   const a = net.admits, p = net.peers[personK];
