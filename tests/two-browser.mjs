@@ -153,9 +153,19 @@ try {
     await ch.send({ type: 'broadcast', event: 'sig', payload: { from, to: b, data: { cand: { candidate: 'candidate:1 1 udp 1 127.0.0.1 9 typ host' } } } });
     await client.removeChannel(ch);
   }, [url, key, room, b.id]);
+  // the same setup posted straight to B's inbox (#168), as anyone with the room code can: B opens no connection either
+  const inboxPost = await B.evaluate(async ([url, key, room, b]) => {
+    const from = 'zzzzinboxstranger', topic = 'heap:' + room + ':' + b;
+    const messages = [{ pub: btoa('x'.repeat(65)) }, { desc: { type: 'offer', sdp: 'v=0\r\n' } }, { cand: { candidate: 'candidate:1 1 udp 1 127.0.0.1 9 typ host' } }]
+      .map((data) => ({ topic, event: 'sig', payload: { from, to: b, data }, private: false }));
+    const r = await fetch(url + '/realtime/v1/api/broadcast', { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ messages }) }).catch((e) => ({ status: String(e) }));
+    return r.status;
+  }, [url, key, room, b.id]);
   await new Promise((r) => setTimeout(r, 6000));   // past the time net.js holds early setup (EARLY_SIG_TTL)
   const setupLink = await B.evaluate(() => { const t = window.__t; return [t.peers.path('zzzzsetupstranger'), t.peers.state('zzzzsetupstranger')]; });
   check(setupLink[0] === 'none' && setupLink[1] === 'none', `setup from a device not in the room opens no connection (path ${setupLink[0]}, state ${setupLink[1]})`);
+  const inboxLink = await B.evaluate(() => { const t = window.__t; return [t.peers.path('zzzzinboxstranger'), t.peers.state('zzzzinboxstranger')]; });
+  check(inboxPost === 202 && inboxLink[0] === 'none' && inboxLink[1] === 'none', `setup posted to B's inbox from a device not in the room opens no connection (POST ${inboxPost}, path ${inboxLink[0]}, state ${inboxLink[1]})`);
   // what the page shows for each result: "Try again" isn't replaced by this device's own
   // "No match" until it pushes again, "Joined" always wins, results for other devices show nothing
   const shows = await B.evaluate((a) => { const t = window.__t, out = [], said = () => document.getElementById('toast').textContent;
@@ -792,9 +802,28 @@ try {
     } });
     window.__releasePresence = () => { window.__holdPresence = false; const f = window.__missed; window.__missed = null; f?.(); };
   };
+  // D counts the messages for one device that reach it but aren't for it (#168): from window.__strays = [] on, every
+  // sig, ping, pong, layoutask, admitsask, moveask, moveno and pair it receives whose `to` isn't D, on any channel
+  const strays = () => {
+    const ONE = ['sig', 'ping', 'pong', 'layoutask', 'admitsask', 'moveask', 'moveno', 'pair'];
+    let real;
+    Object.defineProperty(window, 'supabase', { configurable: true, get: () => real, set(v) {
+      real = { ...v, createClient: (...a) => {
+        const client = v.createClient(...a), channel = client.channel.bind(client);
+        client.channel = (...b) => {
+          const ch = channel(...b), on = ch.on.bind(ch);
+          ch.on = (type, filter, cb) => on(type, filter, type === 'broadcast' && ONE.includes(filter?.event)
+            ? (m) => { if (window.__strays && m?.payload?.to !== window.__t?.id) window.__strays.push(filter.event); cb(m); }
+            : cb);
+          return ch;
+        };
+        return client;
+      } };
+    } });
+  };
   const quad = {};
   for (const k of ['A', 'B', 'C', 'D']) {
-    quad[k] = await device(400, 400, { at: four, init: 'BC'.includes(k) ? `(${latePresence})()` : undefined });
+    quad[k] = await device(400, 400, { at: four, init: 'BC'.includes(k) ? `(${latePresence})()` : k === 'D' ? `(${strays})()` : undefined });
     await until(quad[k], (n) => window.__t && Object.keys(window.__t.net.peers).length === n, Object.keys(quad).length);
   }
   for (const k of 'ABCD') await until(quad[k], () => Object.keys(window.__t.net.peers).length === 4);
@@ -825,10 +854,14 @@ try {
     `four devices hold the time keeper's ${joins4.length} joins (same on all four: ${views.every((v) => v.joins === views[0].joins)}), with ${overlaps} overlapping screens`);
   check(views.every((v) => new Set(ids4.map((i) => v.group[i])).size === 1 && ids4.every((i) => v.group[i] !== undefined)),
     `four devices are one group on every page (${views.map((v) => ids4.map((i) => v.group[i]).join(',')).join(' | ')})`);
+  await quad.D.evaluate(() => { window.__strays = []; });
   await quad.A.setInputFiles('#pick', [files[0]]);
   const quadPid = await until(quad.A, () => window.__t.prints.size === 1 && [...window.__t.prints.keys()][0]).then((h) => h.jsonValue());
   const seen = await until(quad.C, (pid) => { const t = window.__t, p = t.prints.get(pid);
     return !!p && (t.layout.group[p.anchor] || p.anchor) === (t.layout.group[t.id] || t.id); }, quadPid, 30000).then(() => true, () => false);
+  const stray = await quad.D.evaluate(() => { const s = window.__strays; window.__strays = null; return s; });
+  const strayBy = stray.reduce((o, e) => ({ ...o, [e]: (o[e] || 0) + 1 }), {});
+  check(seen && stray.length === 0, `during A's send to C, D received ${stray.length} messages meant for another device (${JSON.stringify(strayBy)})`);
   const cView = await quad.C.evaluate((pid) => { const t = window.__t, p = t.prints.get(pid); return p ? { anchor: p.anchor, group: t.layout.group[p.anchor], mine: t.layout.group[t.id] } : null; }, quadPid);
   check(seen && cView.anchor === q.A.id, `a print A puts down is visible on C, joined to A only through B and D (${JSON.stringify(cView)})`);
 

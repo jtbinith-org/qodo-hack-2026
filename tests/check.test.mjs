@@ -1,7 +1,7 @@
 // Unit tests for web/check.js: everything another device sends is checked before use.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validPrint, validMove, validChunk, validMissing, isRoomCode, pieceCount, LIMITS, validJoined, validRetry, validNoMatch } from '../web/check.js';
+import { validPrint, validMove, validChunk, validMissing, isRoomCode, pieceCount, LIMITS, validJoined, validRetry, validNoMatch, validPeerMeta } from '../web/check.js';
 
 const print = { pid: '0123456789abcdef', owner: 'dev1', anchor: 'dev1', name: 'IMG_1.jpeg', type: 'image/jpeg', size: 10,
   sha: 'a'.repeat(64), x: 1, y: 2, w: 150, h: 150, rot: 0.1, holders: ['dev1'] };
@@ -52,4 +52,11 @@ test('join results must name the pushes they answer', () => {
     { devs: ['a'], pushes: Array(LIMITS.retryList + 1).fill({ dev: 'a', t: 1 }) },
     { devs: Array.from({ length: LIMITS.retryList + 1 }, (_, i) => 'd' + i), pushes: [{ dev: 'd0', t: 1 }] }, { devs: 'a', pushes: [{ dev: 'a', t: 1 }] }, { devs: ['a'], pushes: 'all' }])
     assert.equal(validRetry(bad), false, JSON.stringify(bad));
+});
+
+test('presence may say it has an inbox only as inbox: 1 (#168)', () => {
+  const m = { name: 'a', w: 400, h: 800, joinedAt: 1 };
+  assert.ok(validPeerMeta(m));
+  assert.ok(validPeerMeta({ ...m, inbox: 1 }));
+  for (const inbox of [true, '1', 2, 0, null, {}, []]) assert.ok(!validPeerMeta({ ...m, inbox }), JSON.stringify(inbox));
 });
