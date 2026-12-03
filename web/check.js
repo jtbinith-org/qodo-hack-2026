@@ -23,7 +23,8 @@ export const LIMITS = {
   asidePerDevice: 100,           // holders' prints kept aside from one device while their owner still looks present (printsAside)
   asidePrints: 1500,             // kept aside at once: asidePerDevice for every device a room holds, so no device crowds out the others
   asideMs: 60 * 1000,            // how long one is kept aside before it is dropped
-  asideWithdrawnPerDevice: 100,  // unshares remembered from one device (printsAside), so fake ones can't crowd out a real one. In all: asidePrints
+  asideWithdrawnPerDevice: 500,  // unshares remembered from one device (printsAside): every print it can share (LIMITS.prints), and fake ones can't crowd out another's
+  asideWithdrawn: 500 * 15,      // remembered in all: asideWithdrawnPerDevice for every device a room holds
 };
 
 const isStr = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -60,7 +61,7 @@ export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!
 // through every check again; one whose sender is away stays aside. When full, a new
 // one is refused, never pushing one out. One per print: the first holder's.
 // Withdrawn prints never come back from aside (Qodo on #271): withdraw(pid, owner) for the owner's unshare (also
-// remembered for LIMITS.asideMs, at most LIMITS.asideWithdrawnPerDevice from each device and LIMITS.asidePrints in all, so a
+// remembered for LIMITS.asideMs, at most LIMITS.asideWithdrawnPerDevice from each device and LIMITS.asideWithdrawn in all, so a
 // holder's announce that comes after it isn't kept),
 // forget(pid, holder) when that holder lets its copy go or takes it back, forgetDevice(k) when k is blocked
 export function printsAside(now = () => performance.now()) {
@@ -94,7 +95,7 @@ export function printsAside(now = () => performance.now()) {
     if (h && h.m.owner === owner) drop(pid, h);
     sweep(t);
     const key = owner + ' ' + pid;
-    if (!isPid(pid) || !isDevId(owner) || withdrawn.has(key) || withdrawn.size >= LIMITS.asidePrints || (perOwner.get(owner) || 0) >= LIMITS.asideWithdrawnPerDevice) return;
+    if (!isPid(pid) || !isDevId(owner) || withdrawn.has(key) || withdrawn.size >= LIMITS.asideWithdrawn || (perOwner.get(owner) || 0) >= LIMITS.asideWithdrawnPerDevice) return;
     withdrawn.set(key, t); perOwner.set(owner, (perOwner.get(owner) || 0) + 1);
   }
   function forget(pid, holder) { const h = held.get(pid); if (h && h.from === holder) drop(pid, h); }
