@@ -48,6 +48,10 @@ export const INBOX_ID = /^[a-z0-9]{1,40}$/;
 // the events a device listens for on its inbox, as well as on the room's channel (older tabs send them there)
 const INBOX_EVENTS = new Set(['ping', 'pong', 'layoutask', 'admitsask', 'moveask', 'moveno', 'pair', 'sig']);
 const BROADCAST_URL = SUPABASE_URL + '/realtime/v1/api/broadcast';
+// Messages to each inbox wait in order, at most INBOX_QUEUE (more resolve false at once). One POST is in flight per
+// recipient, carrying everything waiting up to INBOX_BATCH messages and INBOX_BATCH_BYTES of JSON (a single larger
+// message goes alone). Each POST gives up after INBOX_SEND_TIMEOUT ms. Recipients never wait on each other (Rule 3)
+export const INBOX_QUEUE = 64, INBOX_BATCH = 10, INBOX_BATCH_BYTES = 200 * 1024, INBOX_SEND_TIMEOUT = 5000;
 // since: when this device first joined (Try again after a lost connection), so it keeps its place: the time
 // keeper and host are whoever has been here longest, and a rejoin isn't newer than someone who came later
 export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, linked = () => false, since = null, admitted = null }) {
@@ -442,12 +446,43 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     held.list.push(data); held.bytes += size;
   }
   // a promise of true (accepted) or false (dropped or failed). Nothing waits on it (#168)
-  // a message to one device's inbox: a POST to Supabase's broadcast endpoint, as supabase-js sends one when a
-  // channel isn't joined. 202 means accepted
+  // A message to one device's inbox: a POST to Supabase's broadcast endpoint, with the body and headers supabase-js
+  // uses when a channel isn't joined. 202 means accepted. Each recipient has its own queue (INBOX_QUEUE above).
+  // A batch that fails or times out resolves false and is logged once; it isn't sent again here: what matters is
+  // already retried (key replies, OFFER_RESEND, repeated asks and pings, piece re-asks)
+  const outboxes = new Map();   // recipient id -> { list: messages waiting, batch: the one in flight, ctl }
   function post(to, event, payload) {
-    const body = JSON.stringify({ messages: [{ topic: inboxName(room, to), event, payload, private: false }] });
-    return Promise.resolve().then(() => fetch(BROADCAST_URL, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body }))
-      .then((r) => r.status === 202, () => false);
+    let box = outboxes.get(to);
+    if (!box) outboxes.set(to, box = { list: [], batch: null, ctl: null });
+    if (box.list.length >= INBOX_QUEUE) return Promise.resolve(false);
+    const msg = { topic: inboxName(room, to), event, payload, private: false };
+    return new Promise((done) => {
+      box.list.push({ msg, size: utf8.encode(JSON.stringify(msg)).length, done });
+      // started a moment later, so messages sent together go in one POST
+      if (!box.batch && box.list.length === 1) queueMicrotask(() => flush(to, box));
+    });
+  }
+  function flush(to, box) {
+    if (left || box.batch || !box.list.length) { if (!box.batch && !box.list.length && outboxes.get(to) === box) outboxes.delete(to); return; }
+    const batch = box.batch = [];
+    let bytes = 0;
+    while (box.list.length && batch.length < INBOX_BATCH && (!batch.length || bytes + box.list[0].size <= INBOX_BATCH_BYTES)) {
+      const m = box.list.shift(); batch.push(m); bytes += m.size;
+    }
+    const ctl = box.ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), INBOX_SEND_TIMEOUT);
+    const body = JSON.stringify({ messages: batch.map((m) => m.msg) });
+    Promise.resolve()
+      .then(() => fetch(BROADCAST_URL, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body, signal: ctl.signal }))
+      .then((r) => { try { r.body?.cancel?.()?.catch?.(() => {}); } catch {} return r.status === 202; }, () => false)
+      .then((ok) => {
+        clearTimeout(timer);
+        if (box.batch !== batch) return;   // leave() already settled it
+        box.batch = null; box.ctl = null;
+        if (!ok && !left) console.warn(`heap: ${batch.length} message(s) to ${to}'s inbox weren't sent`);
+        for (const m of batch) m.done(ok && !left);
+        flush(to, box);
+      });
   }
   s.signal = (to, data) => sendTo(to, 'sig', { from: id, to, data });
   // every call that changes the room or sends on its channel does nothing once it is left (#204)
