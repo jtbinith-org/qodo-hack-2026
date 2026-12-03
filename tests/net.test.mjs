@@ -10,7 +10,7 @@ const LAG = 100;
 // the real server. Each channel knows its device (`dev`: the presence key of the first channel its client made)
 // and its `topic`. `bus.got` records every delivery as { dev, topic, event, payload }. `fetch` is stubbed for
 // Supabase's broadcast endpoint (#168): each message in a POST goes to its topic's channels, and the POST is
-// answered 202 unless `bus.fetch` answers it. `bus.posts` records every POST
+// answered 202 unless `bus.fetch` answers it. `bus.posts` records every POST, `bus.sent` every send on a channel
 let channels = [], presence = {};
 function toTopic(topic, event, payload, sender) {
   const copy = JSON.parse(JSON.stringify(payload));
@@ -24,6 +24,7 @@ class FakeChannel {
   on(type, filter, h) { this.handlers[type + ':' + filter.event] = h; return this; }
   send({ event, payload }) {
     if (bus.drop?.(event, payload)) return Promise.resolve('ok');
+    bus.sent.push({ dev: this.dev, topic: this.topic, event, payload });
     toTopic(this.topic, event, payload, this);
     return Promise.resolve('ok');
   }
@@ -31,12 +32,12 @@ class FakeChannel {
   async track(m) { bus.tracks.push(this.key); if (bus.track) return bus.track(this, m); presence[this.key] = m; for (const c of channels) c.handlers['presence:sync']?.(); }
   subscribe(cb) { this.report = cb; cb('SUBSCRIBED'); }   // kept, so a test can report a late status (#204)
 }
-const fresh = () => ({ drop: null, tracks: [], removed: [], track: null, remove: null, got: [], posts: [], fetch: null });
+const fresh = () => ({ drop: null, tracks: [], removed: [], track: null, remove: null, got: [], posts: [], sent: [], fetch: null });
 const bus = fresh();
 globalThis.window = { supabase: { createClient: () => {
   let dev;
   return {
-    channel: (name, { config }) => { const c = new FakeChannel(); c.topic = name; c.key = config.presence?.key; dev ??= c.key; c.dev = dev; channels.push(c); return c; },
+    channel: (name, { config }) => { const c = new FakeChannel(); c.topic = name; c.config = config; c.key = config.presence?.key; dev ??= c.key; c.dev = dev; channels.push(c); return c; },
     removeChannel(c) { bus.removed.push(c.key ?? c.topic); return bus.remove?.(c); },
   };
 } } };
@@ -1022,4 +1023,121 @@ test('after 5 calm minutes, with a clock gone off while asleep, two devices that
   await tick(5000);
   assert.deepEqual(names(A), ['joined A-B']);
   assert.deepEqual(names(B), ['joined A-B']);
+});
+
+// --- #168: inbox channels. A message for one device goes only to that device's inbox, heap:<code>:<id>. These
+// devices have heap's own kind of id (lowercase letters and digits), so each opens an inbox; the tests above use
+// ids like 'A', which INBOX_ID refuses, so they keep to the heap channel as before ---
+const INBOX = (id) => 'heap:r:' + id;
+const HEAP = 'heap:r';
+async function inboxRoom(ids = ['l', 'a', 'c', 'd'], extra = {}) {
+  const devs = {};
+  for (const id of ids) {
+    const got = [], heard = [];
+    devs[id] = joinRoom({ room: 'r', id, name: id, size: { w: 400, h: 800 },
+      onSignal: (from, data, away) => got.push(away === undefined ? [from, data] : [from, data, away]), ...extra[id] });
+    devs[id].got = got; devs[id].heard = heard;
+    devs[id].on((ev, d) => heard.push([ev, d]));
+    await tick(1);
+  }
+  await settle();
+  return devs;
+}
+const inboxOf = (id) => channels.find((c) => c.topic === INBOX(id));
+const toInbox = (id, event, payload) => inboxOf(id).handlers['broadcast:' + event]?.({ payload });
+const cand = (i) => ({ cand: { candidate: 'candidate:' + i } });
+const jAB = { a: 'a', edgeA: 'R', alongA: 1, b: 'b', edgeB: 'L', alongB: 1 };
+// everything put on the wire, by a channel's send or in a POST
+const wire = () => [...bus.sent.map((m) => ({ ...m, how: 'heap' })), ...bus.posts.flatMap((p) => p.body.messages.map((m) => ({ topic: m.topic, event: m.event, payload: m.payload, how: 'post' })))];
+const fromAtoB = (m) => (m.payload?.from === 'a' || m.payload?.by === 'a') && m.payload?.to === 'b';
+
+test('inbox names and ids: heap:<code>:<id>, for heap’s own kind of id (#168)', () => {
+  assert.equal(net.inboxName?.('photo-r', 'b'), 'heap:r:b');
+  assert.ok(net.INBOX_ID instanceof RegExp, 'INBOX_ID is a named constant');
+  for (const ok of ['b', 'k3x9a0', 'a'.repeat(40)]) assert.ok(net.INBOX_ID.test(ok), ok);
+  for (const no of ['', 'B', 'a'.repeat(41), 'a:b', 'a b', 'zz-stranger', '__proto__']) assert.ok(!net.INBOX_ID.test(no), no);
+});
+
+test('each device listens on its own inbox, with no presence, and says so in its presence (#168)', async () => {
+  await inboxRoom(['l', 'a']);
+  assert.deepEqual(inboxOf('a')?.config, { broadcast: { self: false } }, 'heap:r:a, broadcast only');
+  assert.equal(inboxOf('a').key, undefined, 'no presence on the inbox');
+  assert.equal(presence.a.inbox, 1);
+  assert.equal(presence.l.inbox, 1);
+});
+
+test('a message for one device reaches its inbox once, and no other device on any channel (#168)', async () => {
+  const devs = await inboxRoom();
+  // b comes last but has been here longest (Try again), so it becomes the time keeper: a's pings and asks go to it
+  Object.assign(devs, await inboxRoom(['b'], { b: { since: 1 } }));
+  const { a, b } = devs;
+  assert.equal(a.leader, 'b');
+  await tick(12_000);   // a settles its clock with b
+  for (let i = 0; i < 10; i++) a.signal('b', cand(i));
+  a.askMove(jAB, 'b'); a.answerMove({ by: 'b', j: jAB }, false); a.pairHello('tok', 'b');
+  await tick(2000);
+  const sent = wire().filter(fromAtoB), got = bus.got.filter(fromAtoB);
+  const kinds = [...new Set(sent.map((m) => m.event))].sort();
+  assert.deepEqual(kinds, ['admitsask', 'layoutask', 'moveask', 'moveno', 'pair', 'ping', 'sig']);
+  assert.deepEqual(sent.filter((m) => m.how !== 'post' || m.topic !== INBOX('b')), [], 'every one of them went to b’s inbox');
+  assert.equal(sent.filter((m) => m.event === 'sig').length, 10);
+  assert.deepEqual(got.filter((m) => m.dev !== 'b' || m.topic !== INBOX('b')), [], 'c, d and l received none of them on any channel');
+  assert.equal(got.length, sent.length, 'b got each one once');
+  assert.deepEqual(b.got, Array.from({ length: 10 }, (_, i) => ['a', cand(i)]), 'b used the setup');
+  assert.deepEqual(b.heard.map(([ev]) => ev).filter((ev) => ['moveask', 'moveno', 'pair'].includes(ev)), ['moveask', 'moveno', 'pair']);
+  const pongs = bus.got.filter((m) => m.event === 'pong' && m.payload.to === 'a');
+  assert.ok(pongs.length > 0 && pongs.every((m) => m.dev === 'a' && m.topic === INBOX('a')), 'b’s replies reach only a’s inbox');
+  assert.ok(a.rtt !== null, 'a’s clock synced');
+});
+
+test('to a device whose presence has no inbox (an old tab), messages go on the heap channel, and its sig there is used (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  delete presence.b.inbox; sync(); await settle();
+  a.signal('b', cand(1));
+  a.pairHello('tok', 'b');
+  await tick(500);
+  const sent = wire().filter(fromAtoB);
+  assert.deepEqual(sent.map((m) => [m.event, m.how, m.topic]), [['sig', 'heap', HEAP], ['pair', 'heap', HEAP]]);
+  chOf('b').send({ event: 'sig', payload: sig('b', 'a', cand(2)) });
+  await tick(500);
+  assert.deepEqual(a.got, [['b', cand(2)]]);
+});
+
+test('to an id INBOX_ID refuses, or one not in presence, messages go on the heap channel (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a']);
+  presence.Q = { name: 'q', w: 400, h: 800, joinedAt: Date.now(), inbox: 1 }; sync(); await settle();
+  assert.ok(a.peers.Q, 'Q is in the room');
+  a.signal('Q', cand(1)); a.signal('zz', cand(2));
+  await tick(500);
+  assert.deepEqual(bus.posts, [], 'nothing was posted');
+  assert.deepEqual(bus.sent.filter((m) => m.event === 'sig').map((m) => [m.topic, m.payload.to]), [[HEAP, 'Q'], [HEAP, 'zz']]);
+});
+
+test('a presence meta whose inbox is anything but missing or 1 isn’t counted (#168, Rule 1)', async () => {
+  const { a } = await inboxRoom(['l', 'a']);
+  const bad = [true, '1', 2, 0, null, {}];
+  bad.forEach((inbox, i) => { presence['x' + i] = { name: 'x', w: 400, h: 800, joinedAt: Date.now(), inbox }; });
+  presence.ok = { name: 'ok', w: 400, h: 800, joinedAt: Date.now() };
+  sync(); await settle();
+  assert.deepEqual(Object.keys(a.peers).sort(), ['a', 'l', 'ok']);
+});
+
+test('presence says inbox: 1 only while the inbox is subscribed, and its status changes nothing else (#168)', async () => {
+  const { l, a } = await inboxRoom(['l', 'a']);
+  assert.ok(inboxOf('a'), 'a has an inbox');
+  a.resize(500, 900); await settle();
+  const said = [];
+  a.on((ev, d) => said.push([ev, d]));
+  for (const st of ['CHANNEL_ERROR', 'SUBSCRIBED', 'TIMED_OUT', 'SUBSCRIBED', 'CLOSED']) {
+    inboxOf('a').report(st); await settle();
+    const { name, w, h, joinedAt, inbox } = presence.a;
+    assert.deepEqual({ name, w, h, joinedAt, inbox }, { name: 'a', w: 500, h: 900, joinedAt: a.joinedAt, inbox: st === 'SUBSCRIBED' ? 1 : undefined }, st);
+    assert.equal(a.status, 'live', st);
+  }
+  assert.deepEqual(said.filter(([ev]) => ev === 'status'), [], 'the inbox’s status is never emitted');
+  // while it is down, messages to a go on the heap channel
+  l.signal('a', cand(1));
+  await tick(500);
+  assert.deepEqual(bus.sent.filter((m) => m.event === 'sig').map((m) => m.topic), [HEAP]);
+  assert.deepEqual(a.got, [['l', cand(1)]]);
 });
