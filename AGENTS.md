@@ -9,17 +9,27 @@ Every device in a room is a stranger: anyone with the room code can send anythin
 | Path | What it does |
 |---|---|
 | `web/index.html` | The shared space: joining screens, prints, dragging, saving |
-| `web/net.js` | The room: who is here, the shared clock, screen joins |
+| `web/net.js` | The room: who is here, the shared clock, screen joins and the host's list of who is let in |
+| `web/gate.js` | Who is in the heap: unique names, who the host has let in and full heaps (S4, S7, S19) |
 | `web/layout.js` | Where each screen sits in the shared space |
 | `web/peers.js` | Links between devices: direct WebRTC or the encrypted relay |
 | `web/seal.js` | End-to-end encryption: ECDH P-256, HKDF, AES-256-GCM |
 | `web/check.js` | Checks for everything received from another device |
 | `web/strip.js` | Removes location and camera details from JPEG photos before sending (S6) |
+| `web/invite.js` | Which room a page opens, the invite link and when a join has worked (S16) |
+| `web/saveall.js` | Save all: the share sheet once or downloads one at a time (F13) |
+| `web/map.js`, `web/map3d.js` | The map: every screen in the heap drawn to its size, in 2D or with three.js |
+| `web/site.js`, `web/site.html` | heap's website, which is the app's home screen |
 | `web/demo.js` | Demo mode (`?demo`, #210): a pretend second screen on the same page, with pretend room and links that pass sealed boxes inside the page. Nothing is sent |
 | `tests/` | Unit tests and the two-browser test |
 | `docs/` | Requirements, architecture, threat model and test plan |
 | `scripts/runner-lib.mjs` | The runner's pure helpers (finding test names, red checks, `/agent` commands), unit tested in `tests/runner-lib.test.mjs` |
 | `scripts/agent-watch.mjs` | Works a `ready-for-agent` ticket without anyone opening a session. A systemd timer (`scripts/systemd/`) runs it every 5 minutes |
+| `scripts/intake.mjs` | The intake lane: checks every `triage` ticket before any code, on its own timer every 5 minutes |
+| `scripts/qodo-gate.mjs` | The `qodo-gate` status for a PR: no open High or Medium and a complete review of the head |
+| `scripts/systemd/install.mjs` | Writes the factory's systemd units with this checkout's folder and this Node |
+| `scripts/room-stand-in.mjs` | A stand-in for the room server, so the browser tests and the device check use no Realtime messages |
+| `scripts/group-check.mjs`, `scripts/flake-or-regression.mjs` | The runners for the `group-device-check` and `flake-or-regression` skills |
 
 ## Tickets
 Short and precise, about 1,500 characters: the outcome, Given/When/Then acceptance, and only the decisions on the must-ask list (what users see, security or privacy and heap's security rules, data loss or anything hard to undo, money or quota, message format, a PRD conflict, scope). Name functions and elements, never line numbers: they move. No implementation steps. Label it `triage`: the intake lane checks it, asks me only must-ask questions in the Decisions issue and decides the rest.
@@ -58,7 +68,7 @@ Builders follow these rules. Reviewers flag any change that breaks one, even if 
 
 **1. Every message from another device is checked or dropped** (the Stranger Rule)
 - **Rule:** every kind of message another device can send (photos, moves, requests, file pieces, screen joins and connection setup) has a check in `web/check.js`. A message is used only after its check accepts it. If there's no check for it or the check fails, the message is dropped: never guessed at, repaired or half-used.
-- **Where:** every place that reads another device's data: `onMessage` in `web/index.html`, the room handlers in `web/net.js` (presence, clock, pushes, layouts, join results, signals) and `onSignal` in `web/peers.js`.
+- **Where:** every place that reads another device's data: `onMessage` in `web/index.html`, the room handlers in `web/net.js` (presence, clock, pushes, layouts, join results, who is let in, screen moves, signals) and `onSignal` in `web/peers.js`.
 - **Why:** anyone with the room code is in the room. On Day 1 most review findings were one device able to crash, flood or stall the others by sending something unexpected.
 - **Breaks it:** `prints.set(m.pid, m)` straight from a message, without `validPrint(m)` first.
 - **Checked by:** `tests/check.test.mjs` tests the checks themselves. `npm run test:browsers` sends malformed messages to a live device during a real transfer. In review: any handler that reads a message before its check and any new message type without one.
@@ -122,6 +132,6 @@ Anything a run finds outside its ticket (a finding the scope check defers, `npm 
 ## Known gaps
 These are known. Don't flag them as new findings. Do flag any change that makes them worse.
 - The room server could swap public keys during key exchange. The four check words (S3) catch it, but only when two people compare them, and comparing is optional.
-- Anyone with the room code can join the room unless the host approves each device (S4). Device ids aren't tied to keys yet (S2).
+- Anyone with the room code can ask to join. The host lets each device in (S4), unless they chose to let everyone in. Device ids aren't tied to keys yet (S2).
 - Files from other devices aren't checked for what they contain, only for size and fingerprint. A file could be harmful.
 - HEIC, PNG, WebP and video are sent with their details. The sender sees "details not removed" (S17).

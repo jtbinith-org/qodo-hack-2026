@@ -4,7 +4,7 @@ Raw evidence behind my hackathon posts, so each claim can be checked against the
 
 ## Final submission (1 to 3 Dec)
 - [proof-run/](proof-run/README.md): the factory's own log for the proof run and the 11 tickets before it, the cause of every stop, a copy of the Decisions issue, the plans I wrote before rebuilding and `count.mjs`, which recounts every number in the final post (`node evidence/proof-run/count.mjs`).
-- [fresh-setup/](fresh-setup/): a fresh Claude Code session following only the README from an empty folder ([log.md](fresh-setup/log.md)). Once PR #263 lands, `factory-retest.md` will hold the retest of the factory half after the fix.
+- [fresh-setup/](fresh-setup/): a fresh Claude Code session following only the README from an empty folder ([log.md](fresh-setup/log.md)). [factory-retest.md](fresh-setup/factory-retest.md) holds the retest of the factory half with the fix from PR #263.
 
 ## Earlier days
 - [day-06/](day-06/): asking the codebase (Codebase Wisdom) before building: the questions, the answers and the claims each was checked against.

@@ -1,4 +1,4 @@
-# Product Requirements Document: universal sharing
+# Product Requirements Document: heap
 
 What the product should do and why. Related documents: [Architecture](ARCHITECTURE.md) (how it's built) · [Threat model](THREAT-MODEL.md) (how it's attacked) · [Testing](TESTING.md) (how it's proven) · [AGENTS.md](../AGENTS.md) (engineering rules). Progress is tracked on the [project board](https://github.com/users/jtbinith/projects/7).
 
@@ -19,7 +19,7 @@ What the product should do and why. Related documents: [Architecture](ARCHITECTU
 
 ## 1. Overview
 ### 1.1 Summary
-universal sharing is a website for sharing photos, videos, files, links and text between phones, tablets and laptops. Each person opens the room link and joins their screen to the others to make one shared space. Photos dropped into a joined space arrive on everyone's screen without dragging. "Share with everyone" reaches the whole room. Dragging a print across is still there for passing one photo to one screen. Files arrive at full quality. There is no app to install and no account to create.
+heap is a website for sharing photos, videos, files, links and text between phones, tablets and laptops. Each person opens the room link and joins their screen to the others to make one shared space. Photos dropped into a joined space arrive on everyone's screen without dragging. "Share with everyone" reaches the whole room. Dragging a print across is still there for passing one photo to one screen. Files arrive at full quality. There is no app to install and no account to create.
 
 It is designed for people in the same place. It does not prevent remote joining: anyone with the room link can join from anywhere unless the host approves each device (S4).
 
@@ -61,7 +61,7 @@ Photos, videos, any other file, website links and short text, shared between dev
 flowchart LR
   Sharer(("Sharer"))
   Stranger(("Stranger<br/>with the link"))
-  subgraph System["universal sharing"]
+  subgraph System["heap"]
     direction TB
     UC3(["UC3 Share photos, files, links or text"])
     UC9(["UC9 Share with everyone"])
@@ -242,7 +242,7 @@ Each of these answers a threat in the [threat model](THREAT-MODEL.md).
 | S1.5 | Resend requests are rate-limited per device | M | Repeated requests do not make a device send the same file again and again |
 | S1.6 | Connection setup from devices not in the room is ignored | M | Setup from an unknown device opens no connection |
 | S2 | Devices cannot impersonate each other | M | A device has two key pairs: one for encryption (ECDH P-256) and one for signing (ECDSA P-256). Its id is the first 128 bits of the SHA-256 of both public keys together (extends #24). Keys that don't hash to their id are dropped, so nobody can announce their own signing key under another device's id. Messages between two devices are tied to the sender by their shared key. Room messages and anything passed on for someone else (R1) are signed and checked against the signing key bound to that id. A forged sender is dropped. Every device is shown with a colour and three emoji made from its keys, next to its name, so two devices with similar names usually look different. This is a visual aid, not a defence: someone can make keys until the look matches. The defences against look-alikes are S19, S20 and S3 |
-| S3 | Both people can verify the connection is not being intercepted | M | US7. Optional: behind "Check this device" on a device's name, never in the main flow. The four words come from the SHA-256 of both public keys: 44 bits split into four 11-bit numbers, each picking a word from a 2,048-word list |
+| S3 | Both people can verify the connection is not being intercepted | M | US7. Optional: behind "Check this device" on a device's name, never in the main flow. The four words come from the SHA-256 of both public keys: 44 bits split into four 11-bit numbers, each picking a word from a 2,048-word list. Today: four words from a 256-word list (32 bits). Each screen commits to its secret before the words show, so a middleman gets one guess. The 2,048-word list (44 bits) is #275 |
 | S4 | The host approves who joins | S | US6 |
 | S5 | Files are labelled by what they really are. Risky files are refused | S | US12. The type comes from the file's contents, not its name. JPEG, PNG, HEIC, WebP, GIF, MP4, MOV and PDF are recognised. Apps and scripts (.exe, .apk, .sh, .bat, .js, .html, .svg) are refused |
 | S6 | Location and device details are removed from JPEG photos before sending unless the sender keeps them | M | US5. Metadata is removed first. The SHA-256 is then taken of the cleaned file. The fingerprint check (C11) still passes |
@@ -319,7 +319,6 @@ The full threat model is in [THREAT-MODEL.md](THREAT-MODEL.md). It uses STRIDE a
 |---|:---:|:---:|---|
 | The Supabase key is public in the browser. Anyone could copy it and send large numbers of Realtime messages, hitting the free limits and slowing or stopping the site for real users. This is a nuisance, not a data leak | High | Medium | S8: private channels so only this site's rooms can be joined. Monitor usage in the Supabase dashboard |
 | Supabase free projects pause after a week without use. The site may be down when judges visit | Medium | High | Open a room at least weekly. Check the project is active before judging |
-| No product name yet | Low | Low | L1 |
 
 Technical risks are in [ARCHITECTURE.md](ARCHITECTURE.md#12-technical-risks).
 
