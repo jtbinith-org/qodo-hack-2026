@@ -116,3 +116,14 @@ test("#268 local review: step 7 waits only while Qodo's review is running; a fai
   assert.match(s, /up to 10 minutes/);
   assert.match(s, /any other `status`[^\n]*NOT DONE/);
 });
+// Qodo's second local review of this change (#268)
+test('#268 local review 2: a review still running after the wait is NOT DONE, not polled for ever', () => {
+  assert.match(step(7), /still `started` after 10 minutes[^\n]*NOT DONE/);
+});
+test('#268 local review 2: an incomplete review goes to the gate, which accepts only the documented local-findings case', async () => {
+  const { LOCAL_ONLY_REASON } = await import('../scripts/runner-lib.mjs');
+  const s = step(7);
+  assert.ok(s.includes(`\`${LOCAL_ONLY_REASON}\``), 'names the one case the gate accepts');
+  assert.match(s, /`review_complete` is `false`[^\n]*`node scripts\/qodo-gate\.mjs <PR>`/);
+  assert.doesNotMatch(s, /or `review_complete` not `true`, waiting won't help/);
+});
