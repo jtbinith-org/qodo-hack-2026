@@ -23,6 +23,7 @@ export const LIMITS = {
   asidePerDevice: 100,           // holders' prints kept aside from one device while their owner still looks present (printsAside)
   asidePrints: 1500,             // kept aside at once: asidePerDevice for every device a room holds, so no device crowds out the others
   asideMs: 60 * 1000,            // how long one is kept aside before it is dropped
+  asideWithdrawnPerDevice: 100,  // unshares remembered from one device (printsAside), so fake ones can't crowd out a real one. In all: asidePrints
 };
 
 const isStr = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -59,22 +60,25 @@ export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!
 // through every check again; one whose sender is away stays aside. When full, a new
 // one is refused, never pushing one out. One per print: the first holder's.
 // Withdrawn prints never come back from aside (Qodo on #271): withdraw(pid, owner) for the owner's unshare (also
-// remembered for LIMITS.asideMs, at most LIMITS.asidePrints, so a holder's announce that comes after it isn't kept),
+// remembered for LIMITS.asideMs, at most LIMITS.asideWithdrawnPerDevice from each device and LIMITS.asidePrints in all, so a
+// holder's announce that comes after it isn't kept),
 // forget(pid, holder) when that holder lets its copy go or takes it back, forgetDevice(k) when k is blocked
 export function printsAside(now = () => performance.now()) {
   const held = new Map();    // pid -> { from, m, t }
   const perDev = new Map();  // device -> how many it has aside
   const drop = (pid, h) => { held.delete(pid); const n = perDev.get(h.from) - 1; if (n > 0) perDev.set(h.from, n); else perDev.delete(h.from); };
-  const withdrawn = new Map();   // pid -> { owner, t }: unshared by its owner
+  const withdrawn = new Map();   // 'owner pid' -> time: unshared by that device. Keyed by both, so nobody can claim another's
+  const perOwner = new Map();    // device -> how many of its unshares are remembered
+  const unwithdraw = (key) => { withdrawn.delete(key); const o = key.slice(0, key.lastIndexOf(' ')), n = perOwner.get(o) - 1; if (n > 0) perOwner.set(o, n); else perOwner.delete(o); };
   const sweep = (t) => {
     for (const [pid, h] of held) if (t - h.t >= LIMITS.asideMs) drop(pid, h);
-    for (const [pid, w] of withdrawn) if (t - w.t >= LIMITS.asideMs) withdrawn.delete(pid);
+    for (const [key, wt] of withdrawn) if (t - wt >= LIMITS.asideMs) unwithdraw(key);
   };
   function keep(m, from, here) {
     if (!validPrint(m) || !isDevId(from) || m.owner === from || !here(m.owner) || !m.holders.includes(from) || held.has(m.pid)) return false;
     const t = now();
     sweep(t);
-    if (withdrawn.get(m.pid)?.owner === m.owner) return false;
+    if (withdrawn.has(m.owner + ' ' + m.pid)) return false;
     if (held.size >= LIMITS.asidePrints || (perDev.get(from) || 0) >= LIMITS.asidePerDevice) return false;
     held.set(m.pid, { from, m, t }); perDev.set(from, (perDev.get(from) || 0) + 1);
     return true;
@@ -89,7 +93,9 @@ export function printsAside(now = () => performance.now()) {
     const h = held.get(pid), t = now();
     if (h && h.m.owner === owner) drop(pid, h);
     sweep(t);
-    if (isPid(pid) && isDevId(owner) && !withdrawn.has(pid) && withdrawn.size < LIMITS.asidePrints) withdrawn.set(pid, { owner, t });
+    const key = owner + ' ' + pid;
+    if (!isPid(pid) || !isDevId(owner) || withdrawn.has(key) || withdrawn.size >= LIMITS.asidePrints || (perOwner.get(owner) || 0) >= LIMITS.asideWithdrawnPerDevice) return;
+    withdrawn.set(key, t); perOwner.set(owner, (perOwner.get(owner) || 0) + 1);
   }
   function forget(pid, holder) { const h = held.get(pid); if (h && h.from === holder) drop(pid, h); }
   function forgetDevice(k) { for (const [pid, h] of held) if (h.from === k || h.m.owner === k) drop(pid, h); }
