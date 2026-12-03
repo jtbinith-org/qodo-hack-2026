@@ -1,4 +1,4 @@
-# Architecture: universal sharing
+# Architecture: heap
 
 How the product is built. What it must do is in the [PRD](PRD.md). How it is attacked is in the [threat model](THREAT-MODEL.md). How it is tested is in [TESTING.md](TESTING.md). The engineering rules every change follows are in [AGENTS.md](../AGENTS.md).
 
@@ -29,10 +29,12 @@ flowchart LR
 | Component | File | Responsibility |
 |---|---|---|
 | Shared space | `web/index.html` | Prints, dragging, saving, requesting and receiving files |
-| Room | `web/net.js` | Presence, the shared clock, screen joins (orb pushes today, join strips and the mini-map planned: C15, C16) and unique names (planned: S19) |
+| Room | `web/net.js` | Presence and the shared clock. Screen joins: taps on the join strips (C15) and moves on the map (C16). The host's list of who is let in (S4) |
+| Who is in | `web/gate.js` | Unique names (S19): a name whose name key matches someone who joined earlier is sent back. Who the host has let in (S4). Whether a device is past the first `LIMITS.devices` (15) to join (S7) |
 | Layout | `web/layout.js` | Where each screen sits in the shared space |
 | Links | `web/peers.js` | Direct WebRTC links. The encrypted relay when those fail |
-| Encryption | `web/seal.js` | ECDH P-256 key exchange, HKDF, AES-256-GCM |
+| Encryption | `web/seal.js` | ECDH P-256 key exchange, HKDF, AES-256-GCM and the four check words (S3) |
+| Details | `web/strip.js` | Removes location and camera details from JPEG photos before sending (S6) |
 | Validation | `web/check.js` | A check for every message type, piece lengths and SHA-256 |
 | Save all | `web/saveall.js` | Which received photos Save all hands over (F13): the share sheet once with all of them, or downloads `DOWNLOAD_GAP` apart. Remembers what was handed over so nothing is saved twice |
 | Demo | `web/demo.js` | Demo mode (`?demo`, #210): Sam’s phone, a pretend second screen beside the table. The page runs as usual with a pretend room and pretend links in place of `net.js` and `peers.js`: both ends are on the page, keys, sealing and check words come from `seal.js`, Sam’s phone checks what it gets with `check.js` and the photos go through `strip.js`. No room server client, socket or WebRTC connection is made. Leaving puts the tab’s storage back as it was |
@@ -60,7 +62,7 @@ sequenceDiagram
 ```
 
 ## 4. The time keeper
-One device keeps the shared clock and pairs join taps into screen joins (orb pushes until C15 ships). Other devices sync their clocks to it and accept layouts only from it. Planned: it also keeps names unique in the room (S19) and passes on mini-map requests (C16).
+One device keeps the shared clock and pairs join taps into screen joins. Other devices sync their clocks to it and accept layouts only from it. It also shares the host's list of who is let in (S4) and moves a screen on the map only once one of the two screens says yes (C16).
 
 | | |
 |---|---|
@@ -112,26 +114,29 @@ Every message from another device is checked in `web/check.js` (or `net.js` for 
 | | |
 |---|---|
 | **Made** | A new ECDH P-256 key pair when the page opens. The private key can't be exported |
-| **Shared** | The public key is sent in a `sig` message to each device. A device that receives a first key answers with its own |
+| **Shared** | The public key is sent in a `sig` message to each device, with a commitment to a random secret for the check words. A device that receives a first key answers with its own |
 | **Used for** | Each pair of devices derives one AES-256-GCM key with HKDF-SHA256 (salt: `'phototable:'` + the room code, a leftover from the project's old name; info: both device ids, sorted). Every relayed frame gets a fresh random IV and is bound to sender and receiver as associated data |
 | **Lives** | Today in memory only: reloading makes new keys. Planned (S18): every device's keys are stored in IndexedDB as non-exportable keys for the tab's lifetime, so a reload keeps them (see Identity). They are deleted when the tab closes, at the latest at the next start-up. Leave deletes them too (S13). The host's keys are kept until the room expires (S11), so the fingerprint in shared links keeps matching. Keys outlive the tab only with "Remember this device" (S20) |
-| **Accepted** | The first key from each device. Later keys are ignored. Verifying keys with four words is planned (S3), as an optional "Check this device" step |
+| **Accepted** | The first key from each device. Later keys are ignored |
+| **Checked (S3)** | Optional, behind "Check this device". Both screens show four words made from the SHA-256 of both public keys, the room and a random 16-byte secret from each device (`checkWords`). Each word is one byte of the hash, picked from a list of 256, so the four words carry 32 bits for now. The PRD's 2,048-word list (44 bits) is #275. Each device sends a commitment to its secret (`commitTo`) with its key and sends the secret only once the other's commitment has arrived (`web/peers.js`). So a device in the middle must fix its keys and secrets before it sees the real ones: it gets one guess at the words. A secret that doesn't match its commitment gives no words |
 | **Tied to the id (planned, S2, #24)** | A device's id is the first 128 bits of the SHA-256 of its two public keys (encryption then signing, each in raw form), in base64url. Both keys are announced together. Keys that don't hash to their id are dropped, so nobody can claim another device's id or attach their own signing key to it. No signed message is accepted until its sender's keys have been checked against its id |
 | **Signing (planned, S2)** | A second key pair, ECDSA P-256, made at the same time and also non-exportable. Its public key is announced in presence. Room messages (which every device sees, so no pair key covers them) and anything passed on for someone else (piece hashes, R1) are signed with it. Every device checks the signature and drops anything that doesn't match |
 
-### 6.1 Identity (planned: S2, S18, S19, S20)
+### 6.1 Identity (planned: S2, S18, S20. S19 in part)
 There are no accounts. A device is known by what it holds, not by who the person is.
 
 | Part | Where it comes from | How long it lasts |
 |---|---|---|
 | Device id | Today random. Planned: the hash of both public keys (S2, #24), so it lasts as long as the keys | The tab's lifetime (S18) |
-| Name | Typed by the person. Checked by `validName`, compared by its name key (S19) | The tab's lifetime |
+| Name | Typed by the person. Cleaned by `cleanName` and compared by its name key (S19). Planned: checked by `validName` | The tab's lifetime |
 | Encryption and signing keys | Made in the browser. The private keys can't be exported | The tab's lifetime. Longer only if the person turns on "Remember this device" (S20) |
 | Colour and three emoji | Picked from the id: one of 12 colours and three emoji from a list of 128, about 2²⁵ looks. A visual aid only: a key can be made over and over until its look matches someone's, so nothing relies on it | As long as the keys |
 
 **Surviving a reload (S18).** `sessionStorage` holds a random tab id, which survives a reload and is cleared when the tab closes. Keys can't go in `sessionStorage` (it only stores text), so they are kept in IndexedDB as non-exportable `CryptoKey` objects under that tab id. Each tab holds a Web Lock named after its tab id for as long as it is open (`navigator.locks.request(tabId, …)`). On load, a tab with a stored tab id asks for that lock with `ifAvailable: true`. If it gets it, it is the same tab after a reload and reuses its id, name and keys. "Duplicate tab" copies `sessionStorage`, so a duplicate has the same tab id. The original still holds the lock: the duplicate can't get it, so it makes a new tab id and starts as a new device. On every start-up the site also tries the lock of each other stored tab id. A free lock means that tab has closed, so its keys are deleted. Received files and pieces are never stored, only kept in memory (S13).
 
-**Names (S19).** The name key, used only for comparing:
+**Names (S19).** Today `cleanName` in `web/check.js` removes control, direction and invisible characters and keeps at most 20 characters as seen on screen. `nameKey` in `web/gate.js` folds case, spaces, every combining mark (after NFKC, then NFKD) and look-alike characters (`0` for o, `1` and `l` for i, `3` for e, `5` for s, `7` for t, `8` for b). A device whose name key matches someone who joined earlier (at the same moment, the smaller id) is sent back to pick another name (`nameTaken`). The name key and `validName` below are planned.
+
+The planned name key, used only for comparing:
 ```js
 // accents come off Latin, Greek and Cyrillic letters only: Indic vowel signs are marks too and must stay
 const nameKey = (s) => s.normalize('NFKC').normalize('NFD')
@@ -181,6 +186,7 @@ The rules in [AGENTS.md](../AGENTS.md) shape the design:
 | GitHub Pages | Hosting | Static files only |
 | Google STUN server | Finding a direct route between devices | No TURN server: blocked networks use the relay |
 | supabase-js, hash-wasm, exifr, qrcode-generator | Client libraries | MIT licensed, vendored in `web/vendor/` (qrcode-generator 2.0.4 draws the Invite QR code on the device, #102) |
+| three.js | The home page's 3D scenes and the map's 3D screens (`web/map3d.js`) | MIT licensed, vendored in `web/scenes/vendor/` |
 
 ## 10. Constraints
 - **No server code.** GitHub Pages serves static files only. It cannot send security headers. Protections that need headers use workarounds in the page (S12, S15).
@@ -188,7 +194,7 @@ The rules in [AGENTS.md](../AGENTS.md) shape the design:
 - **Supabase free tier.** Message rate and project activity limits apply (see technical risks).
 
 ## 11. Deploy
-A GitHub Actions workflow (`.github/workflows/pages.yml`) publishes the `web/` folder to GitHub Pages on every push to `main`. There is no build step: the files are served as they are.
+A GitHub Actions workflow (`.github/workflows/pages.yml`) publishes to GitHub Pages on every push to `main`: the `web/` folder at `/heap/` and, at the root, the old universal sharing app frozen at the `universal-sharing-final` tag. There is no build step: the files are served as they are.
 
 ## 12. Technical risks
 | Risk | Likelihood | Impact | Mitigation |
