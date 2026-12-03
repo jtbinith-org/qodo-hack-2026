@@ -127,3 +127,15 @@ test('#268 local review 2: an incomplete review goes to the gate, which accepts 
   assert.match(s, /`review_complete` is `false`[^\n]*`node scripts\/qodo-gate\.mjs <PR>`/);
   assert.doesNotMatch(s, /or `review_complete` not `true`, waiting won't help/);
 });
+// Qodo's PR review of #269
+test('#269: a review still not for the head after the wait is NOT DONE, and the hand-back names both commits', () => {
+  const s = step(7);
+  assert.match(s, /`review_session\.commit_sha` still isn't the head, or `status` is still `started` after 10 minutes[^\n]*NOT DONE/);
+  assert.match(s, /stop and hand back, naming the head commit and the commit Qodo last reviewed/);
+});
+test("#269: step 7 reads nothing from Qodo's rendered PR or inline comments", () => {
+  const s = step(7);
+  assert.doesNotMatch(s, /gh pr view <PR> --json comments/);
+  assert.doesNotMatch(s, /pulls\/<PR>\/comments/);
+  assert.match(s, /`category`/);
+});
