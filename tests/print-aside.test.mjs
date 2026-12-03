@@ -135,3 +135,21 @@ test('unshare, gone, takeback and a block drop the print from aside in index.htm
   assert.match(html, /if \(m\.t === 'takeback'\) \{[^\n]*\n        if \(validPidMsg\(m\)\) aside\.forget\(m\.pid, from\);/);
   assert.match(html, /function blockNow\(k\) \{ blocked\.add\(k\); aside\.forgetDevice\(k\);/);
 });
+
+// Qodo on #271 (6d66494): one device's fake withdrawals filled the list, so a real one wasn't remembered
+test('withdrawals are capped per device by LIMITS.asideWithdrawnPerDevice (100), so fake ones can’t crowd out a real one', () => {
+  assert.equal(LIMITS.asideWithdrawnPerDevice, 100);
+  assert.equal(LIMITS.asidePrints, LIMITS.asideWithdrawnPerDevice * LIMITS.devices, 'every device’s share fits in all');
+  const aside = make(clock()), W = LIMITS.asideWithdrawnPerDevice ?? 100;
+  for (let i = 0; i < CAP; i++) api(aside, 'withdraw')(pidOf(100 + i), 'C');   // C claims far more than its share
+  api(aside, 'withdraw')(pidOf(1), 'A');
+  assert.equal(aside.keep(print(), 'B', here('A', 'B', 'C')), false, 'A’s real withdrawal is still remembered');
+  api(aside, 'withdraw')(pidOf(100 + CAP), 'C');
+  assert.equal(aside.keep(print({ pid: pidOf(100 + CAP), owner: 'C', holders: ['C', 'B'] }), 'B', here('A', 'B', 'C')), true, `past its ${W}, C’s aren’t remembered`);
+});
+test('a fake withdrawal of someone else’s print first doesn’t stop the owner’s being remembered', () => {
+  const aside = make(clock());
+  api(aside, 'withdraw')(pidOf(1), 'C');
+  api(aside, 'withdraw')(pidOf(1), 'A');
+  assert.equal(aside.keep(print(), 'B', here('A', 'B', 'C')), false);
+});
