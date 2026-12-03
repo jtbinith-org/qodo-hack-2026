@@ -23,7 +23,7 @@ test('A announcing its own print is accepted, as now', () => {
   assert.equal(from(print(), 'A', here('A', 'B', 'C')), true);
   assert.equal(from(print({ holders: ['A'] }), 'A', here('A', 'B', 'C')), true);
 });
-test('onMessage checks who sent a print on its first line, before anything is kept', () => {
-  const branch = html.match(/function onMessage\(from, m, bytes\) \{\n  if \(m\.t === 'print'\) \{\n([^\n]*)\n/)?.[1] || '';
-  assert.match(branch, /!validPrint\(m\) \|\| !printFrom\(m, from, \(k\) => inRoom\(net\.peers, k\)\)[^\n]*\) return;/);
+test('onMessage checks who sent a print before anything is kept', () => {
+  const branch = html.match(/function onMessage\(from, m, bytes\) \{\n  if \(m\.t === 'print'\) \{\n([^\n]*\n[^\n]*)\n/)?.[1] || '';
+  assert.match(branch, /!validPrint\(m\)[^\n]*\) return;[^\n]*\n    if \(!printFrom\(m, from, inRoomNow\)\) \{[^\n]*return; \}/);   // refused ones only kept aside (Qodo on #271)
 });
