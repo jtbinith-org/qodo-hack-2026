@@ -42,6 +42,7 @@ To try it on one device, open [the demo](https://jtbinith.github.io/qodo-hack-20
 ## How it works
 
 - The room server is Supabase Realtime (`web/net.js`): who is in the heap, the shared clock and which screens are joined.
+- A message meant for one device goes to that device's own inbox channel, not to the whole heap (`web/net.js`).
 - Photos and files go device to device over WebRTC (`web/peers.js`). When a network blocks that, they go through the room server sealed end to end with ECDH P-256, HKDF and AES-256-GCM (`web/seal.js`).
 - Two devices can compare four check words made from both public keys, so a room server that swapped the keys would show different words (`web/seal.js`).
 - Everything received from another device is checked before it is used (`web/check.js`) and a file is kept only if it matches its fingerprint.

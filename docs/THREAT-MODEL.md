@@ -65,7 +65,7 @@ Anything that crosses into a device from the room or the server is untrusted. Th
 | ID | Threat | Attack | By | L | I | In place | Planned |
 |---|---|---|:---:|:---:|:---:|---|---|
 | T-T1 | Alter a file in transit | Change bytes on the network or the relay | A2, A3 | L | H | DTLS on direct links. AES-GCM on the relay. SHA-256 on every file (C9, C11) | |
-| T-T2 | Crash or confuse a device | Send malformed messages | A1 | H | M | A check for every message type (C10) | N3 tests every type |
+| T-T2 | Crash or confuse a device | Send malformed messages | A1 | H | M | A check for every message type (C10). A join on edges that don't face each other fails the check for the whole message it is in, so a layout can't be drawn differently from the join it claims (`isValidJoins`, #266) | N3 tests every type |
 | T-T3 | Replay old relayed messages | Resend a captured sealed message | A3 | L | M | | OQ2 |
 | T-T4 | Move other people's prints | Send moves for prints they don't own | A1 | M | L | Moves are validated. Allowed by design | S9 blocking |
 | T-T5 | Slip bad pieces into a spread file | Once pieces can come from any holder, send garbage pieces or claim to hold a file | A1 | M | M | Today pieces are only accepted from one device and the whole file is checked (C11) | R1 (a hash per piece), R2 (strikes) |
@@ -95,7 +95,7 @@ Anything that crosses into a device from the room or the server is untrusted. Th
 | ID | Threat | Attack | By | L | I | In place | Planned |
 |---|---|---|:---:|:---:|:---:|---|---|
 | T-D1 | Flood the room with devices | Open many connections | A1 | M | M | Connection setup from a device not in the room opens no connection (S1.6). A device past the first 15 to join is told the heap is full and leaves. Each device checks this for itself (S7 in part) | S7 (other devices ignore it) |
-| T-D2 | Exhaust the room's shared limits | Announce hundreds of prints or start many transfers | A1 | M | M | Room-wide limits | S1.2 |
+| T-D2 | Exhaust the room's shared limits | Announce hundreds of prints or start many transfers | A1 | M | M | Room-wide limits. A holder's print kept aside while its owner still looks present (T-S9) is capped: at most `LIMITS.asidePerDevice` (100) from each device and `LIMITS.asidePrints` (1,500) in all, each for `LIMITS.asideMs` (a minute). When it is full a new one is refused and none is pushed out. The unshares it remembers are capped the same way: `LIMITS.asideWithdrawnPerDevice` (500) from each device and `LIMITS.asideWithdrawn` (7,500) in all (`printsAside`) | S1.2 |
 | T-D3 | Make devices resend large files | Request the same file repeatedly | A1 | M | M | Each device can make a holder send a file whole at most 3 times a minute, and ask for a few pieces at most once a second (S1.5) | |
 | T-D4 | Leave others waiting | Never send a key or stop mid-transfer | A1 | M | M | Transfers give up after a minute (C12). Sends give up after 10 s with no progress (S1.3) | |
 | T-D5 | Stop someone joining screens | Send forged clock replies | A1 | L | M | | S1.4 |
