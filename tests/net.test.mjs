@@ -1371,3 +1371,15 @@ test('an inbox removeChannel that throws or rejects on leave is logged, not left
     assert.deepEqual([warned, unhandled.length], [1, 0]);
   }
 });
+
+test('an older tab in the heap: its ping on the heap channel gets a pong on the heap channel, and its asks are answered (#168)', async () => {
+  await inboxRoom(['l', 'a']);
+  presence.o = { name: 'o', w: 400, h: 800, joinedAt: Date.now() }; sync(); await settle();   // an older tab: no inbox
+  bus.sent.length = 0; bus.posts.length = 0;
+  const now = Date.now();
+  deliver('l', 'ping', { from: 'o', to: 'l', t0: now });
+  deliver('l', 'layoutask', { from: 'o', to: 'l' });
+  await tick(1500);
+  const out = wire().filter((m) => (m.event === 'pong' && m.payload.to === 'o') || m.event === 'layout');
+  assert.deepEqual(out.map((m) => [m.event, m.how, m.topic]).sort(), [['layout', 'heap', HEAP], ['pong', 'heap', HEAP]]);
+});
