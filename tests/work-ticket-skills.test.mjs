@@ -103,3 +103,16 @@ test("#268: step 7 checks the findings are for the PR's head commit before using
   assert.match(s, /`status` is `completed` and `review_complete` is `true`/);
   assert.match(s, /don't work from an older review/i);
 });
+// Qodo's local review of this change (#268)
+test('#268 local review: step 7 uses a findings read only when it is whole, as the gate does', () => {
+  const s = step(7);
+  assert.match(s, /`qar_operation_result_truncated`/);
+  assert.match(s, /`finding_count`/);
+  assert.match(s, /the number of `findings`/);
+});
+test("#268 local review: step 7 waits only while Qodo's review is running; a failed or skipped one is reported, not waited on", () => {
+  const s = step(7);
+  assert.match(s, /wait only while `status` is `started`/);
+  assert.match(s, /up to 10 minutes/);
+  assert.match(s, /any other `status`[^\n]*NOT DONE/);
+});
