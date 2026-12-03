@@ -1324,3 +1324,50 @@ test('on a device’s inbox, a ping or ask not for it, or malformed, is dropped 
   await tick(1100);
   assert.deepEqual(wire().filter((m) => ['pong', 'layout', 'admits'].includes(m.event)).map((m) => m.event), [], 'nothing answered');
 });
+
+// --- #168, #204: leaving. Both channels are removed once; nothing is posted after; what waits resolves false ---
+test('leave() removes the room’s channel and the inbox once, posts nothing after and settles every waiting message false (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  const flying = state(a.signal('b', cand(1)));
+  await tick(200);
+  const waiting = [state(a.signal('b', cand(2))), state(a.signal('b', cand(3)))];
+  const fromA = () => bus.posts.filter((p) => p.body.messages.some((m) => m.payload?.from === 'a')).length;
+  const before = fromA();
+  const { warned, unhandled } = await watching(async () => {
+    a.leave(); a.leave();
+    await settle();
+    const after = state(a.signal('b', cand(4)));
+    await tick(10_000);
+    assert.deepEqual(after, { done: true, value: false }, 'a send after leaving');
+  });
+  assert.deepEqual(bus.removed, ['a', 'heap:r:a'], 'each channel removed once');
+  assert.equal(held[0].p.signal?.aborted, true, 'the POST in flight was aborted');
+  assert.deepEqual(flying, { done: true, value: false });
+  assert.ok(waiting.every((d) => d.done && d.value === false), 'queued messages resolve false');
+  assert.equal(fromA(), before, 'nothing posted after leaving');
+  assert.deepEqual([warned, unhandled], [0, []], 'a leave isn’t a failure to log');
+});
+
+test('after leaving, nothing on the inbox is used and a late inbox status tracks nothing (#168, #204)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  a.leave();
+  bus.tracks = [];
+  const heard = listen(a);
+  toInbox('a', 'sig', sig('b', 'a', cand(1)));
+  toInbox('a', 'moveask', { to: 'a', by: 'b', j: jAB });
+  for (const st of ['CHANNEL_ERROR', 'SUBSCRIBED']) inboxOf('a').report(st);
+  await tick(1000);
+  assert.deepEqual([a.got, heard, bus.tracks], [[], [], []]);
+});
+
+test('an inbox removeChannel that throws or rejects on leave is logged, not left unhandled (#168, #204)', async () => {
+  for (const remove of [() => { throw new Error('no socket'); }, () => Promise.reject(new Error('no socket'))]) {
+    channels = []; presence = {}; Object.assign(bus, fresh());
+    const { a } = await inboxRoom(['l', 'a']);
+    bus.remove = (c) => (c.topic === INBOX('a') ? remove() : undefined);
+    const { warned, unhandled } = await watching(async () => { a.leave(); });
+    assert.deepEqual(bus.removed, ['a', 'heap:r:a']);
+    assert.deepEqual([warned, unhandled.length], [1, 0]);
+  }
+});
