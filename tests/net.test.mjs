@@ -1141,3 +1141,124 @@ test('presence says inbox: 1 only while the inbox is subscribed, and its status 
   assert.deepEqual(bus.sent.filter((m) => m.event === 'sig').map((m) => m.topic), [HEAP]);
   assert.deepEqual(a.got, [['l', cand(1)]]);
 });
+
+// --- #168: the POSTs to each inbox (Rule 3). Per recipient: in order, one POST in flight, at most INBOX_BATCH
+// messages and INBOX_BATCH_BYTES of JSON in each, at most INBOX_QUEUE waiting, each POST gives up after INBOX_SEND_TIMEOUT ---
+// POSTs to `topic` wait until the test answers them; an abort rejects one, as fetch does
+function holdPosts(topic) {
+  const held = [];
+  bus.fetch = (p) => {
+    if (!p.body.messages.every((m) => m.topic === topic)) return { status: 202, ok: true };
+    return new Promise((ok, no) => {
+      held.push({ p, ok: () => ok({ status: 202, ok: true }), fail: (status = 500) => ok({ status, ok: false }), throw: () => no(new TypeError('Failed to fetch')) });
+      p.signal?.addEventListener('abort', () => no(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })));
+    });
+  };
+  return held;
+}
+const state = (p) => { const r = { done: false, value: undefined }; p?.then?.((v) => { r.done = true; r.value = v; }); return r; };
+const postsTo = (id) => bus.posts.filter((p) => p.body.messages.every((m) => m.topic === INBOX(id)));
+
+test('the inbox limits are named constants (Rule 3, #168)', () => {
+  assert.deepEqual([net.INBOX_QUEUE, net.INBOX_BATCH, net.INBOX_BATCH_BYTES, net.INBOX_SEND_TIMEOUT], [64, 10, 200 * 1024, 5000]);
+});
+
+test('a message to an inbox is one POST to the broadcast endpoint, as supabase-js sends it, and 202 resolves true (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const done = state(a.signal('b', cand(1)));
+  await tick(200);
+  const [p] = postsTo('b');
+  assert.equal(p?.url, 'https://nyvutckalryqakntkluw.supabase.co/realtime/v1/api/broadcast');
+  assert.equal(p.method, 'POST');
+  assert.deepEqual(p.headers, { apikey: 'sb_publishable_WWjUYI8jl1F4_yvW43gjmw_D85r44LV', 'Content-Type': 'application/json' }, 'no Authorization until #176');
+  assert.deepEqual(p.body, { messages: [{ topic: 'heap:r:b', event: 'sig', payload: { from: 'a', to: 'b', data: cand(1) }, private: false }] });
+  assert.deepEqual(done, { done: true, value: true });
+});
+
+test('messages to one inbox go in order, one POST in flight, at most INBOX_BATCH in each (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  const done = Array.from({ length: 25 }, (_, i) => state(a.signal('b', cand(i))));
+  await tick(200);
+  assert.equal(held.length, 1, 'one POST in flight');
+  for (let n = 0; n < 3; n++) { held[n]?.ok(); await tick(200); }
+  assert.deepEqual(held.map((h) => h.p.body.messages.length), [10, 10, 5]);
+  assert.deepEqual(held.flatMap((h) => h.p.body.messages.map((m) => m.payload.data.cand.candidate)), Array.from({ length: 25 }, (_, i) => 'candidate:' + i), 'in order');
+  assert.ok(done.every((d) => d.done && d.value === true));
+});
+
+test('a POST carries at most INBOX_BATCH_BYTES of JSON (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  for (let i = 0; i < 5; i++) a.signal('b', { r: String(i).repeat(70 * 1024) });
+  for (let n = 0; n < 4; n++) { await tick(200); held[n]?.ok(); }
+  await tick(200);
+  assert.deepEqual(held.map((h) => h.p.body.messages.length), [2, 2, 1]);
+  for (const h of held) assert.ok(Buffer.byteLength(JSON.stringify(h.p.body.messages)) <= 200 * 1024);
+});
+
+test('at most INBOX_QUEUE messages wait for one inbox; more resolve false at once (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  const first = state(a.signal('b', cand(0)));
+  await tick(200);
+  assert.equal(held.length, 1, 'the first is in flight');
+  const waiting = Array.from({ length: 64 }, (_, i) => state(a.signal('b', cand(i + 1))));
+  const over = state(a.signal('b', cand(99)));
+  await settle();
+  assert.deepEqual(over, { done: true, value: false }, 'the 65th waiting resolves false at once');
+  assert.ok(waiting.every((d) => !d.done) && !first.done);
+  for (let n = 0; n < 8; n++) { held[n]?.ok(); await tick(200); }
+  assert.ok(first.value === true && waiting.every((d) => d.value === true), 'the rest go');
+  assert.ok(!held.some((h) => h.p.body.messages.some((m) => m.payload.data.cand.candidate === 'candidate:99')), 'the one over the cap is never sent');
+});
+
+test('a failed POST resolves its batch false, logs once, and the next batch to that device still goes (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  let one, two, three;
+  const { warned } = await watching(async () => {
+    one = state(a.signal('b', cand(1)));
+    await tick(200);
+    two = [state(a.signal('b', cand(2))), state(a.signal('b', cand(3)))];
+    held[0].fail(500); await tick(200);
+    three = state(a.signal('b', cand(4)));
+    held[1].throw(); await tick(200);
+    held[2]?.ok(); await tick(200);
+  });
+  assert.deepEqual(one, { done: true, value: false }, 'a 500');
+  assert.ok(two.every((d) => d.done && d.value === false), 'a network error');
+  assert.deepEqual(three, { done: true, value: true }, 'the next batch went');
+  assert.equal(warned, 2, 'one log for each failed batch');
+});
+
+test('a POST that hangs gives up after INBOX_SEND_TIMEOUT and resolves false; the next one to that device still goes (#168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  const held = holdPosts(INBOX('b'));
+  let one, next;
+  const { warned } = await watching(async () => {
+    one = state(a.signal('b', cand(1)));
+    await tick(200);
+    next = state(a.signal('b', cand(2)));
+    await tick(4700);
+    assert.equal(one.done, false, 'not before INBOX_SEND_TIMEOUT');
+    await tick(200);
+    assert.deepEqual(one, { done: true, value: false });
+    assert.equal(held[0].p.signal?.aborted, true, 'the POST was aborted');
+    await tick(200);
+    held[1]?.ok(); await tick(200);
+  });
+  assert.deepEqual(next, { done: true, value: true });
+  assert.equal(warned, 1);
+});
+
+test('one device’s stuck POST doesn’t delay sends to another device (Rule 3, #168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b', 'c']);
+  holdPosts(INBOX('b'));
+  const toB = state(a.signal('b', cand(1)));
+  await tick(200);
+  const toC = state(a.signal('c', cand(2)));
+  await tick(200);
+  assert.deepEqual(toC, { done: true, value: true });
+  assert.equal(toB.done, false);
+});
