@@ -142,7 +142,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now qodo-agent.timer qodo-intake.timer
 ```
 
-The committed units in `scripts/systemd/` keep my laptop's paths (`~/qodo-hack-2026`, nvm's Node v25.2.1); the installer writes copies with yours and tells the scripts where the checkout is (`QODO_MAIN`). Each tick runs the scripts as merged on `origin/main`, unpacked into `~/.local/state/qodo-agent`, not your working tree, so a local edit to `scripts/` changes nothing until it's merged.
+The committed units (`scripts/systemd/*.service` and their timers) keep my laptop's paths (`~/qodo-hack-2026`, nvm's Node v25.2.1); the installer writes copies with yours and tells the scripts where the checkout is (`QODO_MAIN`). Each tick runs the scripts as merged on `origin/main`, unpacked into `~/.local/state/qodo-agent`, not your working tree, so a local edit to `scripts/` changes nothing until it's merged.
 
 The installer accepts a folder whose path has only letters, digits and `. _ / + @ -`, because systemd and `sh` would split anything else. It's one factory per user: the state, work folder and timers live in your home folder. The scripts call `qodo` at `~/.local/bin/qodo`; set `QODO_BIN` in `~/.config/qodo-agent/env` if yours is elsewhere.
 
@@ -156,7 +156,7 @@ QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/inta
 QODO_DRY_RUN=1 QODO_STATE=/tmp/qodo-rehearsal QODO_MAIN="$PWD" node scripts/agent-watch.mjs
 ```
 
-A dry run keeps its work folders under `QODO_STATE` too, so it never touches a live build. My board sync (`qodo-board.timer`) isn't part of the factory and isn't in the repo.
+A dry run keeps its work folders under `QODO_STATE` too, so it never touches a live build. My board sync (a separate qodo-board timer) isn't part of the factory and isn't in the repo.
 
 ### Still manual
 
