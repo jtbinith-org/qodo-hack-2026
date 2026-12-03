@@ -49,9 +49,10 @@ export const INBOX_ID = /^[a-z0-9]{1,40}$/;
 const INBOX_EVENTS = new Set(['ping', 'pong', 'layoutask', 'admitsask', 'moveask', 'moveno', 'pair', 'sig']);
 const BROADCAST_URL = SUPABASE_URL + '/realtime/v1/api/broadcast';
 // Messages to each inbox wait in order, at most INBOX_QUEUE (more resolve false at once). One POST is in flight per
-// recipient, carrying everything waiting up to INBOX_BATCH messages and INBOX_BATCH_BYTES of JSON (a single larger
-// message goes alone). Each POST gives up after INBOX_SEND_TIMEOUT ms. Recipients never wait on each other (Rule 3)
+// recipient, carrying everything waiting up to INBOX_BATCH messages and INBOX_BATCH_BYTES of JSON, the whole body
+// counted. A message too big for a POST on its own resolves false and is logged, never posted. Each POST gives up after INBOX_SEND_TIMEOUT ms. Recipients never wait on each other (Rule 3)
 export const INBOX_QUEUE = 64, INBOX_BATCH = 10, INBOX_BATCH_BYTES = 200 * 1024, INBOX_SEND_TIMEOUT = 5000;
+const BODY_BYTES = JSON.stringify({ messages: [] }).length;   // the POST body's own bytes around its messages
 // since: when this device first joined (Try again after a lost connection), so it keeps its place: the time
 // keeper and host are whoever has been here longest, and a rejoin isn't newer than someone who came later
 export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, linked = () => false, since = null, admitted = null }) {
@@ -455,8 +456,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     if (!q) outboxes.set(to, q = { list: [], batch: null, ctl: null });
     if (q.list.length >= INBOX_QUEUE) return Promise.resolve(false);
     const msg = { topic: inboxName(room, to), event, payload, private: false };
+    const size = utf8.encode(JSON.stringify(msg)).length;
+    if (BODY_BYTES + size > INBOX_BATCH_BYTES) { console.warn(`heap: a ${event} message to ${to}'s inbox is too big to send (${size} bytes)`); return Promise.resolve(false); }
     return new Promise((done) => {
-      q.list.push({ msg, size: utf8.encode(JSON.stringify(msg)).length, done });
+      q.list.push({ msg, size, done });
       // started a moment later, so messages sent together go in one POST
       if (!q.batch && q.list.length === 1) queueMicrotask(() => flush(to, q));
     });
@@ -464,9 +467,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   function flush(to, q) {
     if (left || q.batch || !q.list.length) { if (!q.batch && !q.list.length && outboxes.get(to) === q) outboxes.delete(to); return; }
     const batch = q.batch = [];
-    let bytes = 0;
-    while (q.list.length && batch.length < INBOX_BATCH && (!batch.length || bytes + q.list[0].size <= INBOX_BATCH_BYTES)) {
-      const m = q.list.shift(); batch.push(m); bytes += m.size;
+    // the body's bytes: {"messages":[…]} and a comma between messages. Each message fits alone (post)
+    let bytes = BODY_BYTES;
+    while (q.list.length && batch.length < INBOX_BATCH && bytes + (batch.length ? 1 : 0) + q.list[0].size <= INBOX_BATCH_BYTES) {
+      const m = q.list.shift(); bytes += (batch.length ? 1 : 0) + m.size; batch.push(m);
     }
     const ctl = q.ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), INBOX_SEND_TIMEOUT);

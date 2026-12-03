@@ -22,8 +22,12 @@ export const STAND_IN_MAX_BYTES = 256 * 1024; // the free plan's largest message
 
 // any address on a *.supabase.co host, with or without a port (Qodo on #223): by host, not by text
 const SUPABASE = (url) => { try { const h = new URL(String(url)).hostname; return h === 'supabase.co' || h.endsWith('.supabase.co'); } catch { return false; } };
-// Supabase's REST broadcast endpoint, on a *.supabase.co host (#168)
-const BROADCAST = (url) => SUPABASE(url) && new URL(String(url)).pathname === '/realtime/v1/api/broadcast';
+// Supabase's REST broadcast endpoint on this project's own host, the one web/net.js uses (#168). Another project's
+// endpoint is a leak like any other *.supabase.co address (Qodo on #279)
+// A constant, not read from web/: the runner runs a copy of this file outside the repo (scripts/agent-watch.mjs).
+// tests/room-stand-in.test.mjs keeps it the same as web/net.js's SUPABASE_URL
+export const PROJECT_HOST = 'nyvutckalryqakntkluw.supabase.co';
+export const isBroadcast = (url) => { try { const u = new URL(String(url)); return u.protocol === 'https:' && u.hostname === PROJECT_HOST && u.pathname === '/realtime/v1/api/broadcast'; } catch { return false; } };
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 
 export function createHub() {
@@ -244,7 +248,7 @@ export async function useStandIn(context, hub) {
   };
   // registered after the leak check, so it is matched first: a POST to the broadcast endpoint (#168) is answered here and
   // never reaches the network. Anything else to that address, or from no page, goes on to the leak check
-  await context.route(BROADCAST, (r) => {
+  await context.route(isBroadcast, (r) => {
     const req = r.request();
     let page = null;
     try { page = req.frame().page(); } catch {}
