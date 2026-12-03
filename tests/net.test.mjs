@@ -6,31 +6,54 @@ import { test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 const LAG = 100;
+// The fake room server is topic-aware: a message reaches only the other channels with the same name, as on
+// the real server. Each channel knows its device (`dev`: the presence key of the first channel its client made)
+// and its `topic`. `bus.got` records every delivery as { dev, topic, event, payload }. `fetch` is stubbed for
+// Supabase's broadcast endpoint (#168): each message in a POST goes to its topic's channels, and the POST is
+// answered 202 unless `bus.fetch` answers it. `bus.posts` records every POST
 let channels = [], presence = {};
+function toTopic(topic, event, payload, sender) {
+  const copy = JSON.parse(JSON.stringify(payload));
+  for (const c of channels) if (c !== sender && c.topic === topic) setTimeout(() => {   // self: false
+    bus.got.push({ dev: c.dev, topic, event, payload: copy });
+    c.handlers['broadcast:' + event]?.({ payload: copy });
+  }, LAG);
+}
 class FakeChannel {
   handlers = {};
   on(type, filter, h) { this.handlers[type + ':' + filter.event] = h; return this; }
   send({ event, payload }) {
-    if (bus.drop?.(event, payload)) return;
-    const copy = JSON.parse(JSON.stringify(payload));
-    for (const c of channels) if (c !== this) setTimeout(() => c.handlers['broadcast:' + event]?.({ payload: copy }), LAG);   // self: false
+    if (bus.drop?.(event, payload)) return Promise.resolve('ok');
+    toTopic(this.topic, event, payload, this);
+    return Promise.resolve('ok');
   }
   presenceState() { return Object.fromEntries(Object.entries(presence).map(([k, m]) => [k, [m]])); }
   async track(m) { bus.tracks.push(this.key); if (bus.track) return bus.track(this, m); presence[this.key] = m; for (const c of channels) c.handlers['presence:sync']?.(); }
   subscribe(cb) { this.report = cb; cb('SUBSCRIBED'); }   // kept, so a test can report a late status (#204)
 }
-const bus = { drop: null, tracks: [], removed: [], track: null, remove: null };
-globalThis.window = { supabase: { createClient: () => ({
-  channel: (name, { config }) => { const c = new FakeChannel(); c.key = config.presence.key; channels.push(c); return c; },
-  removeChannel(c) { bus.removed.push(c.key); return bus.remove?.(c); },
-}) } };
+const fresh = () => ({ drop: null, tracks: [], removed: [], track: null, remove: null, got: [], posts: [], fetch: null });
+const bus = fresh();
+globalThis.window = { supabase: { createClient: () => {
+  let dev;
+  return {
+    channel: (name, { config }) => { const c = new FakeChannel(); c.topic = name; c.key = config.presence?.key; dev ??= c.key; c.dev = dev; channels.push(c); return c; },
+    removeChannel(c) { bus.removed.push(c.key ?? c.topic); return bus.remove?.(c); },
+  };
+} } };
+globalThis.fetch = async (url, init = {}) => {
+  const post = { url: String(url), method: init.method, headers: init.headers, body: JSON.parse(init.body), signal: init.signal, at: Date.now() };
+  bus.posts.push(post);
+  if (bus.fetch) return bus.fetch(post);
+  for (const m of post.body.messages) if (!bus.drop?.(m.event, m.payload)) toTopic(m.topic, m.event, m.payload, null);
+  return { status: 202, ok: true };
+};
 const realPerformance = globalThis.performance;
 const { joinRoom } = await import('../web/net.js');
 
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
   globalThis.performance = { timeOrigin: 0, now: () => Date.now() };
-  channels = []; presence = {}; Object.assign(bus, { drop: null, tracks: [], removed: [], track: null, remove: null });
+  channels = []; presence = {}; Object.assign(bus, fresh());
 });
 afterEach(() => { mock.timers.reset(); globalThis.performance = realPerformance; });
 
@@ -236,7 +259,7 @@ test('results say whether they answer this device’s latest push', async () => 
 // The time keeper leaves and the others hear it at different times (C5, #61). `leaves` takes
 // devices out of the room without telling anyone. `hear` tells the devices it names
 function leaves(devs, ...gone) {
-  for (const id of gone) { delete presence[id]; devs[id].leave(); channels = channels.filter((c) => c.key !== id); }
+  for (const id of gone) { delete presence[id]; devs[id].leave(); channels = channels.filter((c) => c.dev !== id); }
 }
 const hear = (...ids) => { for (const id of ids) channels.find((c) => c.key === id).handlers['presence:sync'](); };
 
