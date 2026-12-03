@@ -1109,7 +1109,7 @@ test('to an id INBOX_ID refuses, or one not in presence, messages go on the heap
   assert.ok(a.peers.Q, 'Q is in the room');
   a.signal('Q', cand(1)); a.signal('zz', cand(2));
   await tick(500);
-  assert.deepEqual(bus.posts, [], 'nothing was posted');
+  assert.deepEqual(wire().filter((m) => m.event === 'sig' && m.how === 'post'), [], 'no setup was posted');
   assert.deepEqual(bus.sent.filter((m) => m.event === 'sig').map((m) => [m.topic, m.payload.to]), [[HEAP, 'Q'], [HEAP, 'zz']]);
 });
 

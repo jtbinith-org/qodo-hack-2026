@@ -189,7 +189,9 @@ export const validNeed = (m) => !!m && isFid(m.fid) && validMissing(m.missing) &
 export const inRoom = (peers, id) => !!peers && Object.hasOwn(peers, id);
 
 // What a device says about itself when it joins the room (presence).
-export const validPeerMeta = (m) => !!m && isStr(m.name, 40) && isNum(m.w, 20000) && m.w >= 100 && isNum(m.h, 20000) && m.h >= 100 && isNum(m.joinedAt, 1e15);
+// `inbox: 1` says it listens on its own inbox channel (#168); missing means it doesn't (an older tab).
+export const validPeerMeta = (m) => !!m && isStr(m.name, 40) && isNum(m.w, 20000) && m.w >= 100 && isNum(m.h, 20000) && m.h >= 100 && isNum(m.joinedAt, 1e15) &&
+  (m.inbox === undefined || m.inbox === 1);
 
 // Clock sync with the time keeper.
 export const validPing = (p) => !!p && isDevId(p.from) && isDevId(p.to) && isNum(p.t0, 1e15);

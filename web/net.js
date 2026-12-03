@@ -38,11 +38,23 @@ const wall = () => performance.timeOrigin + performance.now();
 // ones and uses none until `onReturn(from)` says presence lists that device again.
 // the room's channel: heap:<code>. Its own name, so it never meets the universal sharing app at the root (stitch:)
 export const channelName = (room) => 'heap:' + String(room).replace(/^photo-/, '');
+// Inbox channels (#168). A message for one device goes to that device's own inbox, heap:<code>:<id>, not to the
+// whole room: Supabase counts a broadcast to N devices as N + 1 messages, a message to one inbox as 2. Each
+// device listens on its inbox with no presence and says so in its presence (`inbox: 1`) while it is subscribed.
+// Messages go to an inbox only for ids like heap's own (INBOX_ID); anything else, and any device whose presence
+// doesn't say it has one (an older tab), gets the room's channel as before
+export const inboxName = (room, id) => channelName(room) + ':' + id;
+export const INBOX_ID = /^[a-z0-9]{1,40}$/;
+// the events a device listens for on its inbox, as well as on the room's channel (older tabs send them there)
+const INBOX_EVENTS = new Set(['ping', 'pong', 'layoutask', 'admitsask', 'moveask', 'moveno', 'pair', 'sig']);
+const BROADCAST_URL = SUPABASE_URL + '/realtime/v1/api/broadcast';
 // since: when this device first joined (Try again after a lost connection), so it keeps its place: the time
 // keeper and host are whoever has been here longest, and a rejoin isn't newer than someone who came later
 export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, linked = () => false, since = null, admitted = null }) {
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   const ch = client.channel(channelName(room), { config: { broadcast: { self: false }, presence: { key: id } } });
+  // this device's inbox (#168): none for an id that no other device would send to
+  const box = INBOX_ID.test(id) ? client.channel(inboxName(room, id), { config: { broadcast: { self: false } } }) : null;
   const joinedAt = since ?? wall();
   const s = {
     id, name, room, status: 'connecting',
@@ -59,12 +71,26 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   // a new join makes a new net (#204). Once left, nothing comes in or goes out: every handler, call,
   // timer, send and event does nothing. `status` stays what it was, so only this says the room is left
   let left = false;
+  // what this device says about itself in presence: inbox: 1 only while its inbox is subscribed (#168)
+  let cur = { w: size.w, h: size.h }, boxUp = false;
+  const meta = () => ({ name, w: cur.w, h: cur.h, joinedAt, ...(boxUp && { inbox: 1 }) });
   // checked before each listener: one that calls leave() stops the event reaching the rest
   const emit = (ev, data) => { for (const f of s.listeners) { if (left) return; f(ev, data); } };
-  const send = (event, payload) => { if (!left) ch.send({ type: 'broadcast', event, payload }); };
-  // every handler this room adds to its own channel does nothing once the room is left
-  const listen = ch.on.bind(ch);
-  ch.on = (type, filter, h) => listen(type, filter, (...a) => { if (!left) h(...a); });
+  // on the room's channel: a promise of true once handed to it, false if dropped (the room was left) or refused
+  const send = (event, payload) => (left ? Promise.resolve(false)
+    : Promise.resolve(ch.send({ type: 'broadcast', event, payload })).then((r) => r === 'ok', () => false));
+  // A message for one device (`to`): to its inbox if its presence says it has one, else on the room's channel.
+  // Decided now, before any wait. A device not in presence right now gets the room's channel
+  const viaInbox = (to) => typeof to === 'string' && to !== id && INBOX_ID.test(to) && Object.hasOwn(s.peers, to) && s.peers[to].inbox === 1;
+  const sendTo = (to, event, payload) => (left ? Promise.resolve(false) : viaInbox(to) ? post(to, event, payload) : send(event, payload));
+  // every handler this room adds to its own channel does nothing once the room is left. The inbox's events are
+  // heard on the inbox too, by the same handler, so every check is shared (#168); nothing else is heard there
+  const listen = ch.on.bind(ch), listenBox = box && box.on.bind(box);
+  ch.on = (type, filter, h) => {
+    const g = (...a) => { if (!left) h(...a); };
+    if (box && type === 'broadcast' && INBOX_EVENTS.has(filter?.event)) listenBox(type, filter, g);
+    return listen(type, filter, g);
+  };
   const whileIn = (f) => (...a) => (left ? undefined : f(...a));
   // every timer this room starts goes through here: once left, none starts, even from a handler
   // whose listener called leave() part way through (blind review of #209)
@@ -120,7 +146,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   function stopAskingAdmits() { clearTimeout(admitsTimer); admitsTimer = null; }
   function askAdmits(tries) {
     stopAskingAdmits();
-    send('admitsask', { from: id, to: s.leader });
+    sendTo(s.leader, 'admitsask', { from: id, to: s.leader });
     const to = s.leader;
     if (tries > 1) admitsTimer = later(() => { admitsTimer = null; if (s.leader === to) askAdmits(tries - 1); },
       Math.max(LAYOUT_GAP, ASK_EVERY * (0.75 + Math.random() / 2)));   // not a secret: Math.random is fine (Rule 2)
@@ -128,7 +154,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   function stopAsking() { clearTimeout(askTimer); askTimer = null; }
   function ask(to, tries) {
     stopAsking();
-    send('layoutask', { from: id, to });
+    sendTo(to, 'layoutask', { from: id, to });
     if (tries > 1) askTimer = later(() => { askTimer = null; if (s.leader === to) ask(to, tries - 1); },
       Math.max(LAYOUT_GAP, ASK_EVERY * (0.75 + Math.random() / 2)));   // not a secret: Math.random is fine (Rule 2)
   }
@@ -139,7 +165,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     for (const [key, metas] of Object.entries(st)) {
       const m = metas[metas.length - 1];
       if (!validPeerMeta(m)) continue;                        // a device that describes itself badly isn't counted
-      s.peers[key] = { name: cleanName(m.name) || 'Someone', w: m.w, h: m.h, joinedAt: m.joinedAt };   // others' names cleaned like mine
+      s.peers[key] = { name: cleanName(m.name) || 'Someone', w: m.w, h: m.h, joinedAt: m.joinedAt, ...(m.inbox === 1 && { inbox: 1 }) };   // others' names cleaned like mine
     }
     // forget joins to devices that have left, so layouts never mention absent devices
     s.joins = s.joins.filter((j) => s.peers[j.a] && s.peers[j.b]);
@@ -165,7 +191,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
 
   // --- clock sync: NTP-style ping/pong with the time keeper ---
   ch.on('broadcast', { event: 'ping' }, ({ payload }) => {
-    if (validPing(payload) && s.leader === id && payload.to === id) send('pong', { to: payload.from, t0: payload.t0, t1: s.now() });
+    if (validPing(payload) && s.leader === id && payload.to === id) sendTo(payload.from, 'pong', { to: payload.from, t0: payload.t0, t1: s.now() });
   });
   ch.on('broadcast', { event: 'pong' }, ({ payload }) => {
     if (!validPong(payload) || payload.to !== id) return;
@@ -207,7 +233,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     if (now - lastPing < pace - PING_TICK / 2) return;
     lastPing = now;
     if (settleLeft > 0) settleLeft--; else if (burstLeft > 0) burstLeft--;   // counted only once sent
-    send('ping', { from: id, to: s.leader, t0: wall() });
+    sendTo(s.leader, 'ping', { from: id, to: s.leader, t0: wall() });
   }, PING_TICK);
 
   // --- orb pushes and joins (decided by the time keeper) ---
@@ -358,7 +384,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   ch.on('broadcast', { event: 'moved' }, ({ payload }) => { if (payload?.from === s.leader && payload.j && okSides(payload.j)) emit('moved', payload); });
   // your own other device (4.9): it says hello with the token from the screen that showed the QR
   ch.on('broadcast', { event: 'pair' }, ({ payload }) => { if (payload?.to === id && Object.hasOwn(s.peers, payload.from) && typeof payload.token === 'string' && payload.token.length <= 64) emit('pair', payload); });
-  s.pairHello = (token, to) => send('pair', { from: id, token, to });
+  s.pairHello = (token, to) => sendTo(to, 'pair', { from: id, token, to });
   // Undo after a move (4.12): the moved screen goes back to the joins it had before
   function undoMove(a) {
     if (s.leader !== id) return;
@@ -374,9 +400,9 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   ch.on('broadcast', { event: 'unmoved' }, ({ payload }) => { if (payload?.from === s.leader && typeof payload.a === 'string' && typeof payload.ok === 'boolean') emit('unmoved', payload); });
   ch.on('broadcast', { event: 'unmove' }, ({ payload }) => { if (Object.hasOwn(s.peers, payload?.from)) undoMove(payload.from); });
   s.unmove = () => { if (s.leader === id) undoMove(id); else send('unmove', { from: id }); };
-  s.askMove = (j, to) => send('moveask', { by: id, to, j });
+  s.askMove = (j, to) => sendTo(to, 'moveask', { by: id, to, j });
   s.answerMove = (ask, yes) => {
-    if (!yes) return send('moveno', { from: id, to: ask.by, j: ask.j });
+    if (!yes) return sendTo(ask.by, 'moveno', { from: id, to: ask.by, j: ask.j });
     const p = { from: id, by: ask.by, j: ask.j };
     if (s.leader === id) applyMove(p); else send('joinok', p);
   };
@@ -393,7 +419,7 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     onPush(p);
   };
   // as in the subscribe callback: a track that fails while still in the room is left as before; after a leave it's only logged
-  s.resize = (w, h) => { if (s.status === 'live') Promise.resolve(ch.track({ name, w, h, joinedAt })).catch((e) => { if (!left) throw e; gone(e); }); };
+  s.resize = (w, h) => { if (s.status === 'live') { cur = { w, h }; Promise.resolve(ch.track(meta())).catch((e) => { if (!left) throw e; gone(e); }); } };
   if (onSignal) ch.on('broadcast', { event: 'sig' }, ({ payload }) => {
     if (!validSignal(payload) || payload.to !== id || payload.from === id) return;
     if (inRoom(s.peers, payload.from)) { onSignal(payload.from, payload.data); return; }
@@ -415,7 +441,15 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     }
     held.list.push(data); held.bytes += size;
   }
-  s.signal = (to, data) => send('sig', { from: id, to, data });
+  // a promise of true (accepted) or false (dropped or failed). Nothing waits on it (#168)
+  // a message to one device's inbox: a POST to Supabase's broadcast endpoint, as supabase-js sends one when a
+  // channel isn't joined. 202 means accepted
+  function post(to, event, payload) {
+    const body = JSON.stringify({ messages: [{ topic: inboxName(room, to), event, payload, private: false }] });
+    return Promise.resolve().then(() => fetch(BROADCAST_URL, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body }))
+      .then((r) => r.status === 202, () => false);
+  }
+  s.signal = (to, data) => sendTo(to, 'sig', { from: id, to, data });
   // every call that changes the room or sends on its channel does nothing once it is left (#204)
   for (const k of ['push', 'resize', 'signal', 'unjoin', 'setAdmits', 'pairHello', 'unmove', 'askMove', 'answerMove', 'joining']) s[k] = whileIn(s[k]);
   s.on = (f) => s.listeners.add(f);   // still adds after leaving, but nothing is emitted then
@@ -428,12 +462,21 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     try { Promise.resolve(client.removeChannel(ch)).catch(gone); } catch (e) { gone(e); }
   };
 
+  // The inbox's status changes only what presence says: when it becomes subscribed, fails or recovers, this
+  // device tracks again with its current name, size and join time. It never changes s.status and emits nothing
+  box?.subscribe((st) => {
+    if (left) return;
+    const up = st === 'SUBSCRIBED';
+    if (up === boxUp || (!up && st !== 'CHANNEL_ERROR' && st !== 'TIMED_OUT' && st !== 'CLOSED')) return;
+    boxUp = up;
+    if (s.status === 'live') Promise.resolve(ch.track(meta())).catch((e) => { if (!left) console.warn('heap: couldn’t say whether this device’s inbox is up', e); else gone(e); });
+  });
   ch.subscribe(async (st) => {
     if (left) return;   // a late status from a left room changes nothing (#204)
     if (st === 'SUBSCRIBED') {
       s.status = 'live';
       // a track that fails while still in the room is left as it was before #204; after a leave it's only logged
-      try { await ch.track({ name, w: size.w, h: size.h, joinedAt }); } catch (e) { if (!left) throw e; gone(e); return; }
+      try { await ch.track(meta()); } catch (e) { if (!left) throw e; gone(e); return; }
       if (left) return;   // left while track was under way
     } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED') s.status = st.toLowerCase();
     emit('status', s.status);
