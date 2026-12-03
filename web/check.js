@@ -20,7 +20,8 @@ export const LIMITS = {
   stops: 1000,                   // Stop and take-back markers kept at once
   retryList: 50,                 // devices and pushes a retry may list. A real one lists at most one batch: MAX_BATCH (8) in web/net.js
   holders: 50,                   // devices a print may list as holding its file (validPrint, and what index.html keeps)
-  asidePrints: 500,              // holders' prints kept aside at once while their owner still looks present (printsAside): a heap's worth, LIMITS.prints
+  asidePerDevice: 100,           // holders' prints kept aside from one device while their owner still looks present (printsAside)
+  asidePrints: 1500,             // kept aside at once: asidePerDevice for every device a room holds, so no device crowds out the others
   asideMs: 60 * 1000,            // how long one is kept aside before it is dropped
 };
 
@@ -53,25 +54,27 @@ export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!
 
 // Devices see an owner leave at slightly different times (Qodo on #271). A holder that has seen it go announces
 // at once; here the owner can still look present, so printFrom refuses it, and the holder counts it as sent.
-// Only that announce is kept aside: at most LIMITS.asidePrints at once, each for LIMITS.asideMs. take(here, ready)
+// Only that announce is kept aside: at most LIMITS.asidePerDevice from each device and LIMITS.asidePrints in all, each for LIMITS.asideMs. take(here, ready)
 // gives back the ones whose owner presence no longer lists and whose sender is ready (in the heap now), to go
 // through every check again; one whose sender is away stays aside. When full, a new
 // one is refused, never pushing one out. One per print: the first holder's
 export function printsAside(now = () => performance.now()) {
-  const held = new Map();   // pid -> { from, m, t }
-  const sweep = (t) => { for (const [pid, h] of held) if (t - h.t >= LIMITS.asideMs) held.delete(pid); };
+  const held = new Map();    // pid -> { from, m, t }
+  const perDev = new Map();  // device -> how many it has aside
+  const drop = (pid, h) => { held.delete(pid); const n = perDev.get(h.from) - 1; if (n > 0) perDev.set(h.from, n); else perDev.delete(h.from); };
+  const sweep = (t) => { for (const [pid, h] of held) if (t - h.t >= LIMITS.asideMs) drop(pid, h); };
   function keep(m, from, here) {
     if (!validPrint(m) || !isDevId(from) || m.owner === from || !here(m.owner) || !m.holders.includes(from) || held.has(m.pid)) return false;
     const t = now();
     sweep(t);
-    if (held.size >= LIMITS.asidePrints) return false;
-    held.set(m.pid, { from, m, t });
+    if (held.size >= LIMITS.asidePrints || (perDev.get(from) || 0) >= LIMITS.asidePerDevice) return false;
+    held.set(m.pid, { from, m, t }); perDev.set(from, (perDev.get(from) || 0) + 1);
     return true;
   }
   function take(here, ready = () => true) {
     sweep(now());
     const out = [];
-    for (const [pid, h] of held) if (!here(h.m.owner) && ready(h.from)) { held.delete(pid); out.push({ from: h.from, m: h.m }); }
+    for (const [pid, h] of held) if (!here(h.m.owner) && ready(h.from)) { drop(pid, h); out.push({ from: h.from, m: h.m }); }
     return out;
   }
   return { keep, take, get size() { return held.size; } };
