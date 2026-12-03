@@ -45,6 +45,10 @@ export function validPrint(m) {
 // can claim a print is someone else's (T-S9). here(k) says whether device k is still in the heap
 export const printFrom = (m, from, here) => !!m && isDevId(from) &&
   (m.owner === from || (!here(m.owner) && Array.isArray(m.holders) && m.holders.includes(from)));
+// The catch-up's side of the same rule: who announces print p. Its owner, or a device holding its file once
+// ownerGone(owner) says the owner has been gone long enough that every device has seen it leave. Sooner, a
+// device that still sees the owner would drop it (printFrom) and it would never be announced to it again
+export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!holds && ownerGone(p.owner));
 
 export const validMove = (m) => !!m && isPid(m.pid) && isDevId(m.anchor) && isNum(m.x) && isNum(m.y);
 // a whole deck moving: one message with its photos (wireframe 2A.6)
