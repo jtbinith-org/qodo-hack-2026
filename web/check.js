@@ -19,6 +19,12 @@ export const LIMITS = {
   sweepGap: 1000,                // ms between sweeps for stale counters when the table is full
   stops: 1000,                   // Stop and take-back markers kept at once
   retryList: 50,                 // devices and pushes a retry may list. A real one lists at most one batch: MAX_BATCH (8) in web/net.js
+  holders: 50,                   // devices a print may list as holding its file (validPrint, and what index.html keeps)
+  asidePerDevice: 100,           // holders' prints kept aside from one device while their owner still looks present (printsAside)
+  asidePrints: 1500,             // kept aside at once: asidePerDevice for every device a room holds, so no device crowds out the others
+  asideMs: 60 * 1000,            // how long one is kept aside before it is dropped
+  asideWithdrawnPerDevice: 500,  // unshares remembered from one device (printsAside): every print it can share (LIMITS.prints), and fake ones can't crowd out another's
+  asideWithdrawn: 500 * 15,      // remembered in all: asideWithdrawnPerDevice for every device a room holds
 };
 
 const isStr = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -34,9 +40,67 @@ export function validPrint(m) {
     isInt(m.size, 1, LIMITS.fileBytes) && isInt(m.thumbSize ?? 0, 0, LIMITS.thumbBytes) && isSha(m.sha) &&
     isNum(m.x) && isNum(m.y) && isNum(m.w, 400) && m.w >= 40 && isNum(m.h, 400) && m.h >= 40 &&
     isNum(m.rot, Math.PI) &&
-    Array.isArray(m.holders) && m.holders.length <= 50 && m.holders.every(isDevId) &&
+    Array.isArray(m.holders) && m.holders.length <= LIMITS.holders && m.holders.every(isDevId) &&
     (m.text === undefined || isStr(m.text, 500)) &&   // a link or note carries its plain text (3.4)
     (m.at === undefined || isNum(m.at, 1e15));        // when it was shared, for moments (2B.1)
+}
+
+// Who may announce a print (C10, C13): its owner, or, once the owner has left the heap, a device that lists
+// itself as holding the file. That is the rule the catch-up uses to choose who announces, so nobody else
+// can claim a print is someone else's (T-S9). here(k) says whether device k is still in the heap
+export const printFrom = (m, from, here) => !!m && isDevId(from) &&
+  (m.owner === from || (!here(m.owner) && Array.isArray(m.holders) && m.holders.includes(from)));
+// The catch-up's side of the same rule: who announces print p. Its owner, or a device holding its file once
+// ownerGone(owner) says the owner has left
+export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!holds && ownerGone(p.owner));
+
+// Devices see an owner leave at slightly different times (Qodo on #271). A holder that has seen it go announces
+// at once; here the owner can still look present, so printFrom refuses it, and the holder counts it as sent.
+// Only that announce is kept aside: at most LIMITS.asidePerDevice from each device and LIMITS.asidePrints in all, each for LIMITS.asideMs. take(here, ready)
+// gives back the ones whose owner presence no longer lists and whose sender is ready (in the heap now), to go
+// through every check again; one whose sender is away stays aside. When full, a new
+// one is refused, never pushing one out. One per print: the first holder's.
+// Withdrawn prints never come back from aside (Qodo on #271): withdraw(pid, owner) for the owner's unshare (also
+// remembered for LIMITS.asideMs, at most LIMITS.asideWithdrawnPerDevice from each device and LIMITS.asideWithdrawn in all, so a
+// holder's announce that comes after it isn't kept),
+// forget(pid, holder) when that holder lets its copy go or takes it back, forgetDevice(k) when k is blocked
+export function printsAside(now = () => performance.now()) {
+  const held = new Map();    // pid -> { from, m, t }
+  const perDev = new Map();  // device -> how many it has aside
+  const drop = (pid, h) => { held.delete(pid); const n = perDev.get(h.from) - 1; if (n > 0) perDev.set(h.from, n); else perDev.delete(h.from); };
+  const withdrawn = new Map();   // 'owner pid' -> time: unshared by that device. Keyed by both, so nobody can claim another's
+  const perOwner = new Map();    // device -> how many of its unshares are remembered
+  const unwithdraw = (key) => { withdrawn.delete(key); const o = key.slice(0, key.lastIndexOf(' ')), n = perOwner.get(o) - 1; if (n > 0) perOwner.set(o, n); else perOwner.delete(o); };
+  const sweep = (t) => {
+    for (const [pid, h] of held) if (t - h.t >= LIMITS.asideMs) drop(pid, h);
+    for (const [key, wt] of withdrawn) if (t - wt >= LIMITS.asideMs) unwithdraw(key);
+  };
+  function keep(m, from, here) {
+    if (!validPrint(m) || !isDevId(from) || m.owner === from || !here(m.owner) || !m.holders.includes(from) || held.has(m.pid)) return false;
+    const t = now();
+    sweep(t);
+    if (withdrawn.has(m.owner + ' ' + m.pid)) return false;
+    if (held.size >= LIMITS.asidePrints || (perDev.get(from) || 0) >= LIMITS.asidePerDevice) return false;
+    held.set(m.pid, { from, m, t }); perDev.set(from, (perDev.get(from) || 0) + 1);
+    return true;
+  }
+  function take(here, ready = () => true) {
+    sweep(now());
+    const out = [];
+    for (const [pid, h] of held) if (!here(h.m.owner) && ready(h.from)) { drop(pid, h); out.push({ from: h.from, m: h.m }); }
+    return out;
+  }
+  function withdraw(pid, owner) {
+    const h = held.get(pid), t = now();
+    if (h && h.m.owner === owner) drop(pid, h);
+    sweep(t);
+    const key = owner + ' ' + pid;
+    if (!isPid(pid) || !isDevId(owner) || withdrawn.has(key) || withdrawn.size >= LIMITS.asideWithdrawn || (perOwner.get(owner) || 0) >= LIMITS.asideWithdrawnPerDevice) return;
+    withdrawn.set(key, t); perOwner.set(owner, (perOwner.get(owner) || 0) + 1);
+  }
+  function forget(pid, holder) { const h = held.get(pid); if (h && h.from === holder) drop(pid, h); }
+  function forgetDevice(k) { for (const [pid, h] of held) if (h.from === k || h.m.owner === k) drop(pid, h); }
+  return { keep, take, withdraw, forget, forgetDevice, get size() { return held.size; } };
 }
 
 export const validMove = (m) => !!m && isPid(m.pid) && isDevId(m.anchor) && isNum(m.x) && isNum(m.y);

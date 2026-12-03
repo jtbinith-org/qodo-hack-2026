@@ -1089,7 +1089,7 @@ import { saveBatch, createSaveAll, REVOKE_AFTER, SHARE_TIMEOUT } from './saveall
 import { pickRoom, inviteLink, cleanUrl, watchJoin, ROOM_KEY } from './invite.js';
 import { isDemo, keepStorage, createDemoWire, createDemoNet, createDevice, addDemoExif, panelLines, brokenSince, whenReady, slidePath, phoneBox, BANNER, SAM, DEMO_ROOM, PHOTOS, STEPS } from './demo.js';
 import { isJpeg } from './strip.js';
-import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
+import { LIMITS, BIG_FILE, refused, validVouch, isDevId, cleanText, isWebLink, validPrint, printFrom, announcesPrint, printsAside, validMove, validMoves, validChunk, validPidMsg, validNeed, inRoom, askBytes, askLimiter, thumbFits, isRoomCode, CODE_ALPHABET, sha256Hex, cleanName } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -1374,6 +1374,11 @@ const prints = new Map();
 const files = new Map();      // pid -> File (bytes I hold)
 const incoming = new Map();   // pid -> { parts: [], got, n }
 const asks = askLimiter();    // how much each device has made us send of each file (S1.5)
+const aside = printsAside();   // holders' prints that came while their owner still looked present here (Qodo on #271)
+const inRoomNow = (k) => inRoom(net?.peers, k);
+// once the owner looks gone and the holder is in the heap (and not blocked), a print kept aside goes through every
+// check again: on every change in who's here, and when a holder is unblocked (Qodo on #271)
+function releaseAside() { for (const { from, m } of aside.take(inRoomNow, (k) => inHeap(k) && !blocked.has(k))) onMessage(from, m); }
 // Give back the share of an allowed send that never left. `s` is sendFile's { sent, of }; anything
 // else (an error that couldn't say) gives nothing back, so a send that moved data stays counted.
 const refund = (tok, s) => { if (s && Number.isInteger(s.sent) && s.of > 0 && s.sent < s.of) asks.undo(tok, (s.of - s.sent) / s.of); };
@@ -1538,6 +1543,7 @@ function expect(fid, from, size) {
 function onMessage(from, m, bytes) {
   if (m.t === 'print') {
     if (prints.has(m.pid) || prints.size >= LIMITS.prints || !validPrint(m) || refused(m.name, m.type)) return;   // a program is refused here too
+    if (!printFrom(m, from, inRoomNow)) { aside.keep(m, from, inRoomNow); return; }   // only from its owner, or a holder once the owner has left (T-S9). A holder's that came early waits aside
     const { t, thumbSize, ...meta } = m;
     if (meta.text !== undefined) meta.text = cleanText(meta.text);   // plain text only (3.4)
     prints.set(m.pid, { ...meta, img: null, thumb: null });
@@ -1560,7 +1566,7 @@ function onMessage(from, m, bytes) {
   } else if (m.t === 'have') {           // someone now holds the bytes
     const p = validPidMsg(m) && prints.get(m.pid);
     if (p) confirmSent(from, m.pid);   // something I sent has arrived
-    if (p && !p.holders.includes(from) && p.holders.length < 50) p.holders.push(from);
+    if (p && !p.holders.includes(from) && p.holders.length < LIMITS.holders) p.holders.push(from);
   } else if (m.t === 'need') {           // receiver is missing pieces (null = all): resend them
     if (!validNeed(m)) return;
     const pid = m.fid.startsWith('thumb:') ? m.fid.slice(6) : m.fid;
@@ -1573,6 +1579,7 @@ function onMessage(from, m, bytes) {
     const tok = typeof bytes === 'number' && inRoom(net.peers, from) && inHeap(from) && asks.allow(from, m.fid, bytes, src.size, m.missing !== null);
     if (tok) peers.sendFile(from, m.fid, src, m.missing, m.missing ? cs : null).then((s) => refund(tok, s), (e) => { refund(tok, e?.sent); if (m.fid === pid) gaveUp(from, pid, e); });
   } else if (m.t === 'gone') {           // they let their copy go to make room (2D.13): don't ask them for it
+    if (validPidMsg(m)) aside.forget(m.pid, from);   // nor take their announce from aside (Qodo on #271)
     const p = validPidMsg(m) && prints.get(m.pid);
     if (p) p.holders = p.holders.filter((k) => k !== from);
   } else if (m.t === 'stop') {           // the receiver tapped Stop: what I'm sending it stops between pieces
@@ -1879,6 +1886,7 @@ function start(room, again = false) {
       if (m.t === 'dropcheck') { const p = validPidMsg(m) && prints.get(m.pid); if (p) { dropped(p); if (onMyScreen(p) && from !== id) noteLanding(from, p, m.drop); } return; }
       if (m.t === 'vouch') { if (net.leader === id && inHeap(from) && isDevId(m.who)) vouched(m.who, from); return; }   // a member vouches for their own other device (4.9)
       if (m.t === 'takeback') {   // the sender took it back before it arrived (2D.4). Only the device it's coming from can (Qodo on #166)
+        if (validPidMsg(m)) aside.forget(m.pid, from);   // its announce kept aside goes too (Qodo on #271)
         const p = validPidMsg(m) && prints.get(m.pid);
         const fromThem = p && (incoming.get(p.pid)?.from === from || (!incoming.has(p.pid) && landings.some((b) => b.from === from && b.pids.includes(p.pid))));
         if (fromThem) {
@@ -1898,6 +1906,7 @@ function start(room, again = false) {
           if ((incoming.has(p.pid) || files.has(p.pid)) && cutShort.size < 500) cutShort.add(p.pid);   // if Undo brings it back, ask for it again
           prints.delete(p.pid); files.delete(p.pid); incoming.delete(p.pid); picked.delete(p.pid); moving.delete(p.pid); showPicks();
         }
+        if (validPidMsg(m)) aside.withdraw(m.pid, from);   // and it can't come back from aside (Qodo on #271)
         return;
       }
       if (m.t === 'give') {   // sent to me with Send to…: only from someone who has it
@@ -1911,14 +1920,16 @@ function start(room, again = false) {
     });
   }
   const known = new Set(), seen = {}, LEFT_AFTER = 5000;   // seen: who was here, by device name, to say who left
-  // Catch everyone up. The owner announces its prints; once the owner has left, anyone
-  // still holding a print announces it. Re-checked on every change in who's here, because
-  // a device that closes can take a while to drop out of the room, and whenever a device's
-  // key arrives, because a print to it may have been dropped while we waited (S1.3).
+  const ownerGone = (k) => !inRoom(net.peers, k);
+  // Catch everyone up. The owner announces its prints; once the owner has left, anyone still holding a
+  // print announces it (a device that still sees the owner keeps it aside until it sees it go: printsAside).
+  // Re-checked on every change in who's here, because a device that closes can take a while to drop out
+  // of the room, and whenever a device's key arrives, because a print to it may have been dropped while
+  // we waited (S1.3).
   const catchUp = () => {
     tellRemoved();
     for (const p of prints.values()) {
-      if (!(p.owner === id || (!net.peers[p.owner] && files.has(p.pid)))) continue;
+      if (!announcesPrint(p, id, files.has(p.pid), ownerGone)) continue;
       for (const k of others()) if (!sentTo(p.pid).has(k)) announce(k, p);
     }
   };
@@ -1928,6 +1939,7 @@ function start(room, again = false) {
     for (const k of Object.keys(seen)) if (!net.peers[k]) { const was = seen[k]; delete seen[k]; setTimeout(() => { if (!net.peers[k]) speak(say.left(was)); }, LEFT_AFTER); const mineThere = comeBack(prints, k, id); setTimeout(() => { if (!net.peers[k]) bringBack(k, was, mineThere); }, LEFT_AFTER); }   // spoken (6.4), unless it was only a blip
     for (const k of Object.keys(net.peers)) if (k !== id) seen[k] = deviceName(k);
     for (const k of others()) if (!known.has(k)) { known.add(k); peers.connect(k); } // swap keys, try a direct link
+    releaseAside();   // a holder's print kept aside while its owner still looked present
     catchUp();
   };
   net.on((ev) => {
@@ -2870,12 +2882,12 @@ $('phide').onclick = () => {
   closeSheet('personbox'); showPicks();
 };
 $('pblock').onclick = () => {
-  if (blocked.has(personK)) { blocked.delete(personK); closeSheet('personbox'); return roomChangedLater(); }
+  if (blocked.has(personK)) { blocked.delete(personK); releaseAside(); closeSheet('personbox'); return roomChangedLater(); }
   closeSheet('personbox', () => { $('blocktitle').textContent = `Block ${deviceName(personK)}?`; $('blockbox').hidden = false; });
 };
 $('blockyes').onclick = () => { blockNow(personK); $('blockbox').hidden = true; };
 $('blockno').onclick = () => { $('blockbox').hidden = true; };
-function blockNow(k) { blocked.add(k); for (const p of [...picked]) if (prints.get(p)?.owner === k) picked.delete(p); showPicks(); roomChangedLater(); }
+function blockNow(k) { blocked.add(k); aside.forgetDevice(k); for (const p of [...picked]) if (prints.get(p)?.owner === k) picked.delete(p); showPicks(); roomChangedLater(); }
 const roomChangedLater = () => setTimeout(() => { showWho(); showHeader(); }, 0);
 $('premove').onclick = () => {   // host only: turn them away, as if Not now
   const a = net.admits, p = net.peers[personK];

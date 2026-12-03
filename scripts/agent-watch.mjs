@@ -47,6 +47,8 @@ const LIMITS = {
   agentRunMin: 45,          // one subagent run
   testRunMin: 15,           // one `npm test`
   commandMin: 5,            // one gh or git command
+  ghRetries: 2,             // times a passing GitHub error on a read is tried again
+  ghRetryMs: [5000, 15000], // how long before each of those tries
 };
 const REPO = 'jtbinith/qodo-hack-2026', OWNER = 'jtbinith', QODO = 'qodo-code-review[bot]';
 const MAIN = process.env.QODO_MAIN || join(homedir(), 'qodo-hack-2026');
@@ -66,7 +68,7 @@ const event = (n, msg) => { const line = `${now()} #${n} ${msg}`; appendFileSync
 // every gh and git call has a deadline: a hung network call becomes an error and the run stops with agent-needs-help
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: LIMITS.commandMin * 60000, killSignal: 'SIGKILL', ...opts }).trim();
 // a passing GitHub error (a 5xx, a dropped connection) is tried twice more, 5 s then 15 s later
-const gh = (...args) => { for (let i = 0; ; i++) { try { return sh('gh', args); } catch (e) { const m = `${e.stderr || ''} ${e.message || ''}`; if (i >= 2 || !ghIsRead(args) || !transientGh(m)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, i ? 15000 : 5000); } } };
+const gh = (...args) => { for (let i = 0; ; i++) { try { return sh('gh', args); } catch (e) { const m = `${e.stderr || ''} ${e.message || ''}`; if (i >= LIMITS.ghRetries || !ghIsRead(args) || !transientGh(m)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LIMITS.ghRetryMs[i]); } } };
 const ghJson = (...args) => JSON.parse(gh(...args) || 'null');
 const notify = (msg) => (DRY ? console.log(`DRY RUN would notify: ${msg}`) : spawnSync('notify-send', ['Qodo factory', msg]));
 // every GitHub write and push goes through here, so a dry run can log it instead
