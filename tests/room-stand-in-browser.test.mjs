@@ -90,3 +90,24 @@ test('any request or WebSocket to *.supabase.co is recorded in hub.problems, and
   assert.ok(hub.problems.some((x) => x.includes('leak-vendor.supabase.co/vendor/supabase.js')), `a remote vendor script: ${JSON.stringify(hub.problems)}`);
   await ctx.close();
 });
+
+test('a POST to Supabase\'s broadcast endpoint is answered by the stand-in, 202, and reaches the topic; it never leaves the machine (#168)', async () => {
+  const hub = createHub(), ctx = await context(hub);
+  const topic = 'heap:REST' + Date.now();
+  const b = await inRoom(ctx, topic + ':b', 'dev-b'), a = await inRoom(ctx, topic, 'dev-a');
+  await new Promise((r) => setTimeout(r, STAND_IN_PRESENCE_LAG * 2));
+  const status = await a.evaluate(async (t) => {
+    const r = await fetch('https://nyvutckalryqakntkluw.supabase.co/realtime/v1/api/broadcast', { method: 'POST',
+      headers: { apikey: 'sb_publishable_x', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ topic: t, event: 'hi', payload: { n: 7 }, private: false }] }) }).catch((e) => e.message);
+    return r.status ?? r;
+  }, topic + ':b');
+  assert.equal(status, 202);
+  const heard = await b.waitForFunction(() => window.__heard.length === 1, null, { timeout: 3000 }).then(() => b.evaluate(() => window.__heard), () => []);
+  assert.deepEqual(heard, [{ n: 7 }]);
+  assert.deepEqual(hub.problems, [], 'not a leak');
+  await a.evaluate(() => fetch('https://nyvutckalryqakntkluw.supabase.co/realtime/v1/api/other', { method: 'POST', body: '{}' }).catch(() => {}));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(hub.problems.some((x) => x.includes('/realtime/v1/api/other')), `any other address is still a leak: ${JSON.stringify(hub.problems)}`);
+  await ctx.close();
+});

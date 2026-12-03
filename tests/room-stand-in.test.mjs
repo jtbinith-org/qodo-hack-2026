@@ -311,3 +311,37 @@ test('both browser runners use the stand-in unless --live and fail on its proble
   assert.match(watch, /for \(const f of \['group-check\.mjs', 'group-check-lib\.mjs', 'room-stand-in\.mjs'\]\) cpSync/);
   assert.doesNotMatch(watch, /--live/, 'an unattended run never goes live');
 });
+
+// #168: inbox messages are POSTed to Supabase's broadcast endpoint. The stand-in answers that route itself: each
+// message goes to its topic's subscribers after STAND_IN_LAG, the POST is answered 202, and each message counts
+// 1 + receivers, like a broadcast
+const restBody = (messages) => JSON.stringify({ messages });
+test('a POST to the broadcast endpoint hands each message to its topic\'s subscribers and answers 202 (#168)', () => {
+  const hub = createHub(), poster = page(hub);
+  const b = join(page(hub), 'heap:ONE:b', { sync: true }), other = join(page(hub), 'heap:ONE:c', { sync: true });
+  join(poster, 'heap:ONE', { key: 'dev-a', sync: true }).ch.track({ name: 'a' });
+  mock.timers.tick(STAND_IN_PRESENCE_LAG);
+  const before = hub.counts();
+  const status = poster.link.rest?.(restBody([{ topic: 'heap:ONE:b', event: 'hi', payload: { n: 1 }, private: false }, { topic: 'heap:ONE:b', event: 'hi', payload: { n: 2 }, private: false }]));
+  assert.equal(status, 202);
+  mock.timers.tick(STAND_IN_LAG - 1);
+  assert.deepEqual(b.heard, [], 'not before STAND_IN_LAG');
+  mock.timers.tick(1);
+  assert.deepEqual([b.heard, other.heard], [[{ n: 1 }, { n: 2 }], []], 'only the topic named, in order');
+  const after = hub.counts();
+  assert.equal(after.total - before.total, 4, 'each message is 1 + its 1 receiver');
+  assert.equal(after.byEvent.hi, 4);
+  assert.equal(after.byDevice['dev-a'] - (before.byDevice['dev-a'] || 0), 4, 'counted to the device that posted');
+  assert.deepEqual(hub.problems, []);
+});
+
+test('a POST the stand-in can\'t read, a private message or one over STAND_IN_MAX_BYTES is a problem (#168)', () => {
+  const hub = createHub(), p = page(hub), b = join(page(hub), 'heap:ONE:b', { sync: true });
+  assert.notEqual(p.link.rest?.('not json'), 202);
+  assert.notEqual(p.link.rest?.(JSON.stringify({ nope: [] })), 202);
+  p.link.rest?.(restBody([{ topic: 'heap:ONE:b', event: 'hi', payload: {}, private: true }]));
+  p.link.rest?.(restBody([{ topic: 'heap:ONE:b', event: 'hi', payload: { x: 'x'.repeat(STAND_IN_MAX_BYTES) }, private: false }]));
+  mock.timers.tick(STAND_IN_LAG);
+  assert.deepEqual(b.heard, []);
+  assert.equal(hub.problems.length, 4, JSON.stringify(hub.problems));
+});
