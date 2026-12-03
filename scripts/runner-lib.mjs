@@ -343,20 +343,25 @@ export const retryRestarts = (s, headSha) => !!s?.base && !s.head && headSha ===
 // nothing High or Medium is open on the head, and CI's required check passed. Anything else stays
 // incomplete. Returns the verdict to use instead ({ ok, g }).
 export const LOCAL_ONLY_REASON = 'Qodo could not verify all local findings on this PR.';
+const TIP_END = 'qodo-daily-tip:end -->';
 export function acceptLocalOnly({ read, head, review, ciOk }) {
+  // only a full commit can be matched: with no head, an empty read and comment would agree (#268)
+  if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) return { ok: false, why: 'no head commit to check' };
   const r = read?.review_session;
   if (!r || r.commit_sha !== head || r.status !== 'completed' || r.review_complete !== false) return { ok: false, why: 'not an incomplete finished review of the head' };
   if (!review || review.reviewed !== head) return { ok: false, why: "Qodo's review comment isn't for this head" };
   // the comment must be newer than this review run, so an older run's text can't stand in (Qodo on #117);
   // a run with no start time can't be dated, so it's never accepted (blind review on #117)
   if (!r.started_at || !(review.at >= Date.parse(r.started_at))) return { ok: false, why: "Qodo's review comment isn't newer than this review run" };
-  // Qodo's notice section (after its daily tip, before the commit marker) must hold exactly the
-  // local-findings line and nothing else: any other notice, however phrased, or a different layout,
-  // keeps the review incomplete (blind review on #117)
-  const tip = (review.body || '').lastIndexOf('qodo-daily-tip:end -->');
-  const after = tip < 0 ? null : review.body.slice(tip + 'qodo-daily-tip:end -->'.length);
-  const notice = after === null ? null : decodeEntities(after.slice(0, after.indexOf('<!--') < 0 ? after.length : after.indexOf('<!--')).replace(/<[^>]+>/g, '\n'))
+  // Qodo's notice section (after its daily tip, up to the head's own commit marker) must hold exactly
+  // the local-findings line and nothing else: any other notice, however phrased, anything behind an
+  // HTML comment, or a different layout keeps the review incomplete (blind review on #117, #268)
+  const body = String(review.body || ''), tip = body.lastIndexOf(TIP_END);
+  const after = tip < 0 ? '' : body.slice(tip + TIP_END.length), open = after.indexOf('<!--');
+  const marker = /^<!--\s*https:\/\/github\.com\/\S+?\/commit\/([0-9a-f]{40})\s*-->/.exec(open < 0 ? '' : after.slice(open))?.[1];
+  const notice = tip < 0 || marker !== head ? null : decodeEntities(after.slice(0, open).replace(/<[^>]+>/g, '\n'))
     .split('\n').map((l) => l.trim()).filter(Boolean);
+  if (tip >= 0 && marker !== head) return { ok: false, why: "Qodo's notice section doesn't end at this head's commit marker" };
   if (!notice || notice.length !== 1 || notice[0] !== LOCAL_ONLY_REASON) return { ok: false, why: notice?.length ? `Qodo's notice says: ${notice.join(' ')}` : "Qodo didn't say the local findings were the reason" };
   if (ciOk === 'pending') return { ok: false, wait: true, why: "CI's npm test is still running on the head" };   // wait for it (Qodo on #117)
   if (ciOk !== true) return { ok: false, why: "CI's npm test hasn't passed on the head" };
@@ -388,6 +393,19 @@ export function scopePlan(ids, j, onBranch, onMain) {
     out.defer.push({ id, owner: typeof e.owner === 'string' && /^#\d+$/.test(e.owner) ? e.owner : null, why: String(e.why || '').slice(0, 400), repro: e.repro });
   }
   return out;
+}
+
+// After a PR scope check that left nothing to fix (each finding deferred and dismissed in Qodo, or
+// disputed), Qodo can take a while to show a dismissal. While the open High or Medium findings are the
+// ones that check already handled on this head, the runner waits and reads again rather than checking
+// and dismissing them again, and stops after `limit` reads (#268). `left`: { head, ids, tries }, noted
+// when the scope check left nothing to fix. A new head or a new finding gets a scope check as before.
+export function scopeWaitPlan({ left, head, open, limit, waitSec }) {
+  const fs = Array.isArray(open) ? open : [];
+  if (!left || left.head !== head || !Array.isArray(left.ids) || !fs.length || !fs.every((f) => left.ids.includes(f?.id))) return { action: 'scope' };
+  const tries = (Number(left.tries) || 0) + 1;
+  if (tries < limit) return { action: 'wait', tries };
+  return { action: 'stop', tries, why: `Qodo still shows ${fs.length} High or Medium finding${fs.length === 1 ? '' : 's'} open on ${String(head).slice(0, 7)} that the factory's scope check deferred (dismissed in Qodo) or disputed, after ${tries} reads, ${waitSec} s apart: ${fs.map((f) => decodeEntities(String(f.title || f.id))).join('; ')}. Check each in Qodo (dismiss it, or confirm it so it's fixed), then \`/agent retry\`.` };
 }
 
 // A High or Medium whose repro passed on this branch is disputed, not a stop: the run carries on and the

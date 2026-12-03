@@ -1481,3 +1481,68 @@ test('#232: a run only starts work from an intake check of the ticket as it is n
 test('#232: the triage label the runner hands tickets back with is created if it is missing', () => {
   assert.match(runnerSrc(), /\[L\.triage\]: \['0E8A16', 'Intake lane: check this ticket before any code'\]/);
 });
+
+// #268 (Qodo's whole-project review): a PR scope check that leaves nothing to fix used to read Qodo again at
+// once and, if Qodo still showed a dismissed finding open, check and dismiss it again, with no wait or limit.
+const sf = (id, title = `finding ${id}`) => ({ id, title, action_level: 'remediation_recommended', attribution_status: 'pending' });
+const swp = (o) => lib.scopeWaitPlan?.({ head: 'a'.repeat(40), limit: 3, waitSec: 60, ...o }) ?? {};
+test('#268: the same findings still open after a scope check left nothing to fix are waited on, not checked again', () => {
+  const left = { head: 'a'.repeat(40), ids: ['f1', 'f2'], tries: 0 };
+  assert.deepEqual(swp({ left, open: [sf('f1')] }), { action: 'wait', tries: 1 });
+  assert.deepEqual(swp({ left: { ...left, tries: 1 }, open: [sf('f1'), sf('f2')] }), { action: 'wait', tries: 2 });
+});
+test('#268: a new head, a new finding or no earlier scope check gets a scope check as before', () => {
+  const left = { head: 'a'.repeat(40), ids: ['f1'], tries: 2 };
+  assert.equal(swp({ left: null, open: [sf('f1')] }).action, 'scope');
+  assert.equal(swp({ left: { ...left, head: 'b'.repeat(40) }, open: [sf('f1')] }).action, 'scope');
+  assert.equal(swp({ left, open: [sf('f1'), sf('f9')] }).action, 'scope');
+});
+test('#268: after the named number of tries it stops, and says why', () => {
+  const p = swp({ left: { head: 'a'.repeat(40), ids: ['f1'], tries: 2 }, open: [sf('f1', 'Late keys drop prints')] });
+  assert.equal(p.action, 'stop');
+  assert.match(p.why || '', /Qodo still shows 1 High or Medium finding open on aaaaaaa/);
+  assert.match(p.why || '', /3 reads, 60 s apart/);
+  assert.match(p.why || '', /Late keys drop prints/);
+  assert.match(p.why || '', /\/agent retry/);
+});
+test('#268: the runner waits a named time before reading again and limits the tries with a named constant', () => {
+  const src = runnerSrc();
+  assert.match(src, /scopeWaitSec: \d+,/); assert.match(src, /scopeTries: \d+,/);
+  assert.match(src, /scopeWaitPlan\(\{ left: s\.scopeLeft, head: s\.head, open: g\.blocking, limit: LIMITS\.scopeTries, waitSec: LIMITS\.scopeWaitSec \}\)/);
+  const none = src.slice(src.indexOf('if (!plan.fix.length) {'), src.indexOf('g = { ...g, blocking: g.blocking.filter((f) => plan.fix.includes(f.id)) };'));
+  assert.match(none, /s\.scopeLeft = \{ head: s\.head, ids: g\.blocking\.map\(\(f\) => f\.id\), tries: 0 \}/);
+  assert.match(none, /sleep\(LIMITS\.scopeWaitSec \* 1000\); continue;/);
+  assert.doesNotMatch(none, /publish\(n, s\); continue;/, 'no read again at once');
+});
+
+// #268 (Qodo's whole-project review): acceptLocalOnly accepts an incomplete review in one documented case
+// only: Qodo's own notice for the head commit is exactly LOCAL_ONLY_REASON. These pin that, near misses included.
+const real = (head, notice = LINE, marker = head) => `<h3>Code Review by Qodo</h3> findings\n<img alt="Grey Divider">\n<!-- qodo-daily-tip:end -->\n\n\n${notice}\n<!-- https://github.com/jtbinith/qodo-hack-2026/commit/${marker} -->\n\n<a href="https://www.qodo.ai"><img alt="Qodo Logo"></a>\n`;
+const lo = (o = {}) => { const r = incomplete(fx('pr-87')), h = HEAD(r); return acc({ read: r, head: h, review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h) }, ciOk: true, ...o(r, h) }); };
+test("#268: acceptLocalOnly's documented case is LOCAL_ONLY_REASON, and Qodo's real layout of it is accepted", () => {
+  assert.equal(lib.LOCAL_ONLY_REASON, 'Qodo could not verify all local findings on this PR.');
+  const a = lo(() => ({}));
+  assert.equal(a.ok, true); assert.equal(a.g?.state, 'done');
+});
+test('#268: a near miss of the reason is never accepted', () => {
+  for (const notice of ['qodo could not verify all local findings on this PR.', 'Qodo could not verify all local findings on this PR', 'Qodo could not verify all local findings on this PR. 3 files were skipped.',
+    '⚠️ Qodo could not verify all local findings on this PR.', 'Qodo could not verify all findings on this PR.', `${LINE}\n${LINE}`, ''])
+    assert.equal(lo((r, h) => ({ review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h, notice) } })).ok, false, JSON.stringify(notice));
+});
+test('#268: anything else in the notice section, even behind an HTML comment, keeps it incomplete', () => {
+  const notice = `${LINE}\n<!-- qodo-notice -->\nQodo could not complete the security review on this PR.`;
+  assert.equal(lo((r, h) => ({ review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h, notice) } })).ok, false);
+});
+test("#268: the notice must sit on the head's own commit marker, whatever the caller says the comment reviewed", () => {
+  assert.equal(lo((r, h) => ({ review: { reviewed: h, at: Date.parse('2099-01-01'), body: real(h, LINE, 'e'.repeat(40)) } })).ok, false);
+});
+test('#268: with no full head commit to check, nothing is accepted, even when the read and the comment agree', () => {
+  for (const head of [undefined, '', 'abc1234', 'E'.repeat(40)]) {
+    const r = incomplete(fx('pr-87')), read = { ...r, review_session: { ...r.review_session, commit_sha: head } };
+    assert.equal(acc({ read, head, review: { reviewed: head, at: Date.parse('2099-01-01'), body: real(head) }, ciOk: true }).ok, false, String(head));
+  }
+});
+test('#268: CI counts only as a real true, and a pending CI is a wait', () => {
+  for (const ciOk of ['true', 1, 'success', null, undefined]) assert.equal(lo(() => ({ ciOk })).ok, false, String(ciOk));
+  assert.equal(lo(() => ({ ciOk: 'pending' })).wait, true);
+});

@@ -46,3 +46,16 @@ test('tests write invisible characters as escapes, so a reader can see them', ()
     assert.doesNotMatch(src, /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/u, f);
   }
 });
+
+// #268 (Qodo's whole-project review): a tag can be moved to other code, a commit can't. Every action is
+// pinned to a full commit SHA, with the tag it was read from in a comment so a reader knows the version.
+test('every uses: is pinned to a full commit SHA, with its tag in a comment', () => {
+  let n = 0;
+  for (const f of files) {
+    for (const line of read(f).split('\n').filter((l) => /^\s*(-\s+)?uses:/.test(l))) {
+      n++;
+      assert.match(line, /uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(\.\d+)*\s*$/, `${f}: ${line.trim()}`);
+    }
+  }
+  assert.ok(n >= 5, `found ${n} uses: lines`);
+});

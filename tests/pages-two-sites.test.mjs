@@ -11,7 +11,8 @@ const wf = readFileSync(new URL('../.github/workflows/pages.yml', import.meta.ur
 const lines = wf.split('\n').map((l) => l.trim());
 // pinned to the tag's commit, so moving the tag can't change what the root serves
 const FROZEN = '4e58f6f80f007e37235af59af21c2a670d4ac203';   // universal-sharing-final
-const checkout = wf.match(new RegExp(`uses: actions/checkout@v4\\s*\\n\\s*with:\\s*\\n\\s*ref: ${FROZEN}\\s*(?:#[^\\n]*)?\\n\\s*path: (\\S+)`));
+// actions are pinned to a commit, with the tag in a comment (#268)
+const checkout = wf.match(new RegExp(`uses: actions/checkout@[0-9a-f]{40} # v\\d+\\s*\\n\\s*with:\\s*\\n\\s*ref: ${FROZEN}\\s*(?:#[^\\n]*)?\\n\\s*path: (\\S+)`));
 
 test('the root is built from the universal-sharing-final commit, pinned', () => {
   assert.ok(checkout, 'a checkout of the frozen tag into its own folder');
@@ -27,8 +28,8 @@ test("heap at /heap/ is main's web/", () => {
 });
 
 test('the uploaded site is the combined folder, not web/ alone', () => {
-  assert.match(wf, /upload-pages-artifact@v3[\s\S]*?path:\s*_site/);
-  assert.doesNotMatch(wf, /upload-pages-artifact@v3[\s\S]*?path:\s*web\s*$/m);
+  assert.match(wf, /upload-pages-artifact@[0-9a-f]{40} # v\d+[\s\S]*?path:\s*_site/);
+  assert.doesNotMatch(wf, /upload-pages-artifact@[\s\S]*?path:\s*web\s*$/m);
 });
 
 test('an invite made at /heap/ opens /heap/, and one at the root opens the root', () => {
