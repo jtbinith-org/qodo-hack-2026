@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import * as check from '../web/check.js';
 
 const { LIMITS } = check;
-const CAP = LIMITS.asidePrints ?? 500, MS = LIMITS.asideMs ?? 60000;   // the values the first test checks
+const PER = LIMITS.asidePerDevice ?? 100, CAP = LIMITS.asidePrints ?? 1500, MS = LIMITS.asideMs ?? 60000;   // the values the first test checks
 const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
 const clock = () => { let t = 0; const now = () => t; now.at = (ms) => { t = ms; }; return now; };
 const pidOf = (i) => i.toString(16).padStart(16, '0');
@@ -16,8 +16,9 @@ const print = (o = {}) => ({ t: 'print', pid: pidOf(1), owner: 'A', anchor: 'A',
 const here = (...ids) => (k) => ids.includes(k);
 const make = (now) => check.printsAside?.(now) ?? { keep: () => 'printsAside is missing', take: () => ['printsAside is missing'] };
 
-test('the limits are named: at most LIMITS.asidePrints (500) prints aside, each for LIMITS.asideMs (60 s)', () => {
-  assert.equal(LIMITS.asidePrints, 500);
+test('the limits are named: LIMITS.asidePerDevice (100) per device, LIMITS.asidePrints for every device a room holds, each for LIMITS.asideMs (60 s)', () => {
+  assert.equal(LIMITS.asidePerDevice, 100);
+  assert.equal(LIMITS.asidePrints, LIMITS.asidePerDevice * LIMITS.devices, 'so no device can crowd out the others (Rule 3)');
   assert.equal(LIMITS.asideMs, 60000);
 });
 test('a holder’s announce refused because the owner still looks present is kept, and accepted once the owner is gone', () => {
@@ -36,18 +37,25 @@ test('nothing else is kept aside', () => {
   assert.equal(aside.keep(print(), 'B', all), true);
   assert.equal(aside.keep(print(), 'D', all), false, 'one per print: the first holder’s');
 });
-test('at most LIMITS.asidePrints at once; when full a new one is refused, never pushing one out', () => {
-  const aside = make(clock()), all = here('A', 'B');
-  for (let i = 0; i < CAP; i++) assert.equal(aside.keep(print({ pid: pidOf(i) }), 'B', all), true, String(i));
-  assert.equal(aside.keep(print({ pid: pidOf(CAP) }), 'B', all), false);
-  assert.equal(aside.take(here('B')).length, CAP);
+test('one device keeps at most LIMITS.asidePerDevice aside; another device still has its own room (Qodo on #271)', () => {
+  const aside = make(clock()), all = here('A', 'B', 'C');
+  for (let i = 0; i < PER; i++) assert.equal(aside.keep(print({ pid: pidOf(i) }), 'B', all), true, String(i));
+  assert.equal(aside.keep(print({ pid: pidOf(PER) }), 'B', all), false, 'B is full: refused, never pushing one out');
+  assert.equal(aside.keep(print({ pid: pidOf(PER + 1), holders: ['A', 'C'] }), 'C', all), true, 'C isn’t crowded out');
+  assert.equal(aside.take(here('B', 'C')).length, PER + 1);
+});
+test('at most LIMITS.asidePrints at once, LIMITS.asidePerDevice from each device', () => {
+  const devs = Array.from({ length: CAP / PER + 1 }, (_, d) => 'd' + d), aside = make(clock()), all = here('A', ...devs);
+  let n = 0;
+  for (const d of devs) for (let i = 0; i < PER; i++) if (aside.keep(print({ pid: pidOf(n++), holders: ['A', d] }), d, all) === true) continue; else break;
+  assert.equal(aside.take(here(...devs)).length, CAP, 'the device past a full room is refused');
 });
 test('a print kept aside longer than LIMITS.asideMs is dropped, and its place is free again', () => {
   const now = clock(), aside = make(now), all = here('A', 'B');
-  for (let i = 0; i < CAP; i++) aside.keep(print({ pid: pidOf(i) }), 'B', all);
+  for (let i = 0; i < PER; i++) aside.keep(print({ pid: pidOf(i) }), 'B', all);
   now.at(MS);
-  assert.equal(aside.keep(print({ pid: pidOf(CAP) }), 'B', all), true, 'the old ones went');
-  assert.deepEqual(aside.take(here('B')).map((h) => h?.m?.pid), [pidOf(CAP)]);
+  assert.equal(aside.keep(print({ pid: pidOf(PER) }), 'B', all), true, 'the old ones went');
+  assert.deepEqual(aside.take(here('B')).map((h) => h?.m?.pid), [pidOf(PER)]);
 });
 test('a returning owner: its print stays aside while it is back, and is accepted if it leaves again in time', () => {
   const now = clock(), aside = make(now);
@@ -60,7 +68,7 @@ test('onMessage keeps a refused holder’s print aside, and presence changes giv
   assert.match(html, /const aside = printsAside\(\);/);
   assert.match(html, /const inRoomNow = \(k\) => inRoom\(net\?\.peers, k\);/);
   const changed = html.match(/const roomChanged = \(\) => \{[\s\S]*?\n  \};/)?.[0] || '';
-  assert.ok(changed.indexOf('aside.take') < changed.indexOf('catchUp()'), 'before the catch-up, so what it accepted is passed on too');
+  assert.ok(changed.includes('releaseAside();') && changed.indexOf('releaseAside();') < changed.indexOf('catchUp()'), 'before the catch-up, so what it accepted is passed on too');
 });
 test('a print whose sender is away when its owner goes stays aside until the sender is back (Qodo on #271)', () => {
   const aside = make(clock());
@@ -68,7 +76,7 @@ test('a print whose sender is away when its owner goes stays aside until the sen
   assert.deepEqual(aside.take(here(), () => false), [], 'the holder is away too: not given back yet');
   assert.equal(aside.take(here('B'), (k) => k === 'B').length, 1, 'back: given back');
 });
-test('roomChanged gives back only prints whose sender is in the heap now', () => {
-  const changed = html.match(/const roomChanged = \(\) => \{[\s\S]*?\n  \};/)?.[0] || '';
-  assert.match(changed, /for \(const \{ from, m \} of aside\.take\(inRoomNow, \(k\) => inHeap\(k\) && !blocked\.has\(k\)\)\) onMessage\(from, m\);/);
+test('only prints whose sender is in the heap and not blocked are given back, on every change in who is here and when a holder is unblocked (Qodo on #271)', () => {
+  assert.match(html, /function releaseAside\(\) \{ for \(const \{ from, m \} of aside\.take\(inRoomNow, \(k\) => inHeap\(k\) && !blocked\.has\(k\)\)\) onMessage\(from, m\); \}/);
+  assert.match(html, /if \(blocked\.has\(personK\)\) \{ blocked\.delete\(personK\); releaseAside\(\);/);
 });
