@@ -486,7 +486,8 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
   }
   s.signal = (to, data) => sendTo(to, 'sig', { from: id, to, data });
   // every call that changes the room or sends on its channel does nothing once it is left (#204)
-  for (const k of ['push', 'resize', 'signal', 'unjoin', 'setAdmits', 'pairHello', 'unmove', 'askMove', 'answerMove', 'joining']) s[k] = whileIn(s[k]);
+  // (s.signal itself resolves false once the room is left: see sendTo)
+  for (const k of ['push', 'resize', 'unjoin', 'setAdmits', 'pairHello', 'unmove', 'askMove', 'answerMove', 'joining']) s[k] = whileIn(s[k]);
   s.on = (f) => s.listeners.add(f);   // still adds after leaving, but nothing is emitted then
   // Safe to call twice: only the first call does anything. It always returns normally (#204)
   s.leave = () => {
@@ -494,7 +495,10 @@ export function joinRoom({ room, id, name, size, onSignal, onReturn = () => {}, 
     left = true;
     clearInterval(pingTimer); clearTimeout(answerTimer); clearTimeout(burstTimer); stopAsking(); stopAskingAdmits(); waits.forEach(clearTimeout); waits.clear();
     earlySigs.forEach((h) => clearTimeout(h.timer)); earlySigs.clear(); away.clear();
-    try { Promise.resolve(client.removeChannel(ch)).catch(gone); } catch (e) { gone(e); }
+    // nothing is posted after this: the POST in flight to each inbox is aborted, and it and every message waiting resolve false
+    for (const b of outboxes.values()) { b.ctl?.abort(); for (const m of [...(b.batch || []), ...b.list]) m.done(false); b.batch = null; b.list = []; }
+    outboxes.clear();
+    for (const c of box ? [ch, box] : [ch]) { try { Promise.resolve(client.removeChannel(c)).catch(gone); } catch (e) { gone(e); } }
   };
 
   // The inbox's status changes only what presence says: when it becomes subscribed, fails or recovers, this
