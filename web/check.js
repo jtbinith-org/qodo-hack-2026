@@ -53,8 +53,9 @@ export const announcesPrint = (p, me, holds, ownerGone) => p.owner === me || (!!
 
 // Devices see an owner leave at slightly different times (Qodo on #271). A holder that has seen it go announces
 // at once; here the owner can still look present, so printFrom refuses it, and the holder counts it as sent.
-// Only that announce is kept aside: at most LIMITS.asidePrints at once, each for LIMITS.asideMs. take(here)
-// gives back the ones whose owner presence no longer lists, to go through every check again. When full, a new
+// Only that announce is kept aside: at most LIMITS.asidePrints at once, each for LIMITS.asideMs. take(here, ready)
+// gives back the ones whose owner presence no longer lists and whose sender is ready (in the heap now), to go
+// through every check again; one whose sender is away stays aside. When full, a new
 // one is refused, never pushing one out. One per print: the first holder's
 export function printsAside(now = () => performance.now()) {
   const held = new Map();   // pid -> { from, m, t }
@@ -67,10 +68,10 @@ export function printsAside(now = () => performance.now()) {
     held.set(m.pid, { from, m, t });
     return true;
   }
-  function take(here) {
+  function take(here, ready = () => true) {
     sweep(now());
     const out = [];
-    for (const [pid, h] of held) if (!here(h.m.owner)) { held.delete(pid); out.push({ from: h.from, m: h.m }); }
+    for (const [pid, h] of held) if (!here(h.m.owner) && ready(h.from)) { held.delete(pid); out.push({ from: h.from, m: h.m }); }
     return out;
   }
   return { keep, take, get size() { return held.size; } };

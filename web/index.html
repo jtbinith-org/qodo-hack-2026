@@ -1934,7 +1934,7 @@ function start(room, again = false) {
     for (const k of Object.keys(net.peers)) if (k !== id) seen[k] = deviceName(k);
     for (const k of others()) if (!known.has(k)) { known.add(k); peers.connect(k); } // swap keys, try a direct link
     // a holder's print kept aside while its owner still looked present: now gone, it goes through every check again
-    for (const { from, m } of aside.take(inRoomNow)) if (inHeap(from) && !blocked.has(from)) onMessage(from, m);
+    for (const { from, m } of aside.take(inRoomNow, (k) => inHeap(k) && !blocked.has(k))) onMessage(from, m);
     catchUp();
   };
   net.on((ev) => {
