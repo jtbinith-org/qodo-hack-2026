@@ -60,6 +60,15 @@ test('onMessage keeps a refused holder’s print aside, and presence changes giv
   assert.match(html, /const aside = printsAside\(\);/);
   assert.match(html, /const inRoomNow = \(k\) => inRoom\(net\?\.peers, k\);/);
   const changed = html.match(/const roomChanged = \(\) => \{[\s\S]*?\n  \};/)?.[0] || '';
-  assert.match(changed, /for \(const \{ from, m \} of aside\.take\(inRoomNow\)\) if \(inHeap\(from\) && !blocked\.has\(from\)\) onMessage\(from, m\);/);
   assert.ok(changed.indexOf('aside.take') < changed.indexOf('catchUp()'), 'before the catch-up, so what it accepted is passed on too');
+});
+test('a print whose sender is away when its owner goes stays aside until the sender is back (Qodo on #271)', () => {
+  const aside = make(clock());
+  aside.keep(print(), 'B', here('A', 'B'));
+  assert.deepEqual(aside.take(here(), () => false), [], 'the holder is away too: not given back yet');
+  assert.equal(aside.take(here('B'), (k) => k === 'B').length, 1, 'back: given back');
+});
+test('roomChanged gives back only prints whose sender is in the heap now', () => {
+  const changed = html.match(/const roomChanged = \(\) => \{[\s\S]*?\n  \};/)?.[0] || '';
+  assert.match(changed, /for \(const \{ from, m \} of aside\.take\(inRoomNow, \(k\) => inHeap\(k\) && !blocked\.has\(k\)\)\) onMessage\(from, m\);/);
 });
