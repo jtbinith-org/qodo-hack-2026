@@ -5,8 +5,9 @@
 //
 // It fakes only what heap calls today (web/net.js): createClient(url, key), client.channel(name, { config }),
 // client.removeChannel(ch), and on a channel on('broadcast', { event }), on('presence', { event: 'sync' }),
-// presenceState(), track(meta), send({ type: 'broadcast', event, payload }) and subscribe(cb). Anything else fails
-// loudly. What it can't show (real delays, dropped messages, rate limits, reconnects, the real library) stays in
+// presenceState(), track(meta), send({ type: 'broadcast', event, payload }) and subscribe(cb), and a POST to
+// Supabase's broadcast endpoint (/realtime/v1/api/broadcast), which heap uses for inbox messages (#168). Anything
+// else fails loudly. What it can't show (real delays, dropped messages, rate limits, reconnects, the real library) stays in
 // `npm run test:browsers:live`.
 //
 //   createHub()              the room server: topics, presence, counts and problems (anything a run must fail on)
@@ -21,6 +22,8 @@ export const STAND_IN_MAX_BYTES = 256 * 1024; // the free plan's largest message
 
 // any address on a *.supabase.co host, with or without a port (Qodo on #223): by host, not by text
 const SUPABASE = (url) => { try { const h = new URL(String(url)).hostname; return h === 'supabase.co' || h.endsWith('.supabase.co'); } catch { return false; } };
+// Supabase's REST broadcast endpoint, on a *.supabase.co host (#168)
+const BROADCAST = (url) => SUPABASE(url) && new URL(String(url)).pathname === '/realtime/v1/api/broadcast';
 const bytes = (s) => Buffer.byteLength(s, 'utf8');
 
 export function createHub() {
@@ -96,6 +99,23 @@ export function createHub() {
         count(event, c.key, 1 + to.length);
       },
       track(c, { meta }) { c.meta = JSON.parse(meta); syncAll(c.topic, c.key, 1); },
+      // a POST to the broadcast endpoint: each message goes to every subscriber of its topic (the POST has no
+      // channel of its own), counted 1 + receivers to the device that posted (#168)
+      rest(text) {
+        let list;
+        try { list = JSON.parse(text)?.messages; } catch {}
+        if (!Array.isArray(list)) return problems.push(`a POST to the broadcast endpoint the stand-in can't read: ${String(text).slice(0, 200)}`), 400;
+        const device = [...page.channels.values()].find((c) => c.meta !== undefined && !c.left)?.key ?? 'rest';
+        for (const m of list) {
+          if (typeof m?.topic !== 'string' || typeof m.event !== 'string' || m.private !== false) { problems.push(`a POSTed message the stand-in doesn't fake: ${JSON.stringify(m)?.slice(0, 200)}`); continue; }
+          const payload = JSON.stringify(m.payload ?? null), size = bytes(m.event) + bytes(payload);
+          if (size > STAND_IN_MAX_BYTES) { problems.push(`a POSTed ${m.event} message of ${size} bytes on ${m.topic} is over the room server's ${STAND_IN_MAX_BYTES} bytes, so it wasn't delivered`); continue; }
+          const to = [...members(m.topic)];
+          for (const r of to) r.page.broadcast(r, { ch: r.id, type: 'broadcast', event: m.event, payload });
+          count(m.event, device, 1 + to.length);
+        }
+        return 202;
+      },
       leave(c) { leave(c); },
     };
     return {
@@ -105,11 +125,14 @@ export function createHub() {
         const op = m && Object.hasOwn(ops, m.op) ? m.op : null;
         if (!op) return problems.push(`the page sent something the stand-in doesn't know: ${JSON.stringify(m)?.slice(0, 200)}`);
         if (op === 'join') return ops.join(m);
+        if (op === 'rest') return problems.push('a POST must come through the broadcast route');
         const c = page.channels.get(m.ch);
         if (!c && page.gone.has(m.ch)) return;   // its document is going away: the channel left with it (Qodo on #223)
-        if (!c) return problems.push(`${op} on a channel that never subscribed (supabase-js would use REST, which the stand-in doesn't fake: #168)`);
+        if (!c) return problems.push(`${op} on a channel that never subscribed (supabase-js would POST it to the broadcast endpoint; heap posts there itself only for inboxes, #168)`);
         if (!c.left) ops[op](c, m);
       },
+      // a POST to the broadcast endpoint from this page: the HTTP status to answer with
+      rest: (text) => ops.rest(text),
       // the page's socket closed: it closed, or its main frame went to a new document
       // all its channels leave at once, and each room it was in gets one sync
       disconnect() {
@@ -219,6 +242,17 @@ export async function useStandIn(context, hub) {
     page.on('request', (r) => { try { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) link.disconnect(); } catch {} });
     return link;
   };
+  // registered after the leak check, so it is matched first: a POST to the broadcast endpoint (#168) is answered here and
+  // never reaches the network. Anything else to that address, or from no page, goes on to the leak check
+  await context.route(BROADCAST, (r) => {
+    const req = r.request();
+    let page = null;
+    try { page = req.frame().page(); } catch {}
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'apikey, content-type' } });
+    if (req.method() !== 'POST' || !page) return r.fallback();
+    const status = linkOf(page).rest(req.postData() ?? '');
+    return r.fulfill({ status, headers: { 'access-control-allow-origin': '*' }, body: '' });
+  });
   context.on('page', linkOf);
   for (const page of context.pages()) linkOf(page);
   await context.exposeBinding('__roomOut', ({ page }, m) => { linkOf(page).out(m); });
