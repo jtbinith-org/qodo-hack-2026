@@ -1262,3 +1262,65 @@ test('one device’s stuck POST doesn’t delay sends to another device (Rule 3,
   assert.deepEqual(toC, { done: true, value: true });
   assert.equal(toB.done, false);
 });
+
+// --- #168: the Stranger Rule on the inbox. Anyone with the room code can post to any inbox, so what arrives there
+// goes through the same checks as on the room's channel, and only the inbox's events are heard there ---
+test('on a device’s inbox, setup for another id, from itself or malformed is dropped (Rule 1, #168)', async () => {
+  const { a } = await inboxRoom(['l', 'a', 'b']);
+  toInbox('a', 'sig', sig('b', 'c', cand(1)));
+  toInbox('a', 'sig', sig('a', 'a', cand(2)));
+  toInbox('a', 'sig', { from: 'b', to: 'a', data: { cand: {}, pub: 'AAAA' } });
+  toInbox('a', 'sig', { from: 'b', to: 'a' });
+  await tick(60_000);
+  assert.deepEqual(a.got, []);
+  toInbox('a', 'sig', sig('b', 'a', cand(3)));
+  assert.deepEqual(a.got, [['b', cand(3)]], 'good setup from a device in the room is used');
+});
+
+test('on a device’s inbox, setup from an id not in the room is held and dropped as on the room’s channel (S1.6, #168)', async () => {
+  const { a } = await inboxRoom(['l', 'a']);
+  toInbox('a', 'sig', sig('n', 'a', cand(1)));
+  toInbox('a', 'sig', sig('zz', 'a', cand(2)));
+  await tick(500);
+  assert.deepEqual(a.got, [], 'held');
+  await arrive('n');
+  assert.deepEqual(a.got, [['n', cand(1)]], 'passed on once presence lists n');
+  await tick(net.EARLY_SIG_TTL + 100);
+  await arrive('zz');
+  assert.deepEqual(a.got, [['n', cand(1)]], 'dropped after EARLY_SIG_TTL');
+});
+
+test('on a device’s inbox, room-wide and time-keeper events are not used (Rule 1, #168)', async () => {
+  const { l, a, b } = await inboxRoom(['l', 'a', 'b']);
+  await tick(1000);
+  const j = { a: 'a', edgeA: 'R', alongA: 1, b: 'b', edgeB: 'L', alongB: 1 };
+  const now = Date.now();
+  for (const x of [a, b]) x.heard.length = 0;
+  for (const [to, event, payload] of [
+    ['a', 'layout', { from: 'l', joins: [j] }], ['a', 'joined', { ...j, tA: 1, tB: 2, from: 'l' }],
+    ['a', 'retry', { devs: ['a'], pushes: [{ dev: 'a', t: 2 }], from: 'l' }], ['a', 'nomatch', { dev: 'a', t: 2, from: 'l' }],
+    ['a', 'admits', { from: 'l', open: true, ids: ['zz'], names: ['z'], no: [] }], ['a', 'moved', { from: 'l', j, by: 'l' }],
+    ['a', 'unmoved', { from: 'l', a: 'a', ok: true }],
+    // to the time keeper: pushes, unjoins, yeses and undos stay on the room's channel
+    ['l', 'push', { dev: 'b', edge: 'L', along: 1, t: now }], ['l', 'unjoin', { a: 'a', b: 'b', from: 'b' }],
+    ['l', 'joinok', { from: 'b', by: 'b', j }], ['l', 'unmove', { from: 'b' }],
+  ]) toInbox(to, event, payload);
+  await tick(3000);
+  assert.deepEqual(a.joins, [], 'no layout or join from the inbox');
+  assert.deepEqual(a.heard.filter(([ev]) => ['layout', 'joined', 'retry', 'nomatch', 'admits', 'moved', 'unmoved'].includes(ev)), []);
+  assert.deepEqual(a.admits.ids, [], 'no list of who is in from the inbox');
+  assert.deepEqual(l.joins, [], 'the time keeper took no push, yes or undo from its inbox');
+});
+
+test('on a device’s inbox, a ping or ask not for it, or malformed, is dropped (Rule 1, #168)', async () => {
+  await inboxRoom(['l', 'a']);
+  await tick(12_000);
+  bus.posts.length = 0; bus.sent.length = 0;
+  const now = Date.now();
+  for (const [event, payload] of [
+    ['ping', { from: 'a', to: 'x', t0: now }], ['ping', { from: 'a', t0: now }], ['ping', { from: 'a', to: 'l', t0: 'soon' }],
+    ['layoutask', { from: 'a', to: 'x' }], ['layoutask', { from: 'zz', to: 'l' }], ['admitsask', { from: 'zz', to: 'l' }],
+  ]) toInbox('l', event, payload);
+  await tick(1100);
+  assert.deepEqual(wire().filter((m) => ['pong', 'layout', 'admits'].includes(m.event)).map((m) => m.event), [], 'nothing answered');
+});
